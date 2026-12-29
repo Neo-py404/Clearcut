@@ -197,14 +197,23 @@ function readLine(text,actor,options={}){
 }
 const filmLine=owner=>(text,actor,seconds,continueLine)=>readLine(text,actor,{seconds,continueLine,owner});
 const captionLanguage=()=>prefs.captionLanguage;
-function returnToScene(id) {
+let landingDelay = 0;
+function returnToScene(id, natural) {
+  landingDelay = 0;
   if(!app||ops||graphicsLost||!entered||menu.open||state.storyClip||document.hidden)return false;
   // The film still covers the canvas. Render the new pose before lifting it.
   world.prepareReturn(id,state);
   world.setView(lookOffset,pitch,prefs.zoom);
   world.update(state,0);
-  app.renderNextFrame=true;
-  return !state.stillCuts && state.cutMode!=='off';
+  const blend = !state.stillCuts && state.cutMode!=='off';
+  if (natural && blend && id==='inver') {
+    // Pose the new neighbourhood and draw it on separate frames. The
+    // player's two-frame dissolve lead still covers the first GPU pass.
+    requestAnimationFrame(()=>{
+      if (movie.active() && !graphicsLost && !ops) app.renderNextFrame = true;
+    });
+  } else app.renderNextFrame = true;
+  return blend;
 }
 const movie=storyPlayer({pause,resume,returnToScene,captionLanguage,speak:filmLine('film'),stopVoice:()=>voice.stop(),warm:voice.warm,holdVoice:voice.hold,
   routeFilm:video=>sound.routeFilm(video,voice.available&&prefs.voice&&prefs.voiceVolume>0)});
@@ -246,6 +255,7 @@ function showScene() {
   if(!isEpilogue(clip))messageEnds=0;
   save();
   report.pause();
+  landingDelay = clip==='inver' ? .5 : 0;
   movie.start(clip,prefs.sound);
   return true;
 }
@@ -2545,6 +2555,15 @@ async function initialise() {
   app.on('update', dt => {
     if (graphicsLost || leadFrame) return;
     if(ops){ops.update(dt);return;}
+    // While Tobi flies across town the movie fully covers the scene. Only
+    // stream geometry. No time, camera, physics or checkpoint advances here.
+    if (landingDelay) {
+      if (!movie.active()) landingDelay = 0;
+      else if (!document.hidden) {
+        landingDelay -= dt;
+        if (landingDelay<=0) landingDelay = world.prepareLanding(state) ? .065 : 0;
+      }
+    }
     if(entered)preview=null;
     if (!entered && (refreshTitle || key!==previewKey || world.pending || world.assetStatus !== previousAssets)) {
       refreshTitle=false;

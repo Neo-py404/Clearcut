@@ -413,7 +413,12 @@ export function mountOperations(ctx,id){
     event.preventDefault();
     device(false);
     if(code==='KeyV'&&!event.repeat)toggleLock();
-    if(code==='KeyR'&&!event.repeat&&r.reflex)pending.trigger=true;
+    if(code==='KeyR'&&!event.repeat){
+      // Keyup can arrive before update(). Keep the first shot for one
+      // simulation step. The held-key set handles subsequent rounds.
+      pending.fire=true;
+      if(r.reflex)pending.trigger=true;
+    }
     if(actions[code]&&!event.repeat)pending[actions[code]]=true;
     pressed.add(code);
   });

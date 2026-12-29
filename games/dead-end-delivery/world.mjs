@@ -931,7 +931,7 @@ export function streamBlocks(pc, app, root, material, bright, scheduler=globalTh
   let compact = false, replan = false;
   let missingTrees = new Map();
   const changedSites = new Set();
-  let anchorX = Infinity, anchorZ = Infinity, pending = [], radius = 138;
+  let anchorX = Infinity, anchorZ = Infinity, pending = [], radius = 138, arrival = 0;
   // Only prepare CPU geometry in spare time. GPU uploads stay in update().
   // One slot bounds memory, and an absent or late idle callback costs at
   // most one frame for distant scenery. Immediate cover is never deferred.
@@ -1007,7 +1007,7 @@ export function streamBlocks(pc, app, root, material, bright, scheduler=globalTh
       compact = simplify;
       replan = true;
     },
-    update(x, z, nextRadius,state) {
+    update(x, z, nextRadius,state,behindFilm=false) {
       if (oldAtlas!==state.atlas || oldDay!==state.day || oldChange!==state.atlasRevision ||
           oldSeason!==state.marketSeason || oldWalks!==state.walksRevision) {
         for (const b of loaded.values()) {
@@ -1051,15 +1051,19 @@ export function streamBlocks(pc, app, root, material, bright, scheduler=globalTh
       if (replan || delta > 7 || nextRadius !== radius) {
         radius = nextRadius;
         plan(x, z);
+        arrival = delta > BLOCK ? Math.max(4, pending.filter(p => p.distance < 30).length) : 0;
         replan = false;
       }
       if (moving && pending.at(-1)?.distance>34 && scheduler.requestIdleCallback) {
         prepare(state);
         return;
       }
-      const budget = delta > BLOCK ? Math.max(4, pending.filter(p => p.distance < 30).length) : 1;
+      // Prebuild a long-distance arrival under the film, one upload at a
+      // time. If playback stops early, draw any remaining cover immediately.
+      const budget = behindFilm ? 1 : Math.max(1,arrival);
       for (let i = 0; pending.length && i < budget; i++) {
         const job = pending.pop();
+        if(arrival)arrival--;
         const { key, cx, cz, detail } = job;
         const block = prepared ?? build(job,state);
         cancelPreparation();
@@ -1438,6 +1442,37 @@ function airGate() {
   return mesh;
 }
 
+// The late-loading GLBs use a lit vertex-colour shader, unlike our painted
+// streets. The rear camera can be the first to see it. Submit one triangle
+// with zero area on the title frame so the driver prepares the program before
+// the player can enter a car. No pixels, placeholder models or asset waits.
+function warmStreetProps(pc, app, camera) {
+  const paint = new pc.StandardMaterial();
+  paint.useMetalness = true;
+  paint.metalness = 0;
+  paint.gloss = .85;
+  paint.glossInvert = true;
+  paint.diffuseVertexColor = true;
+  paint.cull = pc.CULLFACE_NONE;
+  paint.update();
+  const mesh = new pc.Mesh(app.graphicsDevice);
+  mesh.setPositions([0,0,-1, 0,0,-1, 0,0,-1]);
+  mesh.setNormals([0,0,1, 0,0,1, 0,0,1]);
+  mesh.setColors32([1,1,1,255, 1,1,1,255, 1,1,1,255]);
+  mesh.setIndices([0,1,2]);
+  mesh.update();
+  const prop = new pc.Entity('Street material warmup', app);
+  prop.addComponent('render', {
+    meshInstances: [new pc.MeshInstance(mesh, paint, prop)],
+    castShadows: false, receiveShadows: false
+  });
+  camera.addChild(prop);
+  app.once('postrender', () => {
+    prop.destroy();
+    paint.destroy();
+  });
+}
+
 export function createWorld(pc, app) {
   const root = new pc.Entity('Sieben Dollar – Flucht aus Westkai', app);
   app.root.addChild(root);
@@ -1472,6 +1507,7 @@ export function createWorld(pc, app) {
   const camera = child('Chase camera');
   const targetPoint = new pc.Vec3(), screenPoint = new pc.Vec3();
   camera.addComponent('camera', { clearColor: horizons.sunset, nearClip: 0.14, farClip: 370, fov: 56 });
+  warmStreetProps(pc, app, camera);
   const mirror=createMirror(pc,app,child,camera);
   Object.assign(app.scene.fog, { type: pc.FOG_LINEAR, color: horizons.sunset, start: 40, end: 132 });
   app.scene.ambientLight = new pc.Color(0.71, 0.69, 0.77);
@@ -2479,6 +2515,11 @@ export function createWorld(pc, app) {
   }
   return {
     update, setStyle, setCameraMode, camera, people: life.people,
+    prepareLanding(state) {
+      if(state.interior)return false;
+      blocks.update(state.x,state.z,renderDistance(quality,viewDistance),state,true);
+      return blocks.pending>0;
+    },
     prepareReturn:(id,s)=>returns.prepare(id,s,app.graphicsDevice.width/app.graphicsDevice.height),
     setVisible(value) { root.enabled=!!value; },
     pauseScreen(){ cinema?.pause(); },

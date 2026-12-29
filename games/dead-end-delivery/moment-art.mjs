@@ -625,7 +625,7 @@ export function perform(b,a){
     case 'sentence':
       both(-.87,-.91,-.26,.19,Math.min(1,t*5,(1-t)*6));head.pitch+=.37*draw;
       chest.y-=.041*finish;head.yaw+=.45*finish;break;
-    case 'slip':both(-.73,-.71,-.32+1.35*drive);chest.yaw+=.71*power;head.yaw-=.31*finish;break;
+    case 'uncuff':both(-.73,-.71,-.32+1.35*drive);chest.yaw+=.71*power;head.yaw-=.31*finish;break;
     case 'hands': both(-2.36,-.42,.88);head.pitch+=.34*finish;break;
     case 'inspect':arm(1,-.93,-1.19,-.19);head.pitch+=.26*power;head.yaw+=.26*accent;break;
     case 'lean': bow(.52*draw);both(-.87,-.58,.25);break;

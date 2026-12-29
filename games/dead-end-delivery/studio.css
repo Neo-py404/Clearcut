@@ -4,6 +4,13 @@
   display:grid; place-items:center; overflow:hidden; color:#fff8e9;
 }
 #story-film:not([hidden]) ~ .hud {visibility:hidden}
+/* Let the decoder finish before the first line or the dissolve. Keep
+   Pause, recovery controls and the return to StudyFlow available. */
+#story-film.waiting-frame.hold-scene {
+  background:linear-gradient(#080a14d9, #080a1459 30% 70%, #080a14d9);
+}
+#story-film.waiting-frame video {opacity:0}
+#story-film.waiting-frame p {visibility:hidden}
 .game:has(#story-film:not([hidden])) .study-return {z-index:14}
 #story-film video {width:100%;height:100%;object-fit:contain;min-height:0}
 #story-film canvas {width:100%;height:100%;object-fit:contain;min-height:0;image-rendering:pixelated}
@@ -34,7 +41,7 @@
   #hud #recovery .recovery-line {margin-top:1px}
 }
 @media (prefers-reduced-motion:no-preference) {
-  #story-film:not([hidden]) {animation:film-in .19s ease-out}
+  #story-film:not([hidden],.waiting-frame) {animation:film-in .19s ease-out}
   @keyframes film-in {from {opacity:.36} to {opacity:1}}
 }
 #story-film div {

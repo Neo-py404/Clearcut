@@ -79,7 +79,7 @@ slate('Strasse',[
   ['order','Die letzte Aufforderung','reply',1.2,-14,-41,'still','warn'],
   ['believed','Die Streife lässt dich gehen','duet',1.22,71,105,'exhale','point'],
   ['report','Eine Aussage gegen dich','shoulder',1.11,32,51,'back','radio'],
-  ['cuffs-out','Ein Ruck am Handgelenk','hands',1.15,-71,-106,'slip','recoil','steel'],
+  ['cuffs-out','Ein Ruck am Handgelenk','hands',1.15,-71,-106,'uncuff','recoil','steel'],
   ['cuffs-miss','Die Fesseln schliessen','hands',.76,118,151,'cuff','lock','steel'],
   ['last-link','Fast losgerissen','profile',.81,-111,-64,'wrench','restrain','steel'],
   ['surrender','Freiwillig stehen bleiben','pull',1.46,60,12,'hands'],

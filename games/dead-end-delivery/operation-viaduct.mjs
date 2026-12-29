@@ -254,8 +254,12 @@ function roadSection(Mesh,z,p){
 export function viaduct(Mesh,show,p){
   const active=new Map();
   return d=>{
-    const from=d?Math.floor((d.z-70)/size)*size:-128;
-    const to=d?Math.min(-64,Math.floor((d.z+231)/size)*size):-64;
+    // The chase eye trails by 10 m. Beyond the 174 m fog limit allow for
+    // 20 m of road paint, or the full 64 m cable leading into a bridge tower.
+    // Keep the two exit pieces for the reverse shot after dismounting.
+    const from=d?Math.min(-128,Math.floor((d.z-24)/size)*size):-128;
+    const ahead=d&&d.z>=-1280&&d.z<-640?240:195;
+    const to=d?Math.min(-64,Math.floor((d.z+ahead)/size)*size):-64;
     for(const [z,entity] of active){
       if(z>=from&&z<=to)continue;
       entity.destroy();active.delete(z);

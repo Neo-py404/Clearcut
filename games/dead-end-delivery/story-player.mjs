@@ -268,6 +268,19 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   // end, even if the player still has a thumb or the interaction key down.
   const brief=new Set(['arrival','cancelled','vanish','barred','tracker','airstrip','nordglas','notice','charge','blast','spark','echo','dispatch','backseat','parcel','knock','hatch','drain','warning','lookout','contract','bank']);
   let protectedFilm=false, replaying=false, returning=false;
+  // A location change or gallery replay must not show the destination
+  // early. Local inserts can hold the last rendered pose until decode.
+  const localCuts=new Set(['notice','decision','charge','blast','spark','echo','lookout',
+    'arrival','parcel','knock','warning','backseat','contract','shower','nordglas','tracker','barred']);
+  function awaitPicture(name){
+    panel.classList.add('waiting-frame');
+    panel.classList.toggle('hold-scene',!replaying&&localCuts.has(name));
+  }
+  function revealPicture(){
+    if(active()&&!bedroom&&video.readyState>=2){
+      panel.classList.remove('waiting-frame','hold-scene');
+    }
+  }
   const skippable=()=>!protectedFilm&&(bedroom||video.currentTime>=1.15);
   function requestSkip(){ if(active()&&skippable())finish(); }
   panel.tabIndex=-1;
@@ -279,7 +292,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
     let blend=false;
     if(!replaying&&!bedroom){
       // An optional preview frame cannot be allowed to hold the HUD inert.
-      try{blend=returnToScene?.(panel.dataset.movie);}
+      try{blend=returnToScene?.(panel.dataset.movie,natural===true);}
       catch(error){console.warn('Film preview unavailable, restoring play.',error);}
     }
     if(blend&&natural===true&&panel.animate) {
@@ -307,6 +320,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   function release(natural){
     if(natural!==true)stopVoice();
     panel.hidden=true;
+    panel.classList.remove('waiting-frame','hold-scene');
     dismissBuffer();
     if(bedroom){
       bedroom.stop();
@@ -407,6 +421,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
     stopVoice();
     line=null;
     dismissBuffer();
+    awaitPicture(panel.dataset.movie);
     renderSpeech(caption,subtitles[1]);
     video.load();
     play(wantsSound);
@@ -414,7 +429,8 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   });
   video.addEventListener('ended',()=>{if(!bedroom)finish(true);});
   video.addEventListener('error',()=>{if(video.hasAttribute('src'))stalled(true);});
-  video.addEventListener('playing',follow);
+  video.addEventListener('loadeddata',revealPicture);
+  video.addEventListener('playing',()=>{revealPicture();follow();});
   video.addEventListener('timeupdate',follow);
   document.addEventListener('visibilitychange',()=>{
     if(!active()||returning)return;
@@ -461,6 +477,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
         caption.hidden=video.hidden=true;
       }else{
         scene=scenes[name];
+        awaitPicture(name);
         for(const i of [0,1])warm?.(scene[i+2],speakers[name]?.[i]||'Milo');
         const text=filmText(name,scene,captionLanguage?.());
         heading.lang=caption.lang=text.lang;
