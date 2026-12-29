@@ -1659,7 +1659,7 @@ export function createPhone(ctx) {
     const paused = ctx.saveFailed;
     body.append(line(paused ? 'Speichern pausiert' : 'Automatischer Spielstand · ' + ctx.slot,
       paused ? 'Änderungen gelten nur für diese Runde. Exportiere vor dem Verlassen eine Datei. Später kannst du sie hier wieder importieren.' :
-        'Dieser Browser speichert deinen aktuellen Stand regelmässig und bei der Rückkehr zum Titelbild.',
+        'Dieser Browser speichert deinen aktuellen Stand regelmässig und beim Zurückkehren zu Studyflow.',
       button(paused ? 'Erneut versuchen' : 'Jetzt sichern', () => {
         if (paused && !confirm('Den aktuellen Stand im Browser speichern? Dabei wird ein vorhandener automatischer Spielstand ersetzt.')) return;
         const ok = save(true);
@@ -1737,7 +1737,7 @@ export function createPhone(ctx) {
       } catch { message('Dieser Browser unterstützt den Export nicht.'); }
     }, 'save'), button('Importieren', () => input.click()));
     body.append(section('Sicherung als Datei'),
-      caption('Die Datei enthält deinen Spielfortschritt mit Fotostempeln. Bilder und Geräteeinstellungen bleiben hier.'),
+      caption('Die Datei enthält deinen Spielfortschritt mit Fotostempeln. Bilder, Geräteeinstellungen und Studyflow-Daten bleiben hier.'),
       actions, input);
     body.append(caption('Beim Löschen der Websitedaten gehen lokale Spielstände verloren.'));
   }

@@ -1,4 +1,5 @@
 import {renderSpeech} from './speech-text.mjs';
+import {gearArt} from './gear-art.mjs';
 import {portrait} from './voice-stage.mjs';
 import {enterVaultCode,tellerReply,startFuse,canLeaveCharge,leaveCharge,useKeycard,packingTime} from './campaign.mjs';
 
@@ -160,7 +161,15 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
   guide.append(packing);
   packing.id='vault-packing';
   packing.hidden=true;
-  const packingLabel=node('b',packing);
+  const packingRow=node('div',packing);
+  packingRow.className='vault-goods';
+  const parcels=['cash','cash','bag'].map(id=>{
+    const slot=node('span',packingRow);
+    slot.setAttribute('aria-hidden','true');
+    slot.append(gearArt(id));
+    return slot;
+  });
+  const packingLabel=node('b',packingRow);
   const packingProgress=node('progress',packing);
   packingProgress.setAttribute('aria-label','Beute einpacken');
   packingProgress.max=packingTime;
@@ -197,8 +206,14 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
     packing.hidden=f.scene!=='vault'||!Number.isFinite(f.collectingAt);
     guide.classList.toggle('packing',!packing.hidden);
     if(!packing.hidden){
-      const label=['Bündel einpacken','Geld verstauen','Tasche schultern'][f.bundles]+' · '+(f.bundles+1)+'/3';
-      if(packingLabel.textContent!==label)packingLabel.textContent=label;
+      const label=(f.bundles===2?'Tasche':'Bündel')+' '+(f.bundles+1)+'/3';
+      if(packingLabel.textContent!==label){
+        packingLabel.textContent=label;
+        packingProgress.setAttribute('aria-label',label+' einpacken');
+        parcels.forEach((slot,i)=>{
+          slot.dataset.step=i<f.bundles?'packed':i===f.bundles?'lifting':'next';
+        });
+      }
       packingProgress.value=s.time-f.collectingAt;
     }
     spare.hidden=!canLeaveCharge(s)||s.aiming||s.handsetOpen;

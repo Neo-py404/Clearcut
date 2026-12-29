@@ -19,7 +19,7 @@ export function createGameSession(key, restore, serialize, readState) {
 }
 
 export function bindStudyReturn(link, onExit) {
-  const destination = new URL('../../index.html', import.meta.url);
+  const destination = new URL('../../index.html?resume=1', import.meta.url);
   link.href = destination.href;
   link.addEventListener('click', onExit);
 }

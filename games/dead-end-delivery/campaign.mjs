@@ -657,9 +657,9 @@ export function filmStep(s) {
   // same bundle, and the next interactive target appears after settlement.
   if(f.scene==='vault' && Number.isFinite(f.collectingAt) && s.time-f.collectingAt>=packingTime){
     f.collectingAt=null;
-    const amount=bundles[f.bundles++];
-    s.money+=amount;
-    s.events.push({type:'notification',text:'+$'+amount+' · '+f.bundles+'/3 Bündel · $'+s.money+' dabei'});
+    // The balance HUD announces the gain. An extra toast would carry the
+    // previous bundle's count into the next lift.
+    s.money+=bundles[f.bundles++];
     s.saveDue=true;
     if(f.bundles===bundles.length)advance(s,'return');
   }
