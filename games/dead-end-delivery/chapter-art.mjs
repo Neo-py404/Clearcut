@@ -6,7 +6,7 @@ import { HOME_ID } from './map.mjs';
 import {computerSite,computerModel} from './desk.mjs';
 import { deskPhone, missedCallPulse } from './premises.mjs';
 import { refuge, lineZ, doorZ } from './warehouse.mjs';
-import { packingTime } from './campaign.mjs';
+import { packingTime, charger } from './campaign.mjs';
 import {safePickups} from './moment-shots.mjs';
 const ink=0x172338, gold=0xffb451, mint=0x6be6be, paper=0xffedcb, clay=0xb35448;
 const tau=Math.PI*2;
@@ -680,11 +680,24 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
   const kitchen=room.fixtures.find(f=>f.kind==='kitchen');
   if(kitchen){
     const desk=room.id===HOME_ID && room.unit==='suite:1:1' && room.fixtures.find(f=>f.kind==='table');
-    let note,phone,pack;
+    let note,phone,pack,charging;
     if(desk){
       prop(g=>kitchenSet(g,room,desk),0,0,0,'Marktgasse skyline and table');
       note=prop(envelope,desk.x-.168,desk.h+.002,desk.z+.041,'Final notice');
       note.setLocalEulerAngles(0,9,0);
+      // The player can spot the blinking handset even without reading a label.
+      prop(g=>{
+        g.box(0,0,0,.42,.09,.42,ink);
+        g.box(0,.09,0,.19,.42,.19,0x774c42);
+        g.box(0,.50,0,.57,.10,.57,0xc68453);
+        g.box(0,.60,0,.28,.04,.42,ink);
+      },charger.x,0,charger.z,'Telephone stand');
+      charging=prop(g=>{
+        g.box(0,0,0,.27,.046,.42,0x1b2540);
+        g.floor(0,.049,0,.23,.35,0x16cda9);
+        g.floor(0,.053,0,.11,.19,0xffffff);
+        g.box(0,0,.21,.07,.03,.055,0xdbe7dc);
+      },charger.x,.65,charger.z,'Milo’s phone');
       const handset=deskPhone(desk);
       phone=prop(g=>{
         g.box(0,0,0,.209,.035,.369,ink);
@@ -718,10 +731,12 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
     return s=>{
       if(desk){
         const stage=s.film.scene;
+        charging.enabled=!!s.film.firstSteps;
+        if(charging.enabled)charging.setLocalEulerAngles(26,5,Math.sin(s.time*16)*3);
         pack.enabled=stage==='ward'||stage==='letter'||stage==='promise';
         note.enabled=pack.enabled||stage==='pay'||stage==='end';
         if(laptop)laptop.enabled=!note.enabled;
-        phone.enabled=note.enabled&&!s.handsetOpen&&!(stage==='ward'&&s.film.talking)&&
+        phone.enabled=note.enabled&&!s.film.firstSteps&&!s.handsetOpen&&!(stage==='ward'&&s.film.talking)&&
           !(s.moment?.shot.id==='farewell'&&s.time-s.moment.at<s.moment.shot.seconds);
         if(phone.enabled)phone.setLocalEulerAngles(0,-12+(missedCallPulse(s)?3*Math.sin(s.time*51):0),0);
       }

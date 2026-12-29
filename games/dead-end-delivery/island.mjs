@@ -1,6 +1,8 @@
 // Westkai's city is still addressed in 60 m blocks. Outside the quays the
 // physical surface, map, railway and road navigation all use world metres.
-import {onSand,beachHeight} from './strand.mjs';
+import {onSand,beachHeight,surfBays} from './strand.mjs';
+import {laneHeight} from './handling.mjs';
+import {outerHeight,reservedOuter} from './outer-islands.mjs';
 import { countryHomes, outsideGardens } from './outskirts.mjs';
 import { inLicht, lichtSurface } from './licht.mjs';
 import { inAlps, alpineHeight, alpineWater } from './alpen.mjs';
@@ -67,7 +69,7 @@ function elevation(x, z) {
   if (city(x, z)) return 0;
   if (wall(x, z)) return Math.max(-12, (x + 270) * 0.25) + SEA_LEVEL;
   const coast = shore(x, z);
-  if (coast <= 0) return Math.max(-12, coast * .18) + SEA_LEVEL;
+  if (coast <= 0) return Math.max(Math.max(-12, coast * .18) + SEA_LEVEL,outerHeight(x,z));
   const rise = smooth(Math.max(x - 480, z - 480, -420 - z, -270 - x) / 84);
   let hills = 7 + 3 * Math.sin(x / 63) * Math.cos(z / 46) + 1.65 * Math.sin(x / 35 + z / 26);
   for (const [u, v, h, w, d] of summits) {
@@ -75,7 +77,15 @@ function elevation(x, z) {
     if (radius < 7) hills += h * Math.exp(-radius);
   }
   hills *= 1 + .046 * Math.sin(x / 22) * Math.cos(z / 18);
-  return SEA_LEVEL + smooth(coast / 15) * 1.8 + rise * smooth(coast / 80) * hills;
+  // Sand shelves follow the real contour, including small inlets. Ease back
+  // into the original hills before the ridge roads and the summits.
+  const width=22+4*Math.sin(x*.012+z*.019);
+  const grade = SEA_LEVEL + smooth(coast / 15) * 1.8 + rise * smooth(coast / 80) * hills;
+  // Recover the old hillside before the first seeded cover props. Shifting a
+  // single foothill sample can change every tree and saved hideout in a cell.
+  if (grade >= SEA_LEVEL + .42) return grade;
+  const beach = SEA_LEVEL + smooth(coast / width) * 1.8 + rise * smooth((coast - width * .74) / (80 - width * .74)) * hills;
+  return beach + (grade - beach) * smooth((grade - SEA_LEVEL) / .42);
 }
 
 // Cubic centre lines retain the exact control points at junctions. Both
@@ -273,7 +283,7 @@ function ridgeGrade(x,z) {
   }
 }
 function cityHeight(x,z) {
-  if(z<420&&x<360) return 0;
+  if(z<420&&x<360) return laneHeight(x,z);
   if(x>410 && x<430 && z>60 && z<120) return ridgeGrade(x-420,z-60);
   if(x>290 && x<310 && z>420 && z<480) return ridgeGrade(x-300,z-420);
   const h=rises.get(key(x,z));
@@ -315,6 +325,7 @@ export function growsGrass(x,z,height,slope){
   return height>=1.37&&height<=54&&slope<=7&&sandPatch(x,z)<=.45;
 }
 export function ruralSurface(x,z){
+  if(reservedOuter(x,z))return null;
   if(wall(x,z)||inAlps(x,z)||inLicht(x,z)||Math.abs(x)>=WORLD_LIMIT||Math.abs(z)>=WORLD_LIMIT)return null;
   if(onCountryRoute(x,z,0,'paths'))return 'path';
   const y=basinHeight(x,z);
@@ -530,16 +541,28 @@ function fixture(p) {
   if (!fixtures.has(k)) fixtures.set(k,[]);
   fixtures.get(k).push(p);
 }
+// Mesh strips meet on a shared cross-section through each bend. A per-span
+// normal would cut across the lane on one side and leave a gap on the other.
+export function roadSection(line, i) {
+  const p = line[i], a = line[i - 1] ?? p, b = line[i + 1] ?? p;
+  const angle = Math.atan2(b.x - a.x, b.z - a.z);
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return (side, ahead = 0) => ({ x: p.x + c * side + s * ahead, z: p.z - s * side + c * ahead });
+}
+export const railOffset = line => line.width/2+.32;
 for(const span of bridges) {
   const {points,line}=span;
   for(let j=0;j<points.length-1;j++) {
-    const a=points[j], b=points[j+1], length=dist(a,b);
-    const dx=(b.x-a.x)/length,dz=(b.z-a.z)/length;
-    const pieces=Math.ceil(length/.85);
-    for(const side of [-1,1]) for(let k=0;k<pieces;k++) {
-      const cross=(line.width/2+.33)*side, along=length*(k+.5)/pieces;
-      const x=a.x+along*dx+cross*dz, z=a.z+along*dz-cross*dx;
-      fixture({id:['guard',span.index,j,side,k].join(':'),kind:'guardrail',x,z,w:.74,d:.74,h:1.12});
+    const start=span.index-4+j;
+    const l=roadSection(line.points,start),r=roadSection(line.points,start+1);
+    // Keep the original centreline count, order and IDs in saved worlds.
+    const pieces=Math.ceil(dist(points[j],points[j+1])/.85);
+    for(const side of [-1,1]) {
+      const d=railOffset(line)*side,a=l(d),b=r(d);
+      for(let k=0;k<pieces;k++) {
+        const t=(k+.5)/pieces,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
+        fixture({id:['guard',span.index,j,side,k].join(':'),kind:'guardrail',x,z,w:.74,d:.74,h:1.12});
+      }
     }
   }
 }
@@ -567,6 +590,27 @@ export const railFixtures = (cx,cz) => fixtures.get(key(cx*60,cz*60)) ?? [];
 // No trunk may grow through an access trail, a platform, or a portal.
 export function hillsideProps(cx, cz) {
   const props = [...railFixtures(cx,cz)];
+  // Keep the centre of each bay free to walk straight onto the waiting
+  // Jetski. Furniture is solid and shares the usual spatial index.
+  for(const [i,bay] of surfBays.entries()){
+    if(Math.abs(bay.x-cx*60-30)>68||Math.abs(bay.z-cz*60-30)>68)continue;
+    const u=Math.sin(bay.heading),v=Math.cos(bay.heading);
+    const stand=(kind,distance,side,w,d,h,n)=>{
+      const x=bay.x-u*distance-v*side,z=bay.z-v*distance+u*side;
+      if(Math.floor(x/60)!==cx||Math.floor(z/60)!==cz)return;
+      const y=terrainHeight(x,z);
+      if(y<SEA_LEVEL+.14||y>2.02||onCountryRoute(x,z,2,true))return;
+      if(Math.max(Math.abs(y-terrainHeight(x+1,z)),Math.abs(y-terrainHeight(x,z+1)))>.25)return;
+      props.push({id:'surf:'+i+':'+n,kind,x,y,z,w,d,h,n:i+n,surf:true});
+    };
+    stand('redFlag',7,-3,.15,.15,2.74,0);
+    stand('lookoutBox',15,7,3.22,3.3,4.88,1);
+    for(let k=0;k<8;k++){
+      const flank=(3.5-k)*6.8;
+      stand('seaPalm',19+Math.sin(k)*3,flank,.57,.57,4.38,k+2);
+      if(k!==3&&k!==4)stand('parasol',10+Math.cos(k)*1.7,flank,.16,.16,2.52,k+10);
+    }
+  }
   for (const site of lookouts) {
     const x=site.x-3.8,z=site.z+1.84;
     if (Math.floor(x/60)!==cx || Math.floor(z/60)!==cz) continue;
@@ -582,7 +626,7 @@ export function hillsideProps(cx, cz) {
   for (let i = 0; i < count; i++) {
     const x = cx * 60 + 2 + random() * 56, z = cz * 60 + 2 + random() * 56;
     const y = terrainHeight(x, z);
-    if (y < 1.7 || onCountryRoute(x, z, 4, true) || lookouts.some(p=>Math.hypot(x-p.x,z-p.z)<4) ||
+    if (y < 1.7 || reservedOuter(x,z) || onCountryRoute(x, z, 4, true) || lookouts.some(p=>Math.hypot(x-p.x,z-p.z)<4) ||
       islandPortals.some(p => Math.hypot(x - p.x, z - p.z) < 12) ||
       trainStops.some(p => Math.hypot(x - p.x, z - p.z) < 15)) continue;
     const type = random();

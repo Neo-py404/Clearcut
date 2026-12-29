@@ -1,4 +1,5 @@
 import { sign } from './city-art.mjs';
+import { branchInterior } from './bank-art.mjs';
 import { drawDrains } from './underworks-art.mjs';
 import { buildingFor } from './map.mjs';
 import { towerFloors } from './premises.mjs';
@@ -109,6 +110,7 @@ function landingArt(g,room) {
 
 export function fixtureArt(g,f,room) {
   const {kind,x,z,w,d,h,color,tag}=f;
+  if(tag==='branch')return true;
   if(tag==='velvet'){
     // Ribbed curtains obscure the back room but leave a three-metre aisle.
     const end=Math.sign(x);
@@ -335,7 +337,8 @@ export function fixtureArt(g,f,room) {
       g.box(x,h,z,.12,.45,.13,ink);
       g.box(x,h+.31,z,.81,.43,.114,ink);
       g.box(x-.98,h,z,.37,.06,.35,brass);
-      sign(g,x,.39,z-d*.5-.07,'EMPFANG',.074,light);
+      const name=room.branch?({mark:'BONROLLE',bell:'GLOCKEN',grid:'FENSTER'})[room.branch.key]:'EMPFANG';
+      sign(g,x,.39,z-d*.5-.07,name,.074,light);
     }
   } else return false;
   return true;
@@ -390,7 +393,8 @@ export function detailRoom(g, room) {
     for(let k=0;k<6;k++)crystal(g,Math.sin(k*4)*2.38,0,back-.91,.432,1.2+(k%3)*.67,0x50acaf);
   } else {
     for(let i=0;i<w;i++)for(let j=0;j<d;j++) {
-      if (formal || (i+j)%2===0)g.floor(i-w/2+.5,.004,j-d/2+.5,.984,.984,formal&&((i+j)%2)?0xb0a187:floor);
+      if(room.branch)g.floor(i-w/2+.5,.004,j-d/2+.5,.984,.984,(i+j)%2?room.branch.floor:0x344456);
+      else if (formal || (i+j)%2===0)g.floor(i-w/2+.5,.004,j-d/2+.5,.984,.984,formal&&((i+j)%2)?0xb0a187:floor);
     }
     if (formal || clinic) {
       for (const s of [-1,1]) {
@@ -406,6 +410,7 @@ export function detailRoom(g, room) {
   if (clinic || formal || kind==='night') {
     for(const s of [-1,1]) {
       const center=s*w*.295, span=w*.23;
+      if(room.branch&&s<0)continue;
       g.box(center,.94,back-.049,span+.21,2.122,.092,ink);
       const l=center-span/2,r=center+span/2,z=back-.115;
       g.quad([l,1.04,z],[r,1.04,z],[r,2.95,z],[l,2.95,z],kind==='night'?0xeb784d:0xffd690,0x5a7794);
@@ -421,7 +426,8 @@ export function detailRoom(g, room) {
         g.box(center+j*(span/2+.1-i*.11),.67,z-.304-i*.025,.145,2.47,.15,i%2?0x539995:0x70afa8);
     }
   }
-  const labels={clinic:'ZIMMER 307',bank:'STADTBANK',museum:'INSELMUSEUM',lobby:'WESTKAI',night:'NACHTMARKT',
+  if(room.branch)branchInterior(g,room,sign);
+  const labels={clinic:'ZIMMER 307',bank:'STADTBANK',museum:'INSELMUSEUM',lobby:room.branch?.sign??'WESTKAI',night:'NACHTMARKT',
     jail:'BESUCH',cell:'TRAKT B'};
   if (kind==='stairs') landingArt(g,room);
   if (labels[kind]) {

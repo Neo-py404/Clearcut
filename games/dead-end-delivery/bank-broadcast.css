@@ -1,0 +1,111 @@
+/* Signed ticket in Kira's call and the three branch arcade cabinets. */
+.branch-ticket,.branch-deck {
+  --trim:#75f5d7;
+  --glass:#143a44;
+  display:grid;
+  padding:14px;
+  border:1px solid #75969966;
+  border-radius:16px;
+  background:linear-gradient(130deg,var(--glass),#101528 83%);
+  color:#f6f2df;
+  gap:12px;
+}
+.branch-ticket {margin:12px 0;gap:8px}
+.branch-ticket[data-branch=bell],.branch-deck[data-branch=bell]{--trim:#ffbc7d;--glass:#55332b}
+.branch-ticket[data-branch=grid],.branch-deck[data-branch=grid]{--trim:#d2acff;--glass:#372959}
+.branch-ticket strong,.signal-readout strong {color:var(--trim);font-weight:800}
+.branch-ticket small,.signal-controls small {color:#c9d7e8;font-size:13px}
+.branch-ticket span {font-size:14px}
+.branch-ticket .branch-chain {display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:4px 0}
+.branch-chain span {
+  background:#070b2157;
+  padding:10px 3px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  align-items:center;
+  border-radius:9px;
+  text-align:center;
+}
+.branch-chain b{font-size:22px;color:#ffce7f}
+#menu[data-kind=signal]{width:min(92vw,490px);max-height:93dvh;}
+#menu[data-kind=signal] #menu-body {padding:11px}
+.branch-deck {padding:clamp(12px,2.4vh,22px);text-align:center}
+.signal-readout,.signal-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.signal-readout span{font-size:15px;font-variant-numeric:tabular-nums}
+#menu .branch-deck h2,#menu .branch-deck p{margin:0;line-height:1.2}
+#menu .branch-deck h2{font-size:24px;letter-spacing:.01em}
+#menu .branch-deck p{color:#d9e2f1;font-size:15px}
+#menu .branch-deck .signal-result{color:var(--trim);font-size:17px;min-height:1.26em;font-weight:750}
+.signal-tray{
+  --side:min(19vw,11.5dvh,86px);
+  display:grid;
+  grid-template-columns:repeat(4,var(--side));
+  justify-content:center;
+  gap:9px;
+  padding:12px 0;
+}
+[data-branch=mark] .signal-tray {display:block}
+[data-branch=grid] .signal-tray {grid-template-columns:repeat(3,var(--side))}
+#menu .branch-deck [hidden]{display:none}
+.signal-meter{
+  height:65px;
+  position:relative;
+  border:2px solid #778a97;
+  border-radius:11px;
+  background:repeating-linear-gradient(to right,#081724 0 4.5%,#30404c 4.5% 5%);
+}
+.signal-meter span,.signal-meter i{position:absolute}
+.signal-meter span{
+  top:0;bottom:0;
+  background:repeating-linear-gradient(-45deg,#ffb44a 0 6px,#ffd380 6px 11px);
+  border-inline:3px solid #fffee0;
+}
+.signal-meter i{
+  display:block;
+  width:10px;
+  top:-7px;bottom:-7px;
+  margin-left:-5px;
+  border:2px solid #090d25;
+  background:#79ffec;
+  box-shadow:0 0 8px #7effe8ab;
+}
+#menu .signal-pad{
+  opacity:1;
+  width:var(--side);height:var(--side);
+  min-height:45px;
+  margin:0;
+  padding:0;
+  background:#202944;
+  border:2px solid #566181;
+  box-shadow:0 4px #0a1026;
+  color:#c9dcf2;
+  border-radius:12px;
+  position:relative;
+}
+#menu .signal-pad b{font-size:clamp(18px,5dvh,32px)}
+#menu .signal-pad kbd{position:absolute;left:5px;top:2px;font:700 12px/1.1 monospace;color:inherit}
+#menu .signal-pad.lit{
+  color:#13122a;
+  border-color:#fff6e4;
+  background:var(--trim);
+  box-shadow:0 0 18px color-mix(in srgb,var(--trim) 39%,transparent);
+}
+#menu .signal-pad:not(:disabled):active{transform:translateY(3px);background:#ffe9b4;color:#121326}
+.signal-controls{justify-content:center;min-height:44px;flex-direction:column}
+#menu .signal-key {min-width:62%;font-size:17px;margin:0}
+@media(max-height:570px) and (orientation:landscape){
+  #menu[data-kind=signal]{width:min(94vw,720px);max-height:96dvh}
+  #menu[data-kind=signal] .phone-bar{padding:3px 9px}
+  #menu[data-kind=signal] #menu-body{padding:6px}
+  #menu .branch-deck{grid-template-columns:1fr minmax(210px,1.15fr);gap:6px;padding:9px}
+  #menu .branch-deck>*:not(.signal-tray){grid-column:1}
+  #menu .branch-deck .signal-tray{
+    grid-area:1 / 2 / 6 / 3;
+    align-self:center;
+    --side:max(46px,min(10vw,19dvh,65px));
+  }
+  #menu .branch-deck h2{font-size:20px}
+  #menu .branch-deck:is([data-phase=lost],[data-phase=won]){grid-template-columns:1fr}
+  #menu .signal-controls small{font-size:11px}
+}

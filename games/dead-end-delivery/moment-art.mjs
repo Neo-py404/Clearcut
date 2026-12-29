@@ -48,11 +48,21 @@ export function perform(b,a){
       // or both hands try to catch the fall. No translation through walls.
       const {side,style}=strike;
       const shock=pulse(t,0,.095,.32),brace=pulse(t,.06,.27,.65),land=pulse(t,.6,.755,.935);
-      const low=strike.height<.82;
+      const low=strike.zone?strike.zone==='leg':strike.height<.82;
       head.pitch-=shock*.45;
       head.roll+=side*(.24*shock-.17*land);
       chest.yaw+=side*(.52*shock-.16*land);
-      if(style===0){
+      if(strike.zone==='head'){
+        // The sudden tilt breaks into a back fall with the arms opening
+        // before the shoulders touch. Keep the root on its original spot.
+        head.pitch-=.39*shock;
+        head.yaw-=side*.53*shock;
+        chest.pitch-=.35*brace;
+        chest.roll-=side*.24*brace;
+        arm(side,-.93,-.71,side*1.45,.32*side,brace);
+        arm(-side,-.65,-.12,-side*1.07,-.23*side,brace);
+        bend(.43*brace,-side);
+      }else if(style===0){
         arm(side,-1.07,-.56,side*1.45,side*.26,shock);
         arm(-side,-.51,-1.69,.36*side,side*.91,brace);
         chest.roll+=side*.48*brace;
@@ -73,6 +83,11 @@ export function perform(b,a){
         bend(.73*brace,-side);
       }
       if(low&&style!==1)bend(.74*shock,side);
+      if(low&&style===1){
+        hips.roll-=side*.21*brace;
+        chest.yaw-=side*.34*brace;
+        arm(side,-.17,-.86,.91*side,.19*side,land);
+      }
       chest.pitch+=land*.2;
       head.pitch+=land*.17;
       return;

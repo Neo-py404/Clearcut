@@ -69,6 +69,7 @@ function allowed(s,k){
 export function join(s,k){
   if(!Object.hasOwn(roles,k)||!allowed(s,k)||s.profession.active)return false;
   s.profession.role=k;
+  if(s.city){s.city.workAt=s.time+7;s.city.offered='';}
   s.journal.waypoint=null;
   s.saveDue=true;
   s.events.push({type:'subtitle',speaker:'Milo',text:accepted[k]});
@@ -128,7 +129,7 @@ export function renderProfession(tools) {
     },
     restart(){
       if(p.active||p.cleared[key]!==history.length)return;
-      p.replayed[key]++;p.cleared[key]=0;p.rounds++;changed();panel('profession');
+      p.replayed[key]++;p.cleared[key]=0;p.rounds++;if(s.city){s.city.offered='';s.city.workAt=s.time+7;}changed();panel('profession');
     }
   });
 }
@@ -447,6 +448,7 @@ function finishStep(s,c){
     const radio=p.slot!=null;
     if(radio)p.completed[p.role]++;
     else p.cleared[p.role]++;
+    if(s.city)s.city.workAt=s.time+14;
     resetContract(p);
     p.best=Math.max(p.best,mission.pay+bonus);
     s.money+=mission.pay+bonus;

@@ -3,7 +3,9 @@ import {workIcon} from './shift-art.mjs';
 import {contactPicture} from './city-symbols.mjs';
 import {coatAction, takeCoat} from './pursuit.mjs';
 import { canTalkTo, beginConversation, canRob, conversationFor, robPerson, roleAction, streetChallenge, takeStreetTurn } from './street.mjs';
-import { advanceCanal, crewWary, remembersRobbery, shopKeeper, witnessReply, officer, occupationQuestion, personalityOf, walkAway } from './neighbours.mjs';
+import { advanceCanal, crewWary, keepsDistance, remembersRobbery, shopKeeper, witnessReply, officer, occupationQuestion, personalityOf, walkAway } from './neighbours.mjs';
+import { answerCircle, circleAt, joinCircle, leaveCircle, markStop, suggestedStop } from './street-circle.mjs';
+import { createBubbles } from './speech-bubbles.mjs';
 import { beginStreetDuel, disengageStreetDuel } from './street-duels.mjs';
 import { disputant, settleDispute } from './street-peace.mjs';
 import { inmateTalk, inmateAnswer, assistInmate } from './custody.mjs';
@@ -50,12 +52,14 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
   const reply=get('speech-line'), name=get('speech-name'), job=get('speech-role');
   const local=get('local-use');
   const captions=get('subtitle');
+  const bubbles=createBubbles(s,world,get('hud'));
   talk.prepend(workIcon('talk'));
+  talk.setAttribute('aria-keyshortcuts','F');
   const touchAreas=[get('interact')?.closest?.('.interaction-group'),get('sidegames')?.closest?.('.extra-actions'),
     get('belt'),get('jump')?.closest?.('.round-actions'),get('sprint'),get('joystick'),
     captions,get('incoming')].filter(Boolean);
   let partner=null, status='', key='', ending=0, first=true;
-  let framed, framedRight, anchor, challenge;
+  let framed, framedRight, anchor, challenge, joined;
   const quickRow=get('sidegames')?.closest('.extra-actions');
   let origin=null, chosen=false, suppressed='', dismissedAt=-Infinity;
   const end = document.createElement('button');
@@ -186,12 +190,15 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
   const canContinue = a => a && (!a.homeGuest || homeVisitor(s)?.id===a.id) &&
     canTalkTo(s,a) && (!s.aiming || pistol()) && !s.climb;
   const unsettled = a => a.fleeUntil > s.time || a.resistUntil > s.time;
-  const distant = a => s.districtLife?.friends.some(f => f.id===a.id && f.hurt);
+  const distant = a => keepsDistance(s,a);
   const signature = a => [a.id,a.role,canRob(s,a),a.intruder,!!a.animal,unsettled(a),!!a.meeting,
-    witnessReply(a,s)?.choice,remembersRobbery(s,a),distant(a),a.choreName,s.day,pistol(),s.aiming,
+    witnessReply(a,s)?.choice,remembersRobbery(s,a),distant(a),circleAt(s,a)?.topic.id,a.choreName,s.day,pistol(),s.aiming,
     officer(a)&&canChallengeOfficer(s,a),!!disputant(s,a,world.people),coatAction(s,a),canSeize(s,a)].join('|');
   function clear() {
     if(partner)stopVoice?.();
+    if(joined)leaveCircle(s);
+    if(s.talkTarget)bubbles.stop();
+    joined=null;
     s.streetDuet=null;
     s.talkTarget=null;
     status=key='';
@@ -204,8 +211,10 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     cloud.hidden=true;
     first=true;
   }
-  function switchPartner(a, expand=false) {
+  function switchPartner(a, expand=false, group=null) {
     if(partner && (partner!==a||expand))stopVoice?.();
+    if(!group && (joined || expand))leaveCircle(s);
+    joined=group;
     s.streetDuet=null;
     if (!canContinue(a)) { clear(); return; }
     partner=a;
@@ -219,7 +228,10 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     key=signature(a);
     name.textContent=data.name;
     job.textContent=a.role || a.venue || (a.animal?'Tier':'Westkai');
-    talk.lastElementChild.textContent=pistol() && rob ? 'Wie geht es dir?' : data.name + (a.animal?' · Ansehen':' · Reden');
+    const circle=circleAt(s,a);
+    cloud.toggleAttribute('data-circle',!!circle);
+    talk.lastElementChild.textContent=circle?'Mitreden':distant(a)&&!a.storyActor?'Abstand halten':
+      pistol() && rob ? 'Wie geht es dir?' : data.name + (a.animal?' · Ansehen':' · Reden');
     talk.hidden=false;
     actions.replaceChildren();
     reply.hidden=true;
@@ -230,6 +242,11 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     cloud.hidden=false;
     first=true;
     if (!expand) {
+      if(circle) {
+        actions.append(choice(data.name+' · Reden',()=>switchPartner(a,true),'','talk'));
+        if(rob)actions.append(choice('Berauben',()=>robbery(),'risk'));
+        return;
+      }
       if(disputant(s,a,world.people)){
         actions.append(choice('Streit schlichten',()=>{
           const result=settleDispute(s,partner,world.people);
@@ -274,7 +291,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
         return;
       }
       const option=roleAction(a,s);
-      if (a.stall && !unsettled(a) && !remembersRobbery(s,a)) {
+      if (a.stall && !unsettled(a) && !distant(a)) {
         actions.append(choice(a.stall+' · $2',()=>{
           if(s.money<2) { showText('Dir fehlen noch $'+(2-s.money)+'.'); return; }
           const need=a.stall==='Apfelsaft'?'drink':'food';
@@ -284,19 +301,46 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
           showText(need==='drink'?'Frisch gepresst!':'Noch warm. Viel Spass auf der Kirmes!');
           done();
         },'',a.stall==='Apfelsaft'?'bottle':'bread'));
-      } else if(a.lichtHost?.service==='games' && !unsettled(a) && !distant(a) && !remembersRobbery(s,a))
+      } else if(a.lichtHost?.service==='games' && !unsettled(a) && !distant(a))
         actions.append(choice('Minispiele',()=>phone.open('sidegames',talk,'local')));
-      else if (a.id==='dealer' && s.life.unlocked && s.film.scene!=='dealer') actions.append(choice('Schwarzmarkt',()=>phone.open('market',talk)));
-      else if (vendor && !unsettled(a) && !distant(a) && !remembersRobbery(s,a) &&
+      else if (a.id==='dealer' && !distant(a) && s.life.unlocked && s.film.scene!=='dealer') actions.append(choice('Schwarzmarkt',()=>phone.open('market',talk)));
+      else if (vendor && !unsettled(a) && !distant(a) &&
           (a.retail || s.life.unlocked && ['shop','shopping','station','cafe','restaurant','pizzeria'].includes(a.roomKind)))
         actions.append(choice('Einkaufen',()=>phone.open(a.retail || (foodFor(s)?'food':'market'),talk)));
-      else if (option && !a.storyActor) actions.append(choice(option.choice,()=>answer(option),'',
+      else if (option && !a.storyActor && !distant(a)) actions.append(choice(option.choice,()=>answer(option),'',
         option.street==='ask'?'hand':contactPicture(option.choice)||'talk'));
       else if (a.animal && data.replies.length) actions.append(choice(data.replies[0].choice,()=>answer(data.replies[0]),'','paw'));
       return;
     }
+    // A recent victim refuses a social exchange and keeps moving. A
+    // face-to-face apology is unlocked separately after two quiet days.
+    const wary=distant(a) && !a.storyActor && !officer(a);
+    const repair=wary && !unsettled(a) && !remembersRobbery(s,a) &&
+      s.districtLife?.friends.some(f=>f.id===a.id && f.hurt && s.day>=f.hurt+2);
+    if(wary && !repair) {
+      s.talkTarget=null;
+      const line=data.replies[0];
+      if(!line)return clear();
+      a.talkUntil=s.time;
+      a.emotion=line.emotion==='angry'?'angry':'afraid';
+      a.reactionUntil=s.time+2.8;
+      a.emotionAge=0;
+      talk.hidden=true;
+      status='reply';
+      cloud.dataset.phase=status;
+      ending=s.time+3.6;
+      if(canConfront(s,a))more.append(choice('Konflikt',()=>{
+        status='speaking';
+        cloud.dataset.phase=status;
+        s.talkTarget=a;
+        conflict(a);
+      },'risk'));
+      showText(line.text);
+      return;
+    }
     beginConversation(s,a);
-    const available=!unsettled(a) && !remembersRobbery(s,a) && !(a.crew && crewWary(s) && !distant(a));
+    if(group)return joinedChoices(group);
+    const available=!unsettled(a) && !distant(a) && !(a.crew && crewWary(s));
     if (available && !a.animal && a.kind!=='child' && !a.storyActor) teachContact(s,a,data.name);
     if (available) meetNeighbour(s,a);
     const choices=document.createElement('div');
@@ -336,7 +380,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     }
     if(canConfront(s,a))choices.append(choice('Konflikt',()=>conflict(a),'risk'));
     more.append(choices);
-    const game=streetChallenge(s,a);
+    const game=available && streetChallenge(s,a);
     if (game) more.append(choice('Spielen',()=>{clear();phone.open('challenge',talk,a);},'highlight'));
     const offer=jobForPerson(s,a);
     if (offer && available && !distant(a) && !a.intruder && !s.jail && !a.storyActor && a.kind!=='child' && !s.careers?.active) {
@@ -349,8 +393,9 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
         clear();done();
       },'highlight'));
     }
-    if (a.id==='cinema') more.append(choice('Zur Filmgeschichte',()=>phone.open('missions',talk,'Geschichte')));
-    for (const item of available ? socialOptions(s,a) : []) {
+    if (a.id==='cinema' && available) more.append(choice('Zur Filmgeschichte',()=>phone.open('missions',talk,'Geschichte')));
+    for (const item of available || repair ? socialOptions(s,a) : []) {
+      if(repair && !item.id.startsWith('repair#'))continue;
       const b=choice(item.label,()=>{
         if (!canContinue(a))return clear();
         const result=socialAction(s,item.id,a);
@@ -372,6 +417,45 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     }
     save();
     position();
+  }
+  function joinedChoices(c){
+    const choices=document.createElement('div');
+    choices.className='dialogue-choices';
+    job.textContent='Mit '+(partner===c.a?c.b:c.a).name;
+    reply.hidden=false;
+    renderSpeech(reply,c.topic.first+'  '+c.topic.second);
+    for(const [i,option] of c.topic.options.entries()){
+      const button=choice(option.choice,()=>chooseJoined(i),'',i?'hand':'talk');
+      const keycap=document.createElement('kbd');
+      keycap.setAttribute('aria-hidden','true');
+      keycap.textContent=String(i+1);
+      button.setAttribute('aria-keyshortcuts',keycap.textContent);
+      button.append(keycap);
+      choices.append(button);
+    }
+    more.append(choices);
+    position();
+  }
+  function chooseJoined(index) {
+    if(!joined || status!=='speaking')return false;
+    if(chosen || index<0 || index>1)return true;
+    if(!canContinue(partner) || !running()){clear();return true;}
+    const reply=answerCircle(s,partner,index);
+    if(!reply){clear();return true;}
+    const other=partner===joined.a?joined.b:joined.a;
+    meetNeighbour(s,partner);
+    meetNeighbour(s,other);
+    teachContact(s,partner,name.textContent);
+    answer(reply);
+    const point=suggestedStop(joined);
+    if(point && s.journal?.waypoint?.id!==point.id){
+      const pin=choice((s.journal?.waypoint?'Route ändern · ':'Route · ')+point.name,()=>{
+        if(markStop(s,partner)){dismiss();done();}
+      },'','map');
+      more.prepend(pin);
+      position();
+    }
+    return true;
   }
   function meetingOptions(a,choices,line){
     const offers=gatheringChoices(s,a);
@@ -446,7 +530,10 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     if(chosen)return;
     if (!canContinue(a)) return clear();
     beginConversation(s,a,option);
-    if (status==='near') switchPartner(a,true);
+    if (status==='near') {
+      switchPartner(a,true);
+      if(status!=='speaking')return;
+    }
     if(option.street)return streetTurn(a,option.street);
     inmateAnswer(s,a,option);
     if(option.request && !assistInmate(s,a,option.request))return switchPartner(a,true);
@@ -481,6 +568,8 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     if (!partner || !canRob(s,partner)) return;
     const outcome=robPerson(s,partner,food);
     if (!outcome) return;
+    leaveCircle(s);
+    joined=null;
     if (outcome.reports) recordRobbery(s,outcome,food);
     s.talkTarget=partner;
     if(pistol() && !food && !outcome.duel) {
@@ -628,7 +717,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     }
     const y=clamp(edge?top:high-h*.46,Math.min(ceiling,Math.max(12,bottom-h)),Math.max(12,bottom-h));
     const id=Math.round(x)+','+Math.round(y);
-    anchor={left,high,w,h,rowH,rowW,width:innerWidth,height:innerHeight,phase:status,quiet:captions?.hidden};
+    anchor={x,y,left,high,w,h,rowH,rowW,width:innerWidth,height:innerHeight,phase:status,quiet:captions?.hidden};
     if (first || cloud.dataset.xy!==id || cloud.classList.contains('left')===right) {
       cloud.dataset.xy=id;
       cloud.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0)';
@@ -638,6 +727,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     }
   }
   function update(nearest,next) {
+    if(joined && s.pavement!==joined){clear();return;}
     if(s.moment?.shot.id==='blind-side'&&s.time-s.moment.at<s.moment.shot.seconds){
       if(partner)clear();
       return;
@@ -659,9 +749,9 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     if(s.police.interview && canContinue(s.police.officer)) { interview(s.police.officer); return; }
     if(status==='interview') clear();
     if(origin && Math.hypot(s.x-origin.x,s.z-origin.z)>.85 && partner) {
-      const person=partner;
+      const person=partner, pair=joined;
       dismiss();
-      if(!person.storyActor && !person.animal)walkAway(s,person);
+      if(!pair && !person.storyActor && !person.animal)walkAway(s,person);
       return;
     }
     if(!partner && nearest?.id===suppressed && s.time-dismissedAt<1.35)return;
@@ -712,9 +802,9 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
   }
   function start(actor=partner) {
     if (!actor || !canContinue(actor) || status==='interview' || challenge) return;
-    const greeting=status==='near' && actor===partner && pistol() && canRob(s,actor);
+    const greeting=status==='near' && actor===partner && !distant(actor) && pistol() && canRob(s,actor);
     if(status==='speaking' && actor.id===partner.id) switchPartner(actor);
-    else switchPartner(actor,true);
+    else switchPartner(actor,true,joinCircle(s,actor));
     if(greeting) {
       const response={
         mutig:'Nimm die Waffe runter. Dann reden wir.',
@@ -727,6 +817,8 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     }
     position();
   }
-  return {start,update,clear,position,get active(){return status==='speaking'||status==='interview'||!!challenge;},
+  return {start,update,clear,position,chooseJoined,speaker:bubbles.speaker,
+    bubbles:blocked=>bubbles.draw(blocked,!cloud.hidden&&anchor),
+    get active(){return status==='speaking'||status==='interview'||!!challenge;},
     dismiss};
 }

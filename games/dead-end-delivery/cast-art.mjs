@@ -249,13 +249,13 @@ const uniforms = new Map();
 for (const [look, roles] of Object.entries({
   pizza: ['Pizzabäckerin'],
   chef: ['Bäckerin', 'Koch', 'Köchin', 'Konditorin'],
-  doctor: ['Ärztin', 'Arzt'],
+  doctor: ['Ärztin', 'Arzt', 'Pfleger'],
   counter: ['Barista', 'Verkauf', 'Teeverkäuferin', 'Kaffeerösterin', 'Trödler', 'Buchhändlerin'],
-  garden: ['Gärtnerin', 'Gärtner', 'Gemüsehändler', 'Floristin'],
-  site: ['Bauleiter', 'Bergmann', 'Gleisarbeiter', 'Lagerlogistik', 'Bodencrew'],
-  mechanic: ['Werkstatt', 'Mechanikerin', 'Automatentechnik', 'Flugtechnik', 'Hauswart'],
-  uniform: ['Flugbegleiter', 'Zugbegleiter', 'Reiseauskunft', 'Flugleitung', 'Hafenmeisterin', 'Materialdienst'],
-  host: ['Büro', 'Empfang', 'Filmvorführung', 'Filmvorführerin', 'Rezeption', 'Kuratorin'],
+  garden: ['Gärtnerin', 'Gärtner', 'Gemüsehändler', 'Floristin', 'Blumenhändler', 'Botanikerin', 'Imkerin'],
+  site: ['Bauleiter', 'Bergmann', 'Gleisarbeiter', 'Lagerlogistik', 'Bodencrew', 'Bodenpersonal', 'Kranführerin', 'Schweisserin'],
+  mechanic: ['Werkstatt', 'Mechanikerin', 'Automatentechnik', 'Flugtechnik', 'Hauswart', 'Hausmeister', 'Werkmeister', 'Bootsbauer'],
+  uniform: ['Flugbegleiter', 'Zugbegleiter', 'Reiseauskunft', 'Flugleitung', 'Hafenmeisterin', 'Materialdienst', 'Pilotin', 'Postbotin', 'Matrose'],
+  host: ['Büro', 'Empfang', 'Filmvorführung', 'Filmvorführerin', 'Rezeption', 'Bankschalter', 'Kuratorin', 'Archivar', 'Nachtportierin'],
   sport: ['Trainer', 'Trainerin', 'Sportcoach', 'Rennfahrer', 'Läuferin', 'Rettungsschwimmer'],
   courier: ['Kurier', 'Velokurier'],
   biker: ['Motorradkurier'],
@@ -676,6 +676,7 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     bevel(0, .472, 0, .429, .114, .407, gold);
     box(.085, .346, .201, .123, .226, .056, gold);
   }
+  const headStart=r.g.positions.length;
   joint('head', 'chest', 0, .715, .016);
   if (!komet) {
     bevel(0, 0, 0, .507, .447, .44, tone);
@@ -796,6 +797,23 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     }
     box(0, .288, 0, .623, .044, .078, ink);
   }
+  if(!child&&!hero&&!medic&&(losses&48)){
+    // Trim a single corner of this actor's own cap, hair and face as one
+    // silhouette. Only runs on an injury change, never inside the pose loop.
+    const side=losses&16?-1:1,p=r.g.positions;
+    for(let i=headStart;i<p.length;i+=3){
+      const edge=side*p[i]+p[i+1]-.146;
+      if(edge<=0)continue;
+      p[i]-=side*.45*edge;
+      p[i+1]-=.62*edge;
+    }
+    for(let i=0;i<4;i++){
+      const x=side*(.217-i*.079),y=-.068+i*.084;
+      box(x,y,-.013,.093,.087,.373,i%2?0x7c1129:0xa4122c);
+      if(detailed)box(x,y+.023,.142,.066,.079,.079,i%2?0xeb4646:0xbd1b2f);
+    }
+    patch(side*.179,-.115,.224,.044,.124,0x9d1731,side*.09);
+  }
   if(detailed && !masked && !komet && !injury && look!=='helmet' && look!=='biker' && look!=='surgeon'){
     // The lower lip slides out from inside the head only during a voiced syllable.
     joint('lip','head',0,-.129,0);
@@ -814,7 +832,9 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     }
     joint('shin' + s, 'thigh' + s, 0, -.36, 0);
     if(!child&&!hero&&!medic&&((losses&(s<0?1:2))||injury===(s<0?'boot-':'boot+'))){
-      box(0,-.013,0,.162,.052,.179,0x8c1638);
+      box(0,-.012,.006,.188,.071,.201,0x86142b);
+      box(.044*s,-.047,.048,.074,.053,.072,0xc12337);
+      box(-.038*s,-.034,-.042,.084,.043,.08,0xb01b38);
       joint('foot' + s, 'shin' + s, 0, -.345, 0);
     }else{
       box(0, -.168, 0, .174, .355, .199, child ? white : pants);
@@ -844,6 +864,8 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     joint('elbow' + s, 'arm' + s, 0, -.246, 0);
     if(!child&&!hero&&!medic&&((losses&(s<0?4:8))||injury===(s<0?'arm-':'arm+'))){
       box(0,-.025,0,.145,.072,.164,0x961937);
+      box(.034*s,-.049,.041,.072,.063,.066,0xc42742);
+      patch(-.036,-.026,.084,.056,.044,0x791831);
       continue;
     }
     const prosthetic=look==='relay'&&s===1;
@@ -1469,6 +1491,11 @@ function counterJoints(b,c) {
   }
 }
 function stepGait(gait, actor, dt) {
+  if (actor.footwork) {
+    const m=actor.footwork;
+    gait.phase=m.phase; gait.weight=m.weight; gait.direction=m.direction; gait.run=m.run;
+    return;
+  }
   const moving = actor.pose === 'walk' || actor.pose === 'run';
   const speed = moving ? Math.abs(actor.speed || 0) : 0;
   const target = speed < .12 ? 0 : min(1,speed / 3.2);
@@ -1483,27 +1510,32 @@ function stepGait(gait, actor, dt) {
   if (moving) gait.phase = advanceFootPhase(gait.phase,speed,gait.weight,gait.run,dt);
 }
 
-function groundedStep(thigh, shin, foot, hips, side, gait, cover=0) {
+function groundedStep(thigh, shin, foot, hips, side, gait, cover=0, favour=false) {
   const { weight, run, phase, direction } = gait;
   const cycle = (phase + (side < 0 ? .5 : 0)) % 1;
-  const stance = .61 - .23 * run;
+  // Shorter support on the injured leg, followed by a low recovery step.
+  // Solve for the new foot position instead of rotating a planted knee.
+  const stance = .6 - .148*weight - .187*run + (favour?(side>0?-.093:.071):0);
   const swing = max(0,(cycle - stance) / (1 - stance));
-  const stride = swing ? -cos(PI*swing) : 1 - 2*cycle/stance;
-  const lift = sin(PI*swing)**1.45 * (.14 + .20*run) * weight;
+  const recover=swing+.09*run*sin(PI*swing);
+  const stride = swing ? -cos(PI*recover) : 1 - 2*cycle/stance;
+  const lift = sin(PI*recover)**1.45 * (.15 + .235*run) * weight * (favour&&side>0?.48:1);
   const down = max(.12,hips.y - .115 - lift);
   // Solve in the sagittal plane with this rig's actual bone lengths. The
   // stance ankle stays at ground height while the pelvis and shoulders move.
   const femur = .36, tibia = .345;
   const span = Math.sqrt(max(0,(femur + tibia - .001)**2 - down**2));
   const target=(.29 + .095*run)*weight*stride*direction + side*.164*cover*(1-weight);
-  const reach = cover ? max(-span,min(span,target)) : min(span,(.29 + .095*run)*weight) * stride * direction;
+  const reach = cover ? max(-span,min(span,target)) :
+    min(span,(.29 + .095*run)*weight) * stride * direction * (favour&&side>0?.63:1);
   const distance = Math.hypot(reach,down);
   const hip = Math.acos(min(1,(distance**2 + femur**2 - tibia**2)/(2*distance*femur)));
   const knee = Math.acos(min(1,(femur**2 + tibia**2 - distance**2)/(2*femur*tibia)));
   const bend=cover?min(1,weight+Math.sqrt(cover)*4):weight;
   thigh.pitch = -Math.atan2(reach,down) - hip * bend;
   shin.pitch = (PI - knee) * bend;
-  foot.pitch = -thigh.pitch - shin.pitch + lift * .62 * direction;
+  foot.pitch = -thigh.pitch - shin.pitch + lift*(.72+.67*run)*direction
+    - .11*weight*max(0,cos(2*PI*cycle))*direction;
 }
 
 function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
@@ -1517,6 +1549,7 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   const pace = mobile ? Math.abs(actor.speed || 0) : 0;
   const run = pose === 'run' || pace > 5, walk = run || pose === 'walk' || pace > .08, bike = pose === 'ride' || pose === 'bike' || pose === 'motor';
   const swim = pose === 'swim', sit = pose === 'sit' || pose === 'helm', climb = pose === 'climb';
+  const tread=swim?(actor.tread||0):0;
   const jump = pose === 'jump', down = pose === 'down' || pose==='rise', skate = pose === 'skate';
   const panic = e === 'surprised', confused = e === 'confused', joy = e === 'happy' || e === 'love';
   const wave = pose === 'wave', talk = pose === 'talk', aim = pose === 'aim' || pose === 'shoot';
@@ -1526,8 +1559,8 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   const phone = pose === 'phone', motor = pose === 'motor';
   const startle = panic && !bike && !jump && !resting && !down && !low && !walk ?
     max(0, min(1, age / .14, (.79 - age) / .58)) : 0;
-  const locomotion = gait && gait.weight>.013 && (pose === 'idle' || pose === 'walk' || pose === 'run') ? gait : null;
-  const beat = locomotion ? 2*PI * locomotion.phase : t * (run ? 12 : bike ? 10 : climb ? 5 : 7.5);
+  const locomotion = gait && gait.weight>.013 && (mobile || pose === 'idle' || pose === 'walk' || pose === 'run') ? gait : null;
+  const beat = locomotion ? 2*PI * locomotion.phase : t * (run ? 12 : bike ? 10 : climb ? 5 : swim ? 4.64 : 7.5);
   const swing = sin(beat), breath = sin(3 * t);
   const { hips, chest, head } = b;
   // Let the shoulder absorb the first jolt. After the weight leaves the
@@ -1538,7 +1571,7 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   const fold=sin(PI*fall);
   const drag=actor.injuryCrawl?min(1,max(0,(poseAge-.67)*4)):0;
   const pull=.5+.5*sin(poseAge*4.7);
-  const limp=actor.limping&&walk?max(0,swing):0;
+  const limp=actor.limping&&walk?max(0,swing)*(locomotion?.weight??1):0;
   const tending=actor.treating?.5+.5*sin(t*3.35+actor.variant):0;
   const punch=pose==='punch'?sin(min(1,poseAge/.32)*PI):0;
   // A gym step comes with an explicit repetition. A pedestrian recovering
@@ -1572,6 +1605,14 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   chest.y = .045 + .009 * breath;
   const nod = sin(PI * min(1,age/.68));
   head.pitch = swim ? -1.02 : climb ? -.48 : e === 'sad' ? .24 : talk ? .048 * sin(t * 6 + (actor.variant||0)) : -chest.pitch * .68;
+  if(tread){
+    // A resting swimmer sinks at the hips, with the face above the water.
+    // The sculling elbows keep moving as the legs come back underneath.
+    hips.pitch-=1.17*tread;
+    hips.y-=(.438-.033*breath)*tread;
+    chest.yaw*=1-.77*tread;
+    head.pitch+=.78*tread;
+  }
   if (!walk && !resting && !jump && !bike) head.pitch += joy ? .14 * nod : -.13 * startle;
   head.roll = confused ? .145 * nod : joy ? .047 * breath : 0;
   head.yaw = skate ? -1.08 : confused ? .176 * sin(4 * age) : walk ? .116 * swing : .078 * sin(t * 1.76);
@@ -1584,11 +1625,12 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   }
   if (locomotion) {
     const { weight, run: sprint } = locomotion, sway = cos(beat);
-    hips.y = .82 - weight*(.046 + .03*sprint + (.019 + .018*sprint)*cos(beat*2)) - .09*landing;
-    hips.yaw = .088*sway*weight;
-    chest.pitch = (.075 + .15*sprint)*weight + .018*breath*(1-weight);
-    chest.yaw = -.15*sway*weight;
-    chest.roll = .032*swing*weight;
+    const turn=mobile?.18:1;
+    hips.y = .82 - weight*(.054 + .021*sprint + (.017 + .021*sprint)*cos(beat*2-1.05)) - .09*landing;
+    hips.yaw = (.105+.038*sprint)*sway*weight*turn;
+    chest.pitch = (.074 + .205*sprint+.028*sprint*cos(beat*2-.66))*weight*turn + .018*breath*(1-weight);
+    chest.yaw = -(.176+.076*sprint)*sway*weight*turn;
+    chest.roll = (.034+.021*sprint)*swing*weight*turn;
     head.pitch = -chest.pitch*.73;
     head.yaw = .046*sway*weight;
   }
@@ -1711,7 +1753,7 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
       upper.pitch=-1.26-.48*push;
       lower.pitch=-.87+.83*push;
       upper.roll=.26*s;
-    } else if(limp&&s===1){
+    } else if(limp&&s===1&&!aim&&!phone){
       thigh.pitch*=.68;
       shin.pitch+=.24*limp;
       upper.pitch=-.16;
@@ -1822,6 +1864,15 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
       upper.pitch = swim ? beat + s * PI / 2 : -2.22 - .735 * stride;
       upper.roll = s * (swim ? .52 : .28);
       lower.pitch = -.62;
+      if(tread){
+        const scull=-1.11+.24*stride;
+        const turn=scull-upper.pitch;
+        upper.pitch+=Math.atan2(sin(turn),cos(turn))*tread;
+        upper.roll+=s*(.44+.21*breath)*tread;
+        lower.pitch-=(.35+.17*stride)*tread;
+        thigh.pitch-=.34*tread;
+        shin.pitch+=(.43-.33*stride)*tread;
+      }
     } else if (jump&&actor.dive) {
       const knee=s===actor.dive;
       thigh.roll=s*.39*gather;
@@ -1893,14 +1944,15 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
     foot.pitch = low && s < 0 ? -3.19 : -(shin.pitch + thigh.pitch) * (walk || jump ? .58 : 1);
     if (locomotion) {
       const { weight, run: sprint, direction } = locomotion;
-      groundedStep(thigh,shin,foot,hips,s,locomotion);
+      groundedStep(thigh,shin,foot,hips,s,locomotion,0,actor.limping);
       // The footsteps continue during assistance, but the hands must stay
       // locked under the carried figure until the throwing follow-through.
-      if(actor.carrying||actor.tossAge<.42||actor.treating||limp&&s===1)continue;
-      const pump = s*cos(beat-.18) * weight * direction;
-      upper.pitch = .048*breath*(1-weight) + (pump*(.44 + .27*sprint) - .12*sprint*weight);
-      upper.roll = s*(.12 + .044*sprint*weight);
-      lower.pitch = -.193 - weight*(.18 + .67*sprint) + pump*.13;
+      if(mobile||actor.carrying||actor.tossAge<.42||actor.treating||limp&&s===1)continue;
+      const pump = s*cos(beat+.36)*weight*direction;
+      upper.pitch = .048*breath*(1-weight) + pump*(.47+.39*sprint)+.15*sprint*weight;
+      upper.roll = s*(.11+.076*sprint*weight);
+      upper.yaw = s*max(0,-pump)*.21;
+      lower.pitch = -.193-weight*(.29+.77*sprint)+pump*.205;
     }
   }
   if(pose==='dig'&&b.spoon){
@@ -1921,6 +1973,23 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   if (Object.hasOwn(GESTURE_DURATION, pose) && pose !== 'punch') dailyPose(b, pose, t, poseAge, actor);
   if(actor.counter)counterJoints(b,actor.counter);
   perform(b,actor);
+  if (actor.stumble && !actor.performance && !down && !aim && !phone && !jump) {
+    const k=actor.stumble, side=actor.footwork.side;
+    hips.y+=k*(.4-hips.y);
+    chest.pitch+=k*(1.13-chest.pitch);
+    chest.roll+=.18*k*side;
+    head.pitch-=.38*k;
+    for (const sign of sides) {
+      const lead=sign===side;
+      const bend=(joint,angle)=>{ joint.pitch+=k*(angle-joint.pitch); };
+      bend(b['arm'+sign],lead?-1.49:-1.08);
+      b['arm'+sign].roll+=sign*k*(lead?.21:.81);
+      bend(b['elbow'+sign],lead?-.24:-.54);
+      bend(b['thigh'+sign],lead?-1.42:.38);
+      bend(b['shin'+sign],lead?1.94:.94);
+      bend(b['foot'+sign],lead?-.46:-.39);
+    }
+  }
   if(actor.cover&&gait&&!actor.performance&&!actor.counter) {
     const w=actor.cover, rest=1-w;
     hips.y=hips.y*rest+w*(.431+.009*breath);
@@ -2209,6 +2278,7 @@ function build(Geometry, actor, v, detailed, emotion, armed, prop, look) {
       lift = humanPose(r.joints,base,emotion,t,age,a,poseAge,gait);
       if(a.duelPose)a.duelPose(r.joints);
       if(a.pressPose)a.pressPose(r.joints);
+      if(a.ridePose)a.ridePose(r.joints);
       if (r.joints.provision) {
         const b = r.joints, raise = a.supplyLift ?? 0;
         const drink = a.supply==='water', wrap = a.supply==='kit';
@@ -2283,11 +2353,19 @@ function build(Geometry, actor, v, detailed, emotion, armed, prop, look) {
     const airborne = a.pose === 'jump' && a.jumpY > 0;
     if (shadow) shadow.y = airborne ? -a.jumpY / scale : 0;
     transform();
+    if(a.pose==='down'&&a.adult===true&&!animalKind){
+      // Soft ground contact for extremities and accessories. Moving the
+      // root upward to compensate would make the back hover over the road.
+      const positions=r.g.positions;
+      for(let i=(shadow?.end||0)+1;i<positions.length;i+=3){
+        if(positions[i]<-.034)positions[i]=-.034;
+      }
+    }
     // A floating reaction sprite would cover a close-up. Flatten its own
     // vertex runs, preserving the facial expression and cached actor mesh.
     // A downed character can keep closed eyes long after the impact ends.
     // Reserve the sleep badge for genuine sleep and tired conversations.
-    if (sign && (a.performance || a.cabinDuck || (a.pose==='down'&&emotion==='tired'))) {
+    if (sign && (a.performance || a.cabinDuck || a.speechBubble || (a.pose==='down'&&emotion==='tired'))) {
       r.g.positions.fill(0, sign.start, sign.end);
     }
     // Collapse only the shadow fan for airborne poses. Keep the mesh alive
@@ -2396,7 +2474,9 @@ export function createCast(pc, app, root, material, Geometry) {
       entry.frameTime = time;
       if (hero) stepGait(entry.gait,a,dt);
       const resting = emotion === 'neutral' && (a.pose === 'idle' || a.pose === 'sit');
-      const interval = a.performance || a.counter || a.duelPose ? 0 : hero
+      const staticBody=a.fatal&&a.pose==='down'&&!a.performance&&time-a.injuredAt>1.1&&
+        (a.impactAge==null||a.impactAge>.51);
+      const interval = staticBody&&entry.staticBody?Infinity:a.performance || a.counter || a.duelPose ? 0 : hero
         ? resting ? 1 / 30 : 0
         : detailed
         ? resting ? 1 / 15 : 1 / 30
@@ -2420,6 +2500,7 @@ export function createCast(pc, app, root, material, Geometry) {
         }
         entry.time = time;
         entry.pose = a.pose;
+        entry.staticBody=staticBody;
       }
       entry.entity.setLocalPosition(a.x, a.y ?? 0, a.z);
       entry.entity.setLocalEulerAngles(0, entry.heading * 180 / PI, 0);

@@ -1,6 +1,7 @@
 // Inserts run on simulation time. A few short, authored gestures keep their
 // framing. Driving, aiming, timed escapes and ordinary speech stay interactive.
 import { shots } from './moment-shots.mjs';
+import { railShot } from './rail-incident.mjs';
 
 const modes=new Set(['all','story','off']);
 const essential=new Set(['Westkai','Trakt B','Zellenpost']);
@@ -146,7 +147,7 @@ export function currentCut(s) {
   if(age<0||age>=m.shot.seconds||m.interior!==s.interior||m.unit!==s.unit||
     m.inCar!==s.inCar||s.arrest&&!whileArrested.has(m.shot.id)||s.storyClip||s.handsetOpen||
     s.scoped||s.plunge||s.onTrain||s.busRide||s.ferry||s.crossing||s.swing||s.downhill||s.doorPuzzle||
-    s.aiming&&!m.held&&m.shot.id!=='supply'&&m.shot.chapter!=='Westkai'){
+    s.aiming&&!m.held&&m.shot.id!=='supply'&&m.shot.id!=='train-brake'&&m.shot.chapter!=='Westkai'){
     s.moment=null;
     return null;
   }
@@ -164,7 +165,7 @@ export function sampleCut(s) {
   const free=!s.arrest&&!s.defeat&&!s.jail?.transition&&s.knockedAt==null;
   const following=departures.has(m.shot.id)&&!m.manual;
   const release=following?Infinity:(m.manual||s.inCar)?0.45:1.45;
-  const engaged=s.aiming&&!m.held && !s.film?.talking && m.shot.id!=='supply';
+  const engaged=s.aiming&&!m.held && !s.film?.talking && m.shot.id!=='supply' && m.shot.id!=='train-brake';
   // Never blend a gesture into running or into a new manual action. A
   // camera-only preference still allows stationary characters to perform.
   if(engaged||stride>release&&free||
@@ -299,6 +300,7 @@ const alternatives=[0,53*rad,-53*rad,99*rad,-99*rad,Math.PI];
 export function frameCut(s,frame,y,portrait,clipEye) {
   if(!frame||frame.blocked)return null;
   const {m}=frame;
+  if(m.shot.id==='train-brake'&&s.railIncident)return railShot(s,frame.t,portrait);
   // Stay on the street side of the facade. A normal shoulder camera would
   // start inside the blast and miss the entire vertical movement.
   if(m.tower){

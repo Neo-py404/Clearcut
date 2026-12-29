@@ -5,6 +5,8 @@ import {atBarrier,atInver,inverObjective,inverTotal,isRoadCar} from './inver.mjs
 import {filmPoint} from './campaign.mjs';
 import {workIcon} from './shift-art.mjs';
 import {board,random} from './title-pixels.mjs';
+import {branches,branchGoal,branchReward,currentBranch} from './bank-branches.mjs';
+import {buildingFor} from './map.mjs';
 
 const escapeRoute=[['talk','Rosi'],['file','Feile'],['cell','Gitter'],['ladder','Leiter']];
 const releaseRoute=[['talk','Rosi'],['plate','Kenan'],['call','Antrag'],['door','Tor']];
@@ -61,33 +63,58 @@ function inverFocus(s) {
     const ready=cleared===inverTotal;
     return {...base,stage:ready?3:2,title:goal.label,detail:!atInver(s)?'Geh zum markierten Punkt an der A7.':
       ready?'Der Helikopter holt dich ab. Greif die Kufe.':
-      bridge===false?'Geh zu Fuss auf die Brücke.':'Westsperre · '+cleared+'/'+inverTotal};
+      bridge===false?'Setz die Fahrt nach Inver fort.':'Westsperre · '+cleared+'/'+inverTotal};
   }
   if(!isRoadCar(s))return {...base,title:goal.label,stage:0,
     detail:s.stars&&goal.id!=='inver-car'?'Verlier zuerst die Streife.':'Deine Adresse ist aufgeflogen. Nimm einen Wagen nach Inver.'};
-  if(atBarrier(s)) {
-    const fast=Math.abs(s.speed)>2.6;
-    return {...base,stage:1,title:fast?'Brems am Westtor':'Auf die A7',
-      detail:fast?'Halte an, um auszusteigen.':'Wähle «Auf die A7» und geh zu Fuss weiter.'};
-  }
+  if(atBarrier(s))return {...base,stage:1,title:'Auf die A7',detail:'Durchs Westtor fahren. Bleib im Wagen.'};
   return {...base,stage:1,title:'Nach Inver · A7 West',
-    detail:'Fahr zum Westtor. Halte unter dem grünen Schild «Inver».'};
+    detail:'Fahr unter dem grünen Schild «Inver» hindurch.'};
 }
 
 export function missionFocus(s) {
   if(s.jail)return custodyFocus(s);
   if(s.film.scene==='inver'&&s.rating==='brutal')return inverFocus(s);
+  if(s.branches?.phase){
+    const next=branchGoal(s,buildingFor);
+    if(next){
+      const b=currentBranch(s),r=s.branches;
+      return {kind:'filiale',chapter:b.job+' · '+(r.done+1)+'/3',stage:r.phase-1,branch:b,
+        title:next.label,detail:r.phase===1?b.district+' · '+b.game:
+        r.phase===2?'Um die Theke herum zum leuchtenden Fach.':b.drop+' · Übergabe an Kira',
+        route:[['letter','Schalter'],['bag','Tasche'],['cash','Abgabe']],
+        status:'$'+branchReward(s),goal:next.inside||s.interior?null:next};
+    }
+  }
   return null;
 }
 
 // Small original postcards, drawn only when the phone opens. The imagery
 // matches the next landmark rather than advertising a different mission.
-function postcard(kind) {
+function postcard(kind,branch) {
   const {image,rect:r,line:l,poly:p,disk:d,glow:g,text,ramp}=board(192,46);
   const night='#0e162e',steel='#455475',mint='#78f5d0',gold='#ffce66',white='#fff4d3',red='#ff5147';
   image.className='brief-art';
   image.setAttribute('aria-hidden','true');
-  if(kind==='inver'){
+  if(kind==='filiale'){
+    const tint=n=>'#'+n.toString(16).padStart(6,'0');
+    const brass=tint(branch.trim),lit=tint(branch.signal);
+    ramp(0,46,tint(branch.wall),night);
+    for(let x=0;x<192;x+=7){
+      r(steel,x,0,4,46);
+      r(night,x+1,0,1,46);
+    }
+    r(night,7,5,85,35);r(brass,8,6,83,33);r('#202940',9,7,81,31);
+    for(let x=13;x<90;x+=7)r(lit,x,10,3,1);
+    text(branch.sign,50-3*branch.sign.length,14,white);
+    for(let i=0;i<3;i++)r(i<=branches.indexOf(branch)?brass:steel,26+i*16,29,12,3);
+    r(night,112,0,57,46);r(steel,114,0,53,46);
+    d(night,140,23,23);d(brass,140,23,21);d(steel,140,23,18);d(night,140,23,15);
+    d(lit,140,23,10);d(steel,140,23,8);
+    r(white,128,22,25,2);r(white,139,12,2,23);d(brass,140,23,5);d(night,140,23,3);
+    for(const y of [7,33])r(brass,163,y,8,6);
+    g(146,12,11,lit,.23);
+  }else if(kind==='inver'){
     const rand=random(7);
     ramp(0,29,'#474781','#fa976b');
     g(119,20,24,gold,.5);d(white,119,20,9);
@@ -149,7 +176,7 @@ export function renderFocus({node,body,button,close,panel},focus) {
   const head=node('div',null,'brief-meta');
   head.append(node('span',focus.chapter));
   if(focus.status)head.append(node('b',focus.status,focus.urgent?'urgent':''));
-  card.append(postcard(focus.kind),head);
+  card.append(postcard(focus.kind,focus.branch),head);
   const title=node('strong',focus.title,'brief-title');
   if(focus.icon)title.prepend(workIcon(focus.icon));
   card.append(title,node('p',focus.detail));

@@ -90,14 +90,17 @@ function lesson(s, next, actor, objective, point) {
     if(path)return [short[path]+' · '+custodyProgress(s).clock,objective,path];
     return ['Haft · '+custodyProgress(s).clock,objective];
   }
-  if (s.busRide) return [s.busRide.atStop?'Linie 8 · Aussteigen?':'Linie 8 · Halt verlangen',
-    s.busRide.atStop?'Aussteigen oder im Bus bleiben':'Halt verlangen und beim Stillstand aussteigen','bus'];
+  if (s.busRide) return [s.busRide.atStop?'Linie 8 · Aussteigen?':s.busRide.requested?'Zwischenhalt gewählt':'Linie 8 · Hält automatisch',
+    s.busRide.atStop?'Aussteigen oder im Bus bleiben':'Bis zur Station sitzen bleiben · Nur für einen früheren Halt «Zwischenhalt» wählen','bus'];
   if (s.cab) return ['Führerstand · '+Math.round(s.speed*3.6)+' km/h',fine?'W fährt an · S bremst · E für Ausstieg':'Stick nach vorn zum Anfahren, zurück zum Bremsen'];
   if (s.onTrain) return ['Inselbahn', fine ? 'E am Halt zum Aussteigen · M für die Strecke' : 'An der Station auf «Aussteigen» tippen','train'];
   const scene = s.film.scene;
   if(s.film.talking || s.film.keypad) return null;
   const age = s.time - s.film.since;
   const use = fine ? 'E drücken' : 'Goldene Taste antippen';
+  if(s.film.tour||s.film.ring)return null;
+  if(s.film.firstSteps)return [fine?'W A S D · Zum Handy':'Linker Stick · Zum Handy',
+    fine?'Mit der Maus ziehen und umsehen':'Rechts wischen und umsehen'];
   if (scene === 'ward' || scene === 'shift' && age < 9) {
     if (next && scene==='ward')return [(fine?'E · ':'')+next.label,use,'ward'];
     if (next?.id === 'pizzeria') return [next.label,use + ' · ' + (fine ? 'Leertaste zum Springen' : 'Rechts unten springst du')];
@@ -142,7 +145,8 @@ function lesson(s, next, actor, objective, point) {
   if (scene === 'evade') {
     if(point)return [point.label,next?use:point.detail,'evade'];
     if(s.film.cover===3)return ['Funk läuft · Bleib hier','Sobald die Streife ausrückt, sinkt die Fahndung schneller.'];
-    if(s.interior)return ['Bleib im Haus',s.film.sawPatrol?'Warte, bis die Sterne verschwinden. Dann zu Kira.':'Die Streife kommt. Bleib ausser Sicht.'];
+    // Once concealed, the pursuit badge owns the one live countdown.
+    if(s.interior)return s.police.hidden?null:['Bleib im Haus','Warte, bis die Sterne verschwinden. Dann zu Kira.'];
     if(s.police.hidden)return ['Ausser Sicht · '+s.police.hidden,'Geh zu Kira an den Kanalhof.'];
     return ['Zum Kanalhof','Folge dem Weg zur Garage. Kira wartet am grünen Tisch.','evade'];
   }
@@ -244,24 +248,39 @@ export function updateHints(s, world, next, actor, objective, point, cue, inside
     !!cue?.wide && cue.age < 1.6 || s.inCar || s.onTrain || s.ferry;
   if (!marker.hidden) {
     marker.disabled = !ready || !!next.disabled;
+    const actionId=marker.disabled?'':next.id;
+    if(marker.dataset.action!==actionId)marker.dataset.action=actionId;
     const data = ready ? next : point ?? target;
     label(marker.firstElementChild, ready ? (fine ? 'E · ' : '') + (data.detail || 'Aktion') : Math.ceil(distance(s,target)) + ' m');
     label(marker.lastElementChild, post?'Post · '+objective.name:data.label || data.name || 'Ziel');
     focusPicture(marker.lastElementChild,s,point,ready?next:null,indoor?.icon);
     const entrance=ready&&!s.interior&&!point&&next.id.startsWith('enter-');
-    const height=entrance?worldHeight(s)+2.24:
-      post || next?.id.startsWith('claim-') || ['counter','till','letter','dealer'].includes(s.film.scene) ? 2.24 : 1.45;
-    const smallPin=!!indoor||!ready && !!point && !guide.hidden && !tip.hidden && !!marker.lastElementChild.firstElementChild;
+    const height=ready&&next.siteIcon?worldHeight(s)+next.pinHeight:entrance?worldHeight(s)+2.24:
+      post || next?.id.startsWith('claim-') || ['counter','till','letter','dealer'].includes(s.film.scene) ||
+      s.film.scene==='hideout'&&point&&!s.film.lostBag ? 2.24 : 1.45;
+    const smallPin=!!indoor||!ready && !!point && !guide.hidden && (!tip.hidden||s.film.firstSteps&&small) && !!marker.lastElementChild.firstElementChild;
     marker.classList.toggle('pin',smallPin);
     if(smallPin)anchor(world,target,height,marker,82,38,!!indoor);
     else anchor(world,target,height,marker);
+    // The yellow path and the step strip still point at the goal. Do not put
+    // the extra distance tag on the target's face or the reticle at short height.
+    if(!ready&&point&&s.aiming&&innerHeight<=520&&Math.abs(parseFloat(marker.style.left)-innerWidth/2)<94)marker.hidden=true;
     if(ready && next.id.startsWith('cell:help:') && innerWidth>740)
       marker.style.left=Math.round(clamp(parseFloat(marker.style.left)+154,112,innerWidth-112))+'px';
     if(ready && !point && !s.interior && !s.aiming) {
       const x=parseFloat(marker.style.left),y=parseFloat(marker.style.top);
       const head=world.projectSpot(s,worldHeight(s)+1.54+s.jumpY);
       const hx=head.x*innerWidth,hy=head.y*innerHeight;
-      if(entrance){
+      if(next.siteIcon){
+        // Keep the live button above the machine or cargo. If only its edge
+        // is in frame, retain the fixed thumb button rather than a stray pin.
+        if(marker.dataset.side)marker.hidden=true;
+        else if(!s.construction?.operating&&Math.abs(x-hx)<119&&y+72>hy-28&&y<hy+88){
+          const above=Math.floor(hy-104);
+          if(above<(innerHeight<520?75:121))marker.hidden=true;
+          else marker.style.top=above+'px';
+        }
+      }else if(entrance){
         // Hold an entry label over its lintel. Leave only the thumb control
         // if the door is behind the player or would cover the reticle.
         const overHero=Math.abs(x-hx)<133;

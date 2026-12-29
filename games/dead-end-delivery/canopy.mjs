@@ -85,7 +85,7 @@ export function canopy(g,{x,y=0,z,h,kind,w},theme='',detail=false,park=false) {
   // Street trees are pruned above head height, including the low pine skirt.
   const start=theme==='street'?Math.max(natural,Math.min(STREET_CLEARANCE,h*.77)):natural;
   lathe(g,x,y-.58,z,Math.max(h*.61,start+.12)+.58,Math.min(.37,w*.5),turn,park?4:5,trunk,wood,lean,.035);
-  const sides=park?(detail?(pine?5:6):4):detail?7:5;
+  const sides=park?(detail?(pine?5:6):4):detail?7:theme==='stand'?4:5;
   lathe(g,x+lean,y+start,z,h-start,width,turn,sides,park&&!detail?bare:shape,
     species?.[3]??(pine?(turn>0?sea:spruce):palette),lean,.084);
   if(detail&&!pine&&!park) for(const side of [-1,1]) {

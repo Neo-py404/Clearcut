@@ -1,8 +1,12 @@
 /* The work app lives inside the same phone shell as calls and the inventory. */
-#menu:is([data-kind=profession],[data-kind=careers],[data-kind=trip]) {
+#menu:is([data-kind=profession],[data-kind=careers],[data-kind=trip]),
+#menu[data-kind=calls] .offer-route {
   --ink:#fff5e2; --smoke:#c7d1e6; --active:#79efcc; --gold:#ffca59;
   --line:#43516a; --deep:#10182c; --panel:#20304a;
-  color:var(--ink); background:linear-gradient(164deg,#202b46,#121a2e 69%);
+  color:var(--ink);
+}
+#menu:is([data-kind=profession],[data-kind=careers],[data-kind=trip]) {
+  background:linear-gradient(164deg,#202b46,#121a2e 69%);
 }
 #menu:is([data-kind=profession],[data-kind=careers],[data-kind=trip]) .phone-bar { padding:5px 15px 8px; border:0; }
 #menu:is([data-kind=profession],[data-kind=careers],[data-kind=trip]) .phone-bar h1 { color:var(--ink); font-size:min(1.54rem,10vw); }
@@ -142,6 +146,9 @@
 .offer-route .job-trail { margin-top:4px; }
 .offer-route .stop-copy { margin-top:8px; }
 .offer-route + p { color:var(--smoke); }
+.call-decision { display:flex; flex-wrap:wrap; align-items:stretch; gap:9px; }
+#menu .call-decision button { min-height:46px; margin:0; }
+#menu .call-decision button:first-child { flex:1 0 auto; justify-content:center; }
 .radio-ticket:has(details[open]) .mini { display:none; }
 .job-history { display:grid; gap:9px; padding:9px 1px; grid-template-columns:23px 1fr auto; border-bottom:1px solid #38465f; align-items:center; font-size:.94rem; }
 .job-history span:first-child,.job-history small { color:var(--smoke); font-variant-numeric:tabular-nums; }
@@ -646,6 +653,17 @@ summary.duty-heading::after {
 }
 @media(max-width:375px) {
   #lesson-art i:not(.here),#lesson-art i::after { display:none; }
+}
+#hud.at-charger :is(.phone-button,[data-panel=missions]) { display:none; }
+@media(max-height:520px) {
+  #hud.at-charger #district { visibility:hidden; }
+  #hud.at-charger:has(#toast:not([hidden])) #lesson-detail { display:none; }
+  #hud.at-charger:has(#toast:not([hidden])) #lesson { bottom:calc(var(--bottom,12px) + 48px); }
+  #hud.at-charger #lesson {
+    position:fixed; margin:0; left:50%; bottom:calc(var(--bottom,12px) + 8px); top:auto;
+    max-width:max(36vw,100vw - 278px);
+  }
+  #hud:has(#night-tip[data-hint=inventory]:not([hidden])) :is(#lesson,#focus-action) { visibility:hidden; }
 }
 #focus-action.pin {
   --pin-floor:calc(100% + 8px);

@@ -5,8 +5,19 @@ const labels={leg:'Bein',arm:'Arm',bruise:'Prellung'};
 export function injureHero(s,kind,seconds){
   if(s.rating!=='brutal'||!(s.health>=10)||s.jail||!Object.hasOwn(clocks,kind)||!Number.isFinite(seconds)||seconds<=0)return;
   const key=clocks[kind],end=s.time+Math.min(48,seconds);
+  if(kind==='leg'&&!(s[key]>s.time))
+    s.events?.push({type:'notification',text:'Bein verletzt · Essen oder trinken, um wieder zu sprinten.'});
   s[key]=Math.max(end,s[key]||0);
   s.saveDue=true;
+}
+export function legInjury(s){
+  return s.rating==='brutal'&&s.recoverUntil>s.time&&!s.defeat&&s.health>=10&&!s.emergency&&!s.jail;
+}
+export function refreshLeg(s){
+  if(!legInjury(s))return;
+  delete s.recoverUntil;
+  s.saveDue=true;
+  s.events?.push({type:'notification',text:'Bein erholt · Sprint wieder möglich'});
 }
 export function activeInjury(s){
   if(s.rating!=='brutal'||s.defeat||s.health<10||s.emergency||s.jail)return '';
@@ -18,6 +29,11 @@ export function injuryCaption(s){
   const kind=activeInjury(s);
   if(!kind)return '';
   return labels[kind]+' '+Math.ceil(s[clocks[kind]]-s.time)+' s';
+}
+export function injuryHint(s){
+  if(activeInjury(s)!=='leg')return injuryCaption(s);
+  const item=s.life.water?'Wasser':s.life.meal?'Proviant':s.life.kit?'Verband':'Essen oder trinken';
+  return 'Bein verletzt · '+item+' · '+Math.ceil(s.recoverUntil-s.time)+' s';
 }
 export function dressWounds(s){
   for(const key of Object.values(clocks))delete s[key];

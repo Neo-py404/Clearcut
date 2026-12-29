@@ -1,6 +1,10 @@
-import { BLOCK, TILE, buildingsFor, buildingFor, doorstepAt, districtFor, places, propsFor, isWater, busStops, cityRoadWidth, greenLink, greenWalk, greenJunction, isCityFringe, skywalks } from './map.mjs';
+import { nordLobby } from './nordglas-art.mjs';
+import { filmReturn } from './film-return.mjs';
+import { BLOCK, TILE, buildingsFor, buildingFor, doorsFor, doorstepAt, districtFor, places, propsFor, isWater, busStops, cityRoadWidth, greenLink, greenWalk, greenJunction, isCityFringe, skywalks } from './map.mjs';
 import { districtDecor, districtCanopy } from './outskirts-art.mjs';
 import {finDisplay} from './strand-art.mjs';
+import {isSubmerged,waterDepth} from './dive.mjs';
+import {diveDisplay} from './dive-art.mjs';
 import {metroGates,metroPlatform} from './metro-art.mjs';
 import {metroFloor,metroStops} from './metro.mjs';
 import {fittingStage} from './boutique.mjs';
@@ -12,12 +16,15 @@ import { operations, operationPoint } from './operation-sites.mjs';
 import { bakeSunlight } from './lighting.mjs';
 import { bakeAmbient } from './city-rays.mjs';
 import { renderDistance } from './preferences.mjs';
-import { addNeighbourhood, classroom } from './atlas-art.mjs';
+import { addNeighbourhood, classroom, neighbourhoodKey } from './atlas-art.mjs';
 import { venuesInBlock } from './city-atlas.mjs';
 import { createIsland } from './island-art.mjs';
 import {createSummitArt,arrivalView} from './summit-art.mjs';
+import { clipCabins } from './pinewood-sites.mjs';
 import {hut,frame as hutFrame} from './ridge-hut.mjs';
 import { createCrossingArt } from './crossing-art.mjs';
+import {createOuterArt} from './outer-art.mjs';
+import {nearbyFixtures} from './outer-islands.mjs';
 import { tramTrack, trackHeight, waterSigns } from './licht-routes.mjs';
 import { createTetherArt } from './tether-art.mjs';
 import { createGardenArt } from './garden-art.mjs';
@@ -28,7 +35,7 @@ import { lathe, canopy, STREET_CLEARANCE } from './canopy.mjs';
 import {hasSignal} from './crosswalk.mjs';
 import { banner, concourses, crown, curtainWall, streetFront, streetPalette, terminalFacade,
   towerCanopy, towerColor, towerLobby, treeBed } from './skyline.mjs';
-import { drawArchitecture, drawCityProp, drawDistrict, drawRoomDetails, drawStreetDetails, highStreetDisplay } from './city-art.mjs';
+import { drawArchitecture, drawCityProp, drawDistrict, drawRoomDetails, drawStreetDetails, highStreetDisplay, facadeSign } from './city-art.mjs';
 import { roomFor, worldHeight, clamp, nearbyProps } from './habitat.mjs';
 import { createSceneLife } from './scene-life.mjs';
 import { sampleCut, frameCut } from './moments.mjs';
@@ -38,12 +45,14 @@ import { navigationRoute } from './district-map.mjs';
 import { createGroundTrail } from './trail.mjs';
 import { streetPictures } from './shift-guide.mjs';
 import { workIcon } from './shift-art.mjs';
-import { advanceFootPhase } from './on-foot.mjs';
+import { advanceFootPhase, stumbleMix } from './on-foot.mjs';
 import { createExhibits, detailedRoom, fixtureArt, detailRoom } from './room-art.mjs';
 import { drainView } from './underworks-art.mjs';
 import { chapterArt, environmentDetails } from './chapter-art.mjs';
 import { createCoastArt } from './extra-art.mjs';
 import { createAtmosphere } from './street-art.mjs';
+import { drawClouds, skyPalette, weatherDeck } from './weather-art.mjs';
+import { addSurfaceDetail, streetMaterial, SURFACE, tagSurface } from './surface-detail.mjs';
 import { ridgeRoad, terrainHeight } from './island.mjs';
 import { lichtBlock, lichtBlocks, lichtSurface, canalDepth, inLicht } from './licht.mjs';
 import { drawLichtBlock, drawLichtSkyline, createParkArt } from './licht-art.mjs';
@@ -56,6 +65,8 @@ import { getObjective } from './simulation.mjs';
 import { cashSpots } from './street.mjs';
 import { objectiveProp, buildObjectiveProp } from './objective-art.mjs';
 import { buildDashboard, vehicleStage } from './fleet-art.mjs';
+import { chaseLens } from './vehicle-camera.mjs';
+import { drawJumpLanes } from './handling.mjs';
 import { createMirror } from './road-view.mjs';
 import { createSurfaceRays } from './surface-rays.mjs';
 import { closedSite } from './city-damage-art.mjs';
@@ -83,10 +94,10 @@ export class Geometry {
 
   quad(a, b, c, d, bottom, top = bottom) {
     const i = this.positions.length / 3;
-    this.positions.push(...a, ...b, ...c, ...d);
-    for (const v of [bottom, bottom, top, top]) {
-      this.colors.push(v >> 16, v >> 8 & 255, v & 255, 255);
-    }
+    this.positions.push(a[0],a[1],a[2], b[0],b[1],b[2], c[0],c[1],c[2], d[0],d[1],d[2]);
+    const r=bottom>>16, g=bottom>>8&255, blue=bottom&255;
+    const tr=top>>16, tg=top>>8&255, tb=top&255;
+    this.colors.push(r,g,blue,255, r,g,blue,255, tr,tg,tb,255, tr,tg,tb,255);
     this.indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
 
@@ -154,45 +165,45 @@ export class Geometry {
   }
 }
 
-export function makeSky(pixel = false) {
+export function makeSky(pixel = false, weather = 'sun') {
   const sky = new Geometry();
-  const haze = pixel ? 0x9cbacc : 0xf4b99e;
-  const horizon = pixel ? 0xf6cdab : FOG;
-  const zenith = pixel ? 0x305895 : 0x396aa6;
-  const band = [[-240, haze], [-4, haze], [0, horizon], [16, pixel ? 0xf2b8a5 : 0xffaa86],
-    [44, pixel ? 0xaa9fc5 : 0xd988a1], [102, pixel ? 0x638cbc : 0x8494c7], [240, zenith]];
-  const point = (angle, height, radius) => [Math.sin(angle) * radius, height, Math.cos(angle) * radius];
+  const palette = skyPalette(pixel, weather);
+  const { gradient, ridge: colors } = palette;
+  const [haze, horizon, low, mid, high, zenith] = gradient;
+  // Bring only the outer seams in along the same sight lines. At the
+  // eastern scale the upper diagonal is now 353 m inside the 370 m clip.
+  const cap = 208;
+  const band = [[-cap, haze], [-4, haze], [0, horizon], [16, low],
+    [44, mid], [102, high], [cap, zenith]];
+  const point = (angle, height, radius) => {
+    const r = Math.abs(height) === cap ? cap : radius;
+    return [Math.sin(angle) * r, height, Math.cos(angle) * r];
+  };
   // A single background mesh for both layers of hills, clouds and the distant
   // harbour. Foreground blocks and the sea continue to occlude it normally.
   const panel = (a, b, y, h, r, color, top) => sky.quad(point(a, y, r), point(b, y, r),
     point(b, h, r), point(a, h, r), color, top);
   for (let i = 0; i < 96; i++) {
     const a = TAU * i / 96, b = TAU * (i + 1) / 96;
-    for (let j = 1; j < band.length; j++) {
-      const [y, low] = band[j - 1], [h, high] = band[j];
-      panel(a, b, y, h, 240, low, high);
+    // Only the unbroken gradient needs fewer segments. Keep the ridge
+    // silhouettes full resolution and spend the saved faces on cloud edges.
+    if (i % 2 === 0) for (let j = 1; j < band.length; j++) {
+      const [y, bottom] = band[j - 1], [h, top] = band[j];
+      panel(a, TAU * (i + 2) / 96, y, h, 240, bottom, top);
     }
     const ridge = t => 9 + 6 * Math.cos(6 * t) + 3.8 * Math.sin(13 * t) + 1.8 * Math.sin(27 * t);
     const island = t => Math.max(0.1, 3.7 + 3 * Math.sin(t * 9) + 1.9 * Math.cos(t * 32));
     sky.quad(point(a, -1, 196), point(b, -1, 196), point(b, ridge(b), 196),
-      point(a, ridge(a), 196), 0xdca5a4, pixel ? 0x846695 : 0xb06582);
+      point(a, ridge(a), 196), colors[0], colors[1]);
     sky.quad(point(a, -3, 184), point(b, -3, 184), point(b, island(b), 184),
-      point(a, island(a), 184), haze, pixel ? 0x565888 : 0x995f77);
-    if (i % 4 === 0) {
-      const y = 24 + (i * 13 % 39) + 7 * Math.sin(i);
-      const w = 0.045 + (i % 7) * 0.016;
-      panel(a - 0.07, a + w + 0.03, y, y + 0.73, 224, 0xc5a1b1, 0xe9bdba);
-      panel(a - 0.025, a + w, y + 0.71, y + 2.7, 224, 0xe9bdba, 0xffd3b3);
-      panel(a, a + w * 0.72, y + 2.67, y + 3.8 + i % 5, 224, 0xffd3b3, 0xffe1c2);
-      panel(a - 0.08, a - 0.036, y - 2.2, y - 1.5, 224, 0xd4aab5);
-    }
+      point(a, island(a), 184), haze, colors[2]);
     // Leave a broad opening to the west over the ocean.
     if (Math.sin(a) > -0.25 && Math.sin(a * 5.2) > -0.45) {
       for (let j = 0; j < 3; j++) {
         const k = i * 3 + j, left = a + (b - a) * j / 3;
         const width = 0.012 + k % 4 * 0.0027;
         const height = 2.5 + (k * 7 % 11) * 0.71 + (k % 9 ? 0 : 4.5);
-        panel(left, left + width, -1.8, height, 174, haze, pixel ? 0x66688d : 0x965676);
+        panel(left, left + width, -1.8, height, 174, haze, colors[3]);
         if (k % 3 === 0) panel(left + 0.003, left + width - 0.002, height, height + 0.88, 174, 0x72628a);
         if (k % 9 === 0) panel(left + 0.007, left + 0.0082, height, height + 3.5, 174, 0x6c5b84);
         if (k % 2 === 0) panel(left + 0.003, left + 0.008, height - 1.4, height - 1.1, 173, 0xd2917e);
@@ -209,7 +220,8 @@ export function makeSky(pixel = false) {
     q(0.031, 0.017, 0.7, 3.25, 0xf6c1a6);
     q(0.036, 0.004, 3.95, 1.6, 0x47476c);
   }
-  sky.floor(0, 240, 0, 485, 485, zenith);
+  drawClouds(sky, point, palette);
+  sky.floor(0, cap, 0, 2*cap+2, 2*cap+2, zenith);
   return sky;
 }
 
@@ -310,12 +322,16 @@ function street(g, x, z, coast, detail) {
   const west = cityRoadWidth(cx,cz,false) / 2, east = cityRoadWidth(cx+1,cz,false) / 2;
   const south = cityRoadWidth(cx,cz,true) / 2, north = cityRoadWidth(cx,cz+1,true) / 2;
   const padX = left + (width + west - east) / 2, padZ = z + (BLOCK + south - north) / 2;
+  const base = g.colors.length;
   g.floor(left + width / 2,0,z + BLOCK / 2,width,BLOCK,asphalt);
+  tagSurface(g, base, SURFACE.asphalt);
+  const terrace = g.colors.length;
   if (edge) g.floor(padX,.078,padZ,width-west-east,BLOCK-south-north,0x64874e);
   else {
     g.box(padX,0,padZ,width-west-east,.07,BLOCK-south-north,tint(pavement,.86));
     g.floor(padX,.078,padZ,width-west-east-.18,BLOCK-south-north-.18,pavement);
   }
+  tagSurface(g, terrace, park ? SURFACE.turf : SURFACE.paving);
   // Cut the four hard corners back to a rounded curb. All pieces are
   // flush overlays so wheels still follow the original street collision.
   if (!coast && !park && !['airfield','base','beach'].includes(district)) {
@@ -342,7 +358,9 @@ function street(g, x, z, coast, detail) {
   // Each block owns one entire segment of each street. Missing segments
   // become connected lawns with a winding shared footpath, never crosswalks.
   if (greenJunction(cx,cz)) {
+    const start = g.colors.length;
     g.floor(x,.095,z,17,17,0x71985c);
+    tagSurface(g, start, SURFACE.turf);
     const inset=cz>=4 ? 0xb67650 : cz<0 ? 0x9e5757 : 0x487e76;
     const diamond=(r,y,color)=>g.quad([x-r,y,z],[x,y,z-r],[x+r,y,z],[x,y,z+r],color);
     diamond(4.1,.122,0xdbba89);
@@ -360,7 +378,10 @@ function street(g, x, z, coast, detail) {
       g.floor(x+u,h,z+v,w,d,c) : g.floor(x+v,h,z+u,d,w,c);
     if (greenLink(cx,cz,horizontal)) {
       const point = (p,v) => horizontal ? [p.x,.118,p.z+v] : [p.x+v,.118,p.z];
-      rect(30,0,46.9,17,.094,park ? 0x78955d : 0x71985c);
+      const start = g.colors.length;
+      const field=edge || (horizontal?isCityFringe(cx,cz-1):isCityFringe(cx-1,cz));
+      rect(30,0,46.9,17,.094,field?0x678b50:park?0x78955d:0x71985c);
+      tagSurface(g, start, SURFACE.turf);
       const walk=greenWalk(cx,cz,horizontal);
       for (let i=1;i<walk.length;i++) {
         const a=walk[i-1], b=walk[i];
@@ -422,11 +443,8 @@ function street(g, x, z, coast, detail) {
       rect(30-sign*17,sign*(lane-.77),1.12,.58,.032,0x29293b);
       for (let i=-2;i<=2;i++) rect(30-sign*17+i*.19,sign*(lane-.77),.064,.5,.038,0x716777);
     }
-    if (detail) for (let i=0;i<26;i++) {
-      const a=(i*17.271)%39+10, b=(i*6.0954)%(lane*2-1)-lane+.5;
-      rect(a,b,.34+i%6*.24,.12+i%3*.12,.009,tint(asphalt,i%4 ? .94 : 1.09));
-    }
   }
+  return {x,z,asphalt,stone,west,south,edge,park,district};
 }
 
 function palm(g, x, z, h) {
@@ -725,7 +743,10 @@ function building(g, b, detail) {
   const { x, z, w, d, h, palette } = b;
   const paint=buildingPaint(b);
   g.floor(x + 0.84, 0.092, z - 1.15, w + 2.33, d + 2.95, 0x806477);
+  const walls = g.colors.length;
   g.box(x, 0, z, w, h, d, paint, 0.65);
+  if (!b.tower && !b.civic && h < 25 && /^(pizzeria|house|warehouse|gym|apartments|shop|garage)$/.test(b.kind))
+    tagSurface(g, walls, SURFACE.bond, 16);
   g.box(x, h - 0.1, z, w + 0.5, 0.35, d + 0.5, 0xf1c9a4);
   if (!b.tower) g.floor(x, h + 0.27, z, w - 0.42, d - 0.42, 0x995f64);
   if (b.roof === 'gable') {
@@ -797,10 +818,11 @@ export function makeBlock(cx, cz, detail, state,rayLight=false) {
   const x = cx * BLOCK, z = cz * BLOCK;
   const coast = x < COAST;
   const district=districtFor(cx,cz);
-  if (!(cz === -7 && cx >= 0)) street(g, x, z, coast, detail);
+  const roads = cz === -7 && cx >= 0 ? null : street(g, x, z, coast, detail);
   drawDistrict(g, cx, cz, detail);
   concourses(g,cx,cz,detail);
   drawStreetDetails(g, cx, cz, detail);
+  drawJumpLanes(g,cx,cz,detail);
   addNeighbourhood(g,cx,cz,detail,state);
   for (const stop of busStops) if (Math.floor(stop.x / BLOCK) === cx && Math.floor(stop.z / BLOCK) === cz) {
     const { x, z } = stop;
@@ -809,7 +831,8 @@ export function makeBlock(cx, cz, detail, state,rayLight=false) {
     g.floor(x, 0.181, z, 1.58, 0.33, 0xffe396);
     for (const side of [-1, 1]) g.floor(x + side * 0.57, 0.181, z, 0.38, 1.62, 0xffe396);
   }
-  for (const b of buildingsFor(cx, cz)) {
+  const houses = buildingsFor(cx, cz);
+  for (const b of houses) {
     if(state?.siteDamage?.closed[b.id]){closedSite(g,b,detail);continue;}
     building(g, b, detail);
     drawArchitecture(g, b, detail);
@@ -838,6 +861,7 @@ export function makeBlock(cx, cz, detail, state,rayLight=false) {
       g.box(p.x, p.h - 0.1, p.z, p.w + 0.02, 0.11, p.d + 0.02, 0xffcf65);
     }
   }
+  addSurfaceDetail(g, roads, houses, detail, state, buildingPaint);
   return g;
 }
 
@@ -901,13 +925,39 @@ export function makeHighCoast(){
 
 // Rebuild at most one block per frame while moving. The differing thresholds
 // keep detail stable when the player drives along a streaming boundary.
-function streamBlocks(pc, app, root, material, bright) {
+export function streamBlocks(pc, app, root, material, bright, scheduler=globalThis) {
   const loaded = new Map();
   let lastRevision, lastDamage, rayLight=false, oldAtlas,oldDay,oldChange,oldSeason,oldWalks;
   let compact = false, replan = false;
   let missingTrees = new Map();
+  const changedSites = new Set();
   let anchorX = Infinity, anchorZ = Infinity, pending = [], radius = 138;
+  // Only prepare CPU geometry in spare time. GPU uploads stay in update().
+  // One slot bounds memory, and an absent or late idle callback costs at
+  // most one frame for distant scenery. Immediate cover is never deferred.
+  let idle=null, prepared=null;
+  function cancelPreparation() {
+    if (idle!==null) scheduler.cancelIdleCallback?.(idle);
+    idle=null;
+    prepared=null;
+  }
+  function build({cx,cz,detail},state) {
+    const block=makeBlock(cx,cz,detail,state,rayLight);
+    if (rayLight) bakeSunlight(block,cx,cz,state);
+    if (rayLight==='deep' && detail) bakeAmbient(block,cx,cz,state);
+    return block;
+  }
+  function prepare(state) {
+    const job=pending.at(-1);
+    if (!job || !scheduler.requestIdleCallback || prepared || idle!==null) return;
+    idle=scheduler.requestIdleCallback(deadline=>{
+      if (job!==pending.at(-1)) return;
+      idle=null;
+      if (deadline.timeRemaining() >= (rayLight==='deep' && job.detail ? 9 : 5)) prepared=build(job,state);
+    });
+  }
   function plan(x, z) {
+    cancelPreparation();
     pending = [];
     anchorX = x;
     anchorZ = z;
@@ -943,7 +993,11 @@ function streamBlocks(pc, app, root, material, bright) {
         if (old?.detail !== detail || old.rayLight!==rayLight) pending.push({ key, cx, cz, detail, distance: Math.sqrt(squared) });
       }
     }
-    pending.sort((a, b) => b.distance - a.distance);
+    // If the player watches a distant site change, replace its solid mesh
+    // before rebaking neighbouring shadows. Never show an intact tower
+    // for a few frames after the last frame of its demolition.
+    pending.sort((a,b)=>+changedSites.has(a.key)-+changedSites.has(b.key)||b.distance-a.distance);
+    changedSites.clear();
   }
   return {
     setOptions(sunlight, simplify) {
@@ -954,18 +1008,14 @@ function streamBlocks(pc, app, root, material, bright) {
       replan = true;
     },
     update(x, z, nextRadius,state) {
-      if(oldSeason!==state.marketSeason||oldWalks!==state.walksRevision){
-        for(const b of loaded.values())if(oldSeason!==state.marketSeason||b.cz>=6)b.detail=null;
-        oldSeason=state.marketSeason;oldWalks=state.walksRevision;anchorX=Infinity;
-      }
-      if(oldAtlas!==state.atlas || oldDay!==state.day || oldChange!==state.atlasRevision){
-        if(oldAtlas!==state.atlas||oldDay!==state.day){
-          for(const block of loaded.values())block.detail=null;
-        }else{
-          const changed=loaded.get(Math.floor(x/BLOCK)+'/'+Math.floor(z/BLOCK));
-          if(changed)changed.detail=null;
+      if (oldAtlas!==state.atlas || oldDay!==state.day || oldChange!==state.atlasRevision ||
+          oldSeason!==state.marketSeason || oldWalks!==state.walksRevision) {
+        for (const b of loaded.values()) {
+          if (b.neighbourhood!==neighbourhoodKey(b.cx,b.cz,b.detail,state)) b.detail=null;
         }
-        oldAtlas=state.atlas;oldChange=state.atlasRevision;oldDay=state.day;anchorX=Infinity;
+        oldSeason=state.marketSeason; oldWalks=state.walksRevision;
+        oldAtlas=state.atlas; oldChange=state.atlasRevision; oldDay=state.day;
+        replan=true;
       }
       const construction = state.construction;
       if (construction !== lastDamage || construction?.revision !== lastRevision) {
@@ -980,7 +1030,7 @@ function streamBlocks(pc, app, root, material, bright) {
         }
         function invalidate(key) {
           const old = loaded.get(key);
-          if (old) { old.detail = null; anchorX = Infinity; }
+          if (old) { old.detail=null; changedSites.add(key); replan=true; }
           if (!rayLight) return;
           // A felled tree or destroyed building can also shade the next tile.
           const [cx,cz]=key.split('/').map(Number);
@@ -997,22 +1047,33 @@ function streamBlocks(pc, app, root, material, bright) {
         lastDamage = construction;
       }
       const delta = Math.hypot(anchorX - x, anchorZ - z);
+      const moving=!replan && delta>7 && delta<BLOCK && nextRadius===radius;
       if (replan || delta > 7 || nextRadius !== radius) {
         radius = nextRadius;
         plan(x, z);
         replan = false;
       }
+      if (moving && pending.at(-1)?.distance>34 && scheduler.requestIdleCallback) {
+        prepare(state);
+        return;
+      }
       const budget = delta > BLOCK ? Math.max(4, pending.filter(p => p.distance < 30).length) : 1;
       for (let i = 0; pending.length && i < budget; i++) {
-        const { key, cx, cz, detail } = pending.pop();
-        const block = makeBlock(cx, cz, detail, state,rayLight);
-        if(rayLight)bakeSunlight(block,cx,cz,state);
-        if(rayLight==='deep'&&detail)bakeAmbient(block,cx,cz,state);
+        const job = pending.pop();
+        const { key, cx, cz, detail } = job;
+        const block = prepared ?? build(job,state);
+        cancelPreparation();
         const entity = block.render(pc, app, root, key, material);
         if (block.lights.indices.length) block.lights.render(pc, app, entity, key + ' windows', bright);
         loaded.get(key)?.entity.destroy();
-        loaded.set(key, { entity, detail, rayLight, cx, cz });
+        loaded.set(key, { entity, detail, rayLight, cx, cz, neighbourhood:neighbourhoodKey(cx,cz,detail,state) });
       }
+      prepare(state);
+    },
+    destroy() {
+      cancelPreparation();
+      pending=[];
+      loaded.clear();
     },
     get pending() { return pending.length; },
     get size() { return loaded.size; }
@@ -1092,7 +1153,7 @@ function guidewayCeiling(x, z, dx, dz, distance, height, baseY) {
 // A close exterior lens would otherwise be filled by the player's head.
 export const closeCameraObstructsAvatar=(arm,inCar,seat)=>!inCar && !seat && arm<2.2;
 
-export function cameraDistance(x, z, dx, dz, distance, height, baseY, state) {
+export function cameraDistance(x, z, dx, dz, distance, height, baseY, state, chase = false) {
   let limit = distance, ceiling = guidewayCeiling(x, z, dx, dz, distance, height, baseY);
   const cx = Math.floor(x / BLOCK), cz = Math.floor(z / BLOCK);
   const rx = 1 / (dx || 1e-8), rz = 1 / (dz || 1e-8);
@@ -1103,6 +1164,8 @@ export function cameraDistance(x, z, dx, dz, distance, height, baseY, state) {
     const exit = Math.min(Math.max(x0, x1), Math.max(z0, z1));
     if (exit <= 0 || entry >= limit || entry >= exit || baseY >= top) return;
     if (bottom > 0 && entry < 2.6 && baseY + 1.74 < bottom) {
+      // The walking lens can tuck under an awning. A bus roof cannot.
+      if (chase) return;
       // A player under a tree or beach umbrella needs a view *below* the
       // canopy. A short but high arm would still look through its top.
       ceiling = Math.min(ceiling, bottom - baseY - 0.18);
@@ -1113,6 +1176,8 @@ export function cameraDistance(x, z, dx, dz, distance, height, baseY, state) {
     const from = Math.max(entry, (bottom - baseY - 1.05) / rise, 0);
     if (from < exit && baseY + 1.05 + rise * from < top) limit = Math.min(limit, Math.max(0.18, from));
   }
+  if(z< -325)for(const p of nearbyFixtures(state,x,z,distance+3))clip(p,p.w,p.d,p.y+p.h,p.y);
+  if(x>523&&x<659&&z>270&&z<445)clipCabins(x,z,limit,clip);
   if(Math.abs(z-hut.z)<limit+4&&Math.abs(x-hut.x)<limit+4){
     const y=terrainHeight(hut.x,hut.z);
     clip(hut,hut.w,hut.d,y+hut.apex,y+hut.eave-.1);
@@ -1137,6 +1202,14 @@ export function cameraDistance(x, z, dx, dz, distance, height, baseY, state) {
       for (const b of buildingsFor(i, j)) {
         const roof=(b.baseY??0)+b.h;
         clip(b,b.w,b.d,roof+(b.roof==='gable'?1.86:.41));
+        if(!b.style&&baseY<6.7&&Math.abs(x-b.x)<limit+b.w*.5+1&&Math.abs(z-b.z+b.d*.5)<limit+2.4){
+          const fascia=facadeSign(b);
+          if(fascia){
+            const {board,canopy}=fascia;
+            clip(board,board.w,board.d+.18,board.bottom+board.h,board.bottom);
+            clip(canopy,canopy.w,canopy.d+.14,canopy.bottom+canopy.h,canopy.bottom);
+          }
+        }
         if(baseY<2.88 && Math.abs(x-b.x)<limit+b.w*.5+1 && Math.abs(z-b.z+b.d*.5)<limit+2.3) {
           const sign=towerCanopy(b)??districtCanopy(b);
           if(sign)clip(sign,sign.w,sign.d,sign.top,sign.bottom);
@@ -1158,12 +1231,26 @@ export function cameraDistance(x, z, dx, dz, distance, height, baseY, state) {
           clip({x:b.x+1.1,z:b.z+1.4},b.w*.45,b.d*.37,roof+(b.crownHeight||2));
         }
       }
-      if ((Math.abs(i) > TILE || Math.abs(j) > TILE) && i> -8) continue;
+      if ((Math.abs(i) > TILE || Math.abs(j) > TILE) && i> -8) {
+        // Only visit hillside plots a camera arm could reach in Tannenwald.
+        if(i<8||i>10||j<4||j>7||Math.abs(x-i*BLOCK-30)>limit+35||Math.abs(z-j*BLOCK-30)>limit+35)continue;
+      }
       for (const p of propsFor(i, j)) {
         if (!propCondition(state,p)) continue;
         if (p.h < 1.9 || Math.abs(x - p.x) > limit + 4 || Math.abs(z - p.z) > limit + 4) continue;
         if (p.kind === 'ladder') continue;
         const foot=p.y||0;
+        if(chase && p.kind==='lamp') continue; // let thin posts pass instead of snapping the whole boom
+        if(chase && (p.kind==='tree'||p.kind==='oak'||p.kind==='poplar'||p.kind==='fir')){
+          const ox=p.x-x, oz=p.z-z;
+          const weight=1-(ox*ox+oz*oz)/20.25;
+          if (weight>0) {
+            if (typeof chase==='object') chase.side+=(ox*dz-oz*dx)*weight*2.45;
+            // Near the trunk sweep out around the canopy, never zoom into
+            // the driver on a single frame as a row of foliage passes.
+            continue;
+          }
+        }
         clip(p, p.w, p.d, foot+p.h);
         if (p.kind==='lamp') {
           // Light heads and fabric extend well beyond the narrow pole.
@@ -1174,6 +1261,10 @@ export function cameraDistance(x, z, dx, dz, distance, height, baseY, state) {
         if (p.kind === 'tree') {
           const diameter=Math.max(3.5,p.h*.91+.3);
           clip(p,diameter,diameter,foot+p.h+.3,foot+Math.min(STREET_CLEARANCE,p.h*.77)-.12);
+        } else if(p.pine!==undefined){
+          const width=.34+p.h*(.322+p.pine%3*.05);
+          const skirt=p.pine===7?.39:p.pine===8?.42:.25;
+          clip(p,width,width,foot+p.h+.22,foot+p.h*skirt-.08);
         } else if (['oak','poplar','fir'].includes(p.kind)) clip(p, 3.5, 3.5, foot+p.h + 0.3, foot+2.35);
         if (p.kind === 'parasol') clip(p, 4.1, 4.1, p.h, 2.06);
       }
@@ -1182,10 +1273,57 @@ export function cameraDistance(x, z, dx, dz, distance, height, baseY, state) {
   return { limit, ceiling };
 }
 
+// The walking camera checks walls and tall props. A phone close-up sits
+// much lower and can also look through an open door leaf or a parked cab.
+// Work in Milo's local XZ plane and use the whole arm, including its lift.
+function phoneMasks(s,height,life){
+  const masks=[];
+  const cover=(x,z,r)=>masks.push({x:x-s.x,z:z-s.z,r:r+.22});
+  if(!s.onRoof){
+    const cx=Math.floor(s.x/BLOCK),cz=Math.floor(s.z/BLOCK);
+    for(let i=cx-1;i<=cx+1;i++)for(let j=cz-1;j<=cz+1;j++)for(const b of doorsFor(i,j)){
+      const door=b.door;
+      if(!door||Math.abs(door.x-s.x)>6||Math.abs(door.z-s.z)>6||height>(b.baseY??0)+2.35)continue;
+      // Same hinge and sweep as the rendered 1.35 m leaf. Include the
+      // closed edge for an incoming call while the door is still moving.
+      const t=clamp(2.35-Math.hypot(door.x-s.x,door.z-s.z),0,1);
+      const slide=b.kind==='warehouse',angle=slide?0:86/DEG*t*t*(3-2*t);
+      const x=door.x-.675-(slide?1.42*t:0),z=door.z+.67;
+      for(let k=0;k<=3;k++){
+        cover(x+.45*k*Math.cos(angle),z-.45*k*Math.sin(angle),.24);
+        if(t)cover(door.x-.675+.45*k,z,.22);
+      }
+    }
+    for(const p of nearbyProps(s,5))if(p.h<1.9&&p.h>.86&&propCondition(s,p))
+      cover(p.x,p.z,Math.min(1.48,Math.hypot(p.w,p.d)/2));
+    const vehicle=v=>{
+      if(!v||v.visible===false||Math.abs(v.x-s.x)>8||Math.abs(v.z-s.z)>8)return;
+      const data=types[v.rideType];
+      if(!data||data.radius<.45)return;
+      const dx=Math.sin(v.heading||0),dz=Math.cos(v.heading||0);
+      for(const t of [-data.axle,0,data.axle])cover(v.x+dx*t,v.z+dz*t,data.radius);
+    };
+    vehicle(s.parked);
+    for(const v of s.fleet??[])vehicle(v);
+    for(const v of life?.traffic??[])vehicle(v);
+    for(const a of life?.people??[])if(a.visible!==false&&!a.animal&&Math.abs(a.x-s.x)<4&&Math.abs(a.z-s.z)<4)
+      cover(a.x,a.z,.41);
+  }
+  return (dx,dz,limit)=>{
+    for(const p of masks){
+      const along=p.x*dx+p.z*dz,side=p.x*dz-p.z*dx;
+      if(along<=0||along>=limit+p.r||Math.abs(side)>=p.r)continue;
+      limit=Math.min(limit,Math.max(.18,along-Math.sqrt(p.r*p.r-side*side)));
+    }
+    return limit;
+  };
+}
+
 // Check the whole dolly once per shot direction. The same free shoulder is
 // used throughout the lift, including next to an indoor wall or bookcase.
-export function handsetView(state, height, room, aspect) {
+function phoneArm(state,height,room,life) {
   const distance=3.42, level=1.5;
+  const clear=!room&&phoneMasks(state,height,life);
   let best = { limit: -1 };
   for (const step of [0, 1, -1, 2, -2, 3, -3, 4]) {
     const heading = state.heading + step * Math.PI / 4;
@@ -1194,11 +1332,15 @@ export function handsetView(state, height, room, aspect) {
     if(room){
       const [x,,z]=roomEye(room,state.x,state.z,state.x+dx*distance,level,state.z+dz*distance,true,true);
       limit=Math.hypot(x-state.x,z-state.z);
-    }else limit=cameraDistance(state.x,state.z,dx,dz,distance,level,height,state).limit;
+    }else limit=clear(dx,dz,cameraDistance(state.x,state.z,dx,dz,distance,level,height,state).limit);
     if (limit > best.limit) best = { heading, limit, dx, dz };
     if (limit >= distance-.001) break;
   }
-  const {dx,dz,limit,heading}=best;
+  return best;
+}
+export function handsetView(state,height,room,aspect,arm) {
+  const level=1.5;
+  const {dx,dz,limit,heading}=arm??phoneArm(state,height,room);
   const move=clamp(state.handsetMix??1,0,1);
   // Account for the actual unoccupied width. A fixed crop hides the face
   // behind the UI in portrait or cuts the hand off on smaller tablets.
@@ -1338,8 +1480,8 @@ export function createWorld(pc, app) {
   sun.setLocalEulerAngles(46, 153, 0);
   const outdoors = child('City');
   const skies = {
-    sunset: makeSky().render(pc, app, outdoors, 'Sunset horizon', background),
-    pixel: makeSky(true).render(pc, app, outdoors, 'Pixel horizon', background)
+    sunset: weatherDeck(pc, app, outdoors, background, false, makeSky),
+    pixel: weatherDeck(pc, app, outdoors, background, true, makeSky)
   };
   skies.pixel.enabled = false;
   const daylight = celestial(false).render(pc, app, outdoors, 'Sun', skyLights);
@@ -1348,10 +1490,12 @@ export function createWorld(pc, app) {
   const ripples = seaRipples().render(pc, app, outdoors, 'Waves', material);
   const wake = bowWave().render(pc, app, outdoors, 'Foam', material);
   const buoy = signalBuoy().render(pc, app, outdoors, 'Tide station', lights);
-  const blocks = streamBlocks(pc, app, outdoors, material, cityWindows);
+  const streets = streetMaterial(pc, app.graphicsDevice, painted(true));
+  const blocks = streamBlocks(pc, app, outdoors, streets.material, cityWindows);
   const fins=finDisplay(pc,app,outdoors,Geometry,material);
+  const underwater=diveDisplay(pc,app,outdoors,Geometry,material);
   const metroSigns=metroGates(pc,app,outdoors,Geometry,material);
-  const updateIsland = createIsland(pc,app,outdoors,material,Geometry);
+  const updateIsland = createIsland(pc,app,outdoors,material,Geometry,lights);
   const updateSummit=createSummitArt(pc,app,outdoors,material,Geometry);
   const updateCoastArt = createCoastArt(pc,app,outdoors,material,Geometry);
   const atmosphere = createAtmosphere(pc,app,outdoors,material,lights,Geometry);
@@ -1365,30 +1509,40 @@ export function createWorld(pc, app) {
   const exhibit = createExhibits(app);
   const worksite = createConstruction(pc,app,outdoors,material,Geometry);
   const crossings = createCrossingArt(pc,app,outdoors,material,lights,Geometry);
+  const updateOuter=createOuterArt(pc,app,outdoors,material,Geometry,terrainHeight);
   const rescueLine = createTetherArt(pc,app,outdoors,lights,Geometry);
   const hands = createHands(pc,app,camera,material,Geometry,lights);
   const thrown = createThrowEffects(pc,app,outdoors,lights,Geometry);
-  let cockpit, gauge, instrumentKey;
+  const driverRig=child('Driver grip');
+  let cockpit, gauge, instrumentKey,steeringWheel;
   function updateCockpit(state, first) {
-    const active = first && state.inCar && state.rideType !== 'skate';
+    const charter=state.crossing?.mode==='flight';
+    const active = first && (charter||state.inCar && state.rideType !== 'skate');
     if (cockpit) cockpit.enabled = active;
     if (!active) return;
-    const stage = vehicleStage(state.parked.damage), crush=state.parked.crush||1;
-    const key = state.rideType + '/' + state.parked.paint + '/' + stage + '/' + crush;
+    const type=charter?'plane':state.rideType, paint=charter?0x117a8e:state.parked.paint;
+    const stage = charter?0:vehicleStage(state.parked.damage), crush=charter?1:state.parked.crush||1;
+    const key = type + '/' + paint + '/' + stage + '/' + crush;
     if (key !== instrumentKey) {
       cockpit?.destroy();
       instrumentKey = key;
-      const dash = new Geometry(), needle = new Geometry();
-      buildDashboard(dash, state.rideType, state.parked.paint,stage,crush);
+      const dash = new Geometry(), needle = new Geometry(),spokes=new Geometry();
+      buildDashboard(dash,type,paint,stage,crush,spokes);
       cockpit = dash.render(pc, app, outdoors, 'Dashboard', material);
+      steeringWheel=spokes.positions.length ? spokes.render(pc,app,cockpit,'Steering',material) : null;
+      steeringWheel?.setLocalPosition(0,-.488,.601);
       needle.box(0, -0.008, 0, 0.009, 0.079, 0.005, 0xff7641);
       needle.box(0, -0.008, -0.004, 0.016, 0.016, 0.008, CREAM);
       gauge = needle.render(pc, app, cockpit, 'Speed', lights);
       gauge.setLocalPosition(0, -0.382, 0.71);
     }
     cockpit.setLocalPosition(camera.getPosition());
-    cockpit.setLocalEulerAngles(0, state.heading * DEG, state.bank * 0.46);
-    gauge.setLocalEulerAngles(0, 0, -115 + 230 * clamp(Math.abs(state.speed) / types[state.rideType].max, 0, 1));
+    cockpit.setLocalEulerAngles(charter?-state.crossing.pitch*DEG:0, state.heading * DEG, charter?state.crossing.roll*DEG:state.bank * 0.46);
+    driverRig.setLocalPosition(camera.getPosition());
+    driverRig.setLocalEulerAngles(0,state.heading*DEG+180,-state.bank*.46);
+    steeringWheel?.setLocalEulerAngles(0,0,(state.steering||0)*14);
+    const speed=charter?Math.sin(state.crossing.phase*Math.PI)*.9:Math.abs(state.speed)/types[type].max;
+    gauge.setLocalEulerAngles(0, 0, -115 + 230 * clamp(speed,0,1));
   }
   // Keep the six temporary pickups in the pool so a crowded street never
   // needs to allocate a new GPU mesh in the middle of an encounter.
@@ -1457,16 +1611,18 @@ export function createWorld(pc, app) {
     return { place, ground, level, icon: sign.render(pc, app, outdoors, place.id, lights) };
   });
 
+  const returns = filmReturn(camera);
   let heading = 0, drive = 0, arm = Infinity;
   let footPhase = 0, footWeight = 0;
   let style = 'sunset', bearing = 0, lastState, roomNode, renderedRoom = null, updateChapter, insertActive=false;
   let cameraMode = 'third', orbit = 0, elevation = 0, zoom = 1, quality = 1, viewDistance = 0, stickBearing;
   let lightKey = '', waypoint = null;
   const roomClear = new pc.Color(0.12, 0.13, 0.17);
-  function setCameraMode(next) {
+  function setCameraMode(next,draw=true) {
+    returns.reset();
     cameraMode = next;
     arm = Infinity;
-    if (lastState) update(lastState, 0);
+    if (draw&&lastState) update(lastState, 0);
   }
   let cinema;
   function renderRoom(room) {
@@ -1488,9 +1644,10 @@ export function createWorld(pc, app) {
     const mesh = new Geometry();
     mesh.floor(0, 0, 0, w, d, floorColor);
     mesh.floor(0, 0.012, -d / 2 + 1, 1.65, 1.6, 0xd3a270);
-    const h = indoorCeiling;
+    const h = room.kind==='cinema'?10.1:indoorCeiling;
     mesh.floor(0, h, 0, w, d, tint(wallColor, 1.12));
     mesh.box(0, 0, d / 2, w, h, 0.24, wallColor, .86);
+    if(room.id==='b:licht:-12:-2:0'&&room.kind==='lobby')nordLobby(mesh);
     const strongroom=room.kind==='vault';
     const span=strongroom?4.08:1.7, lintel=strongroom?3.5:2.46;
     mesh.box(0, lintel, -d / 2, span, h-lintel, .24, wallColor);
@@ -1512,7 +1669,7 @@ export function createWorld(pc, app) {
     for (const f of fixtures) {
       // The bank fixture stays solid for movement. chapterArt cuts the
       // aperture into the front and draws the contents behind the wheel.
-      if(f.tag==='vault-gate')continue;
+      if(f.tag==='vault-gate'||f.kind==='charger')continue;
       if (custom && fixtureArt(mesh,f,room)) continue;
       const { kind, x, z, w, d, h, color } = f;
       const trim = tint(color, 1.18);
@@ -1663,7 +1820,8 @@ export function createWorld(pc, app) {
     const ground = active.boat?-.84:active.roof?(buildingFor(active.roof)?.h||0)+.28:terrainHeight(active.x,active.z);
     const size = clamp(range / 16, 0.65, 2.7)*(active.id==='licht-noa'?.66:1);
     const bob = Math.sin(state.time * 3) * 0.16;
-    routeGround.setPosition(active.x, ground + 0.07, active.z);
+    const apron=active.kind==='airport'||active.id?.startsWith?.('air-');
+    routeGround.setPosition(active.x,ground+(apron ? .17 : .07),active.z);
     const footprint = active.vehicle ? clamp((active.radius || 4) / 3, 1.35, 4) : 1;
     routeGround.setLocalScale(footprint, 1, footprint);
     if (item?.enabled) {
@@ -1694,6 +1852,19 @@ export function createWorld(pc, app) {
   }
 
   function updateLight(state, room, radius) {
+    if(isSubmerged(state)){
+      const key=state.night?'night-reef':'day-reef';
+      if(lightKey===key)return;
+      lightKey=key;
+      const fog=state.night?new pc.Color(.016,.115,.207):new pc.Color(.035,.302,.41);
+      Object.assign(app.scene.fog,{color:fog,start:1.6,end:state.night?21:30});
+      camera.camera.clearColor=fog;
+      daylight.enabled=starlight.enabled=false;
+      material.emissive.set(state.night?.47:.85,state.night?.73:.97,1);
+      material.update();
+      streets.light(material, state.weather);
+      return;
+    }
     const hour = Math.round(state.hour * 12) / 12;
     const air = room ? 0 : Math.round(Math.max(state.altitude,worldHeight(state)) / 10) * 10;
     // The city has a continuous low-detail mesh. Fade back to the rural
@@ -1701,7 +1872,9 @@ export function createWorld(pc, app) {
     const edge = Math.min(state.x-COAST,480-state.x,state.z+420,480-state.z);
     const reserve = room ? 0 : Math.round(clamp((edge-40)/104,0,1)*20)*4;
     const west=room ? 0 : Math.round(clamp((-state.x-230)/225,0,1)*24)/24;
-    const key = [hour, !!room, style, state.weather, radius, air, reserve,!!state.scoped,west].join('/');
+    // Keep the low clouds beyond Kupferkopf instead of slicing its slope.
+    const east=room||state.x<=420 ? 0 : Math.round(Math.min(1,(state.x-420)/160)*16)/16;
+    const key = [hour, !!room, style, state.weather, radius, air, reserve,!!state.scoped,west,east].join('/');
     if (key === lightKey) return;
     lightKey = key;
     const rise = clamp((hour - 5) / 2.8, 0, 1);
@@ -1721,7 +1894,8 @@ export function createWorld(pc, app) {
     // Fade in the existing distant mesh, never stream extra city blocks.
     const ridge=west*clamp((air-175)/165,0,1);
     const viewRange = localRange + west * (Math.max(390,radius*2.9)-localRange)+ridge*760;
-    const skyScale=1+west*1.65+ridge*2.9;
+    const skyScale=1+west*1.65+ridge*2.9+east*.2;
+    skies[style].setWeather(state.weather);
     skies[style].setLocalScale(skyScale,skyScale,skyScale);
     Object.assign(app.scene.fog, { color: fog, start:state.scoped ? 112:Math.hypot(radius*(.35+.19*west),air*.77),
       end:state.scoped&&!west?230:Math.hypot(viewRange,air) });
@@ -1745,14 +1919,17 @@ export function createWorld(pc, app) {
     skyLights.update();
     cityWindows.update();
     material.update();
+    streets.light(material, state.weather);
     background.update();
     sun.light.intensity = 0.42 + v * 1.04;
   }
 
-  function update(state, dt) {
+  let phoneLift;
+  function update(state, dt, wildlifePrint=false) {
     lastState = state;
     const { x, z, inCar, time } = state;
     const room = roomFor(state);
+    if(!state.handsetOpen||room!==renderedRoom)phoneLift=null;
     if (room !== renderedRoom) renderRoom(room);
     cinema?.update(state.city,app.autoRender);
     updateChapter?.(state);
@@ -1764,13 +1941,14 @@ export function createWorld(pc, app) {
     const blend = dt > 0 ? 1 - Math.exp(-13 * dt) : 1;
     const footSpeed = inCar || state.seat || state.jumpAge || state.swimming || state.climb
       || state.onTrain || state.plunge ? 0 : Math.abs(state.speed || 0);
-    const footRun = clamp((footSpeed - 4.35)/2.75,0,1);
-    footWeight += (Math.min(1, footSpeed / 3.2) - footWeight)*blend;
-    footPhase = advanceFootPhase(footPhase,footSpeed,footWeight,footRun,Math.min(.15,dt || 0));
+    const footRun = state.footwork?.run ?? clamp((footSpeed - 4.35)/2.75,0,1);
+    footWeight = state.footwork?.weight ?? footWeight+(Math.min(1,footSpeed/3.2)-footWeight)*blend;
+    footPhase = state.footwork?.phase ?? advanceFootPhase(footPhase,footSpeed,footWeight,footRun,Math.min(.15,dt||0));
     const turn = state.heading - heading;
     heading = inCar ? heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * blend : state.heading;
-    const near = room ? .055 : .18;
-    const far=room?105:x< -230?(worldHeight(state)>164?2020:1080):370;
+    const diving=isSubmerged(state);
+    const near = room||diving ? .055 : .18;
+    const far=diving?34:room?105:x< -230?(worldHeight(state)>164?2020:1080):370;
     if (camera.camera.nearClip !== near || camera.camera.farClip!==far) {
       camera.camera.nearClip = near;
       camera.camera.farClip = far;
@@ -1842,8 +2020,8 @@ export function createWorld(pc, app) {
     }));
     insertActive=!!insert;
     const atWindow=leaning(state);
-    let first = !insert && (cameraMode === 'first'||atWindow) && !state.defeat && !state.emergency && state.knockedAt==null && !state.arrest && !state.plunge &&
-      !state.handsetOpen && !hook && !focus && !state.film.talking && !state.rideView && maskProgress(state)>=1;
+    let first = !insert && (cameraMode === 'first'||state.scoped||atWindow) && !state.defeat && !state.emergency && state.knockedAt==null && !state.arrest && !state.plunge &&
+      !state.handsetOpen && !hook && (!focus||!inCar&&!state.seat) && !state.film.talking && !state.rideView && maskProgress(state)>=1;
     const seat = state.seat;
     const px = seat?.x ?? x, pz = seat?.z ?? z;
     const wide = inCar && (state.rideType === 'plane' || state.rideType === 'helicopter');
@@ -1928,7 +2106,7 @@ export function createWorld(pc, app) {
       camera.camera.fov=65;
       camera.setPosition(x,y,z);
       camera.lookAt(x+1,y-3,z-14);
-    } else if(room?.kind==='cinema'&&focus?.seatId&&!focus.leftSeat&&focus.pose==='sit'&&!state.handsetOpen){
+    } else if(!first&&room?.kind==='cinema'&&focus?.seatId&&!focus.leftSeat&&focus.pose==='sit'&&!state.handsetOpen){
       // See over the seat back and keep Milo out of the line to the face.
       const turn=focus.seatTurn??focus.screenBearing??0;
       const side=turn<0?-1:1;
@@ -1940,7 +2118,7 @@ export function createWorld(pc, app) {
       placeEye(focus.x+u*1.89,height+1.91,focus.z+v*1.89);
       camera.camera.fov=52+14*portrait;
       camera.lookAt(focus.x-v*.31,(focus.y??height)+1.10,focus.z+u*.31);
-    } else if (focus && !state.handsetOpen && !inCar && !state.film.talking) {
+    } else if (!first && focus && !state.handsetOpen && !inCar && !state.film.talking) {
       const angle=Math.atan2(focus.x-px,focus.z-pz);
       const u=Math.sin(angle), v=Math.cos(angle);
       const near=Math.hypot(focus.x-px,focus.z-pz)<2.1;
@@ -1965,6 +2143,20 @@ export function createWorld(pc, app) {
       camera.camera.fov = 58 + 18 * portrait;
       camera.setPosition(cx-14,37,cz-24);
       camera.lookAt(cx,4.9,cz);
+    } else if (diving) {
+      // Clip the chase arm to the seabed, not to the surface where the
+      // ordinary collision ray lives. Camera selection and heading survive.
+      let arm=first?0:3.47*clamp(zoom,.82,1.24);
+      const ey=Math.min(-1.29,height+(first?.43:clamp(1.52+elevation*2,.36,2.67)));
+      while(arm>.1&&waterDepth(x-dx*arm,z-dz*arm)<-ey-.47)arm-=.49;
+      arm=Math.max(0,arm);
+      obstructed=arm<1.1;
+      const side=obstructed?0:.53;
+      const ex=x-dx*arm+dz*side,ez=z-dz*arm-dx*side;
+      camera.camera.fov=(first?72:63)+11*portrait;
+      camera.setPosition(ex,ey,ez);
+      if(first||obstructed)camera.lookAt(ex+dx*8,ey-1.34-elevation*6,ez+dz*8);
+      else camera.lookAt(x+dx*.73,height+.02-elevation*1.32,z+dz*.73);
     } else if (offshore && (under>0 || inLicht(x,z))) {
       const arm=(9.5-4*under)*zoom, boom=Math.max(5,8+elevation*4+under*14);
       camera.setPosition(x-dx*arm,boom,z-dz*arm);
@@ -1984,6 +2176,23 @@ export function createWorld(pc, app) {
       const slope=course.drop*clamp(state.swing.d/22,0,1);
       camera.setPosition(x-ax*arm,height+1.55+arm*(slope+.24),z-az*arm);
       camera.lookAt(x+ax*24,height+1.1-24*slope,z+az*24);
+    } else if (state.crossing?.mode==='flight') {
+      const {pitch,phase}=state.crossing;
+      const sky=Math.sin(Math.PI*phase);
+      const yaw=state.heading+orbit+(first?0:.34+.19*sky);
+      const ax=Math.sin(yaw),az=Math.cos(yaw);
+      bearing=yaw;
+      camera.camera.fov=(first?76:57)+portrait*11;
+      if(first){
+        const u=x+Math.sin(state.heading)*3,v=z+Math.cos(state.heading)*3;
+        camera.setPosition(u,height+2.12,v);
+        camera.lookAt(u+ax*12,height+1.42+12*clamp(pitch-elevation,-1,1),v+az*12);
+      }else{
+        const arm=(19+portrait*6+sky*4)*clamp(zoom,.92,1.36);
+        const lift=Math.max(4,9+sky*9+elevation*8);
+        camera.setPosition(x-ax*arm,height+lift,z-az*arm);
+        camera.lookAt(x+ax*1.7,height+1.6,z+az*1.7);
+      }
     } else if (state.crossing || state.swing) {
       const ride=state.crossing, f=state.swing;
       const sea=ride?.mode==='strait', gondola=ride?.mode==='cable';
@@ -2017,7 +2226,10 @@ export function createWorld(pc, app) {
       camera.setPosition(...shot.eye);
       camera.lookAt(...shot.aim);
     } else if (state.handsetOpen && !inCar && !seat) {
-      const shot = handsetView(state,height,room,device.width/device.height);
+      // During the paused lift the camera changes focal length, not side.
+      if(!phoneLift||phoneLift.x!==x||phoneLift.z!==z||phoneLift.face!==state.heading)
+        phoneLift={x,z,face:state.heading,arm:phoneArm(state,height,room,life)};
+      const shot = handsetView(state,height,room,device.width/device.height,phoneLift.arm);
       // Turn only the rendered pose, leaving walking and aim unchanged.
       if (shot.heading !== state.heading) figureState = { ...state, heading: shot.heading };
       camera.camera.fov=shot.fov;
@@ -2054,12 +2266,16 @@ export function createWorld(pc, app) {
       camera.camera.fov = state.scoped && state.aiming ?
         (state.life.item==='sniper'?12.55+2.48*portrait:36.6+6.9*portrait) : 67 + 10 * portrait;
       const front = inCar ? 0 : 0.11;
-      const eyeY = height + (inCar ? wide ? 1.94 : 1.45 : state.swimming ? 0.55 : seat ? 1.28 :
+      const eyeY = height + (inCar ? wide ? 1.94 : 1.45 : state.swimming ? Math.max(.55,-.61-height) : seat ? 1.28 :
         1.61-(state.aiming?0:.46*(state.coverMix||0))) + state.jumpY;
-      const step=!inCar && !state.jumpAge && !seat && !state.aiming && !state.swimming
-        ? Math.sin(footPhase*TAU*2)*footWeight*(.012 + .006*footRun) : 0;
-      placeEye(px + dx * front, eyeY + step, pz + dz * front, false);
-      camera.lookAt(px + dx * 14, eyeY - 0.48 - elevation * 9 - sightDrop(state)*13.89, pz + dz * 14);
+      const weight=!inCar && !state.stillCuts && !state.jumpAge && !seat && !state.aiming && !state.swimming ? footWeight : 0;
+      const step=-Math.cos(footPhase*TAU*2-1.05)*weight*(.014+.009*footRun);
+      const sway=Math.cos(footPhase*TAU)*weight*(.011+.014*footRun);
+      const motion = inCar && !craft ? (state.rideLift || 0) + (state.stillCuts ? 0 :
+        ((state.rideBounce || 0) - (state.rideLift || 0))*.56) : 0;
+      placeEye(px + dx * front, eyeY + step + motion, pz + dz * front, false);
+      camera.lookAt(px + dx * 14, eyeY + motion - 0.48 - elevation * 9 - sightDrop(state)*13.89, pz + dz * 14);
+      if(weight>.01)camera.translateLocal(sway,0,0);
     } else if (room) {
       const metro=room.kind==='metro';
       const underground = room.kind==='tunnel'||metro;
@@ -2079,7 +2295,18 @@ export function createWorld(pc, app) {
       const eyePos = camera.getPosition();
       const pull = clamp(1 - Math.hypot(eyePos.x-px,eyePos.z-pz) / 2.4,0,1);
       const lead = (underground?2.14:.92) + .47*pull + screenLook*1.83 + bankLook*3.12;
-      camera.lookAt(blend(shot?.aim[0], px + dx * lead), blend(shot?.aim[1], (metro?height:0) + (underground?1.36:.93) + screenLook*1.02 + bankLook*.61 + Math.max(0,-elevation-.57)*1.35), blend(shot?.aim[2], pz + dz * lead));
+      // Let the projection, the aisle and Milo share the frame. Drop this
+      // composition as soon as the player looks away from the screen.
+      const theatreLift=screenLook?screenLook*clamp(1-(pz-2.1)/6,0,1)*
+        (top-.93+(3.36-top)*clamp((lead+Math.hypot(eyePos.x-px,eyePos.z-pz))/Math.max(1,9.45-eyePos.z),0,1)):0;
+      camera.lookAt(blend(shot?.aim[0], px + dx * lead), blend(shot?.aim[1], (metro?height:0) + (underground?1.36:.93) + theatreLift + bankLook*.61 + Math.max(0,-elevation-.57)*1.35), blend(shot?.aim[2], pz + dz * lead));
+    } else if (inCar && !craft) {
+      const lens = chaseLens(state,{distance,eye,height,arm,dx,dz,pixel,dt,
+        fov:camera.camera.fov, aspect:device.width/device.height},cameraDistance);
+      arm = lens.arm;
+      camera.camera.fov=lens.fov;
+      camera.setPosition(lens.x,lens.y,lens.z);
+      camera.lookAt(lens.aimX,lens.aimY,lens.aimZ,dx,0,dz);
     } else {
       const { limit, ceiling } = cameraDistance(px, pz, -dx, -dz, distance, eye, height,state);
       arm = Math.min(limit, dt > 0 ? arm + 10 * dt : distance);
@@ -2112,6 +2339,11 @@ export function createWorld(pc, app) {
       camera.lookAt(px+dx*gaze+((arrival?.x??px)-px)*mix*.19,
         y+((arrival?.y??y)-y)*mix*.43,pz+dz*gaze+((arrival?.z??pz)-pz)*mix*.19);
     }
+    const stumble=!insert&&!focus&&!state.stillCuts?stumbleMix(state):0;
+    if(stumble && first) {
+      camera.translateLocal(0,-.64*stumble,0);
+      camera.rotateLocal(-13*stumble,0,state.footwork.side*6*stumble);
+    }
     // The driver recoils into the belt, followed by a shorter suspension
     // rebound. This only affects the camera, never steering or aim.
     if(inCar&&state.rideImpact&&!state.stillCuts&&!insert&&!state.rideView&&!atWindow){
@@ -2122,18 +2354,34 @@ export function createWorld(pc, app) {
         camera.rotateLocal(-4.2*jolt,0,(side||.38)*3.1*jolt);
       }
     }
+    returns.track(state,dt,px,height,pz,first,!!insert||!!focus||state.film.talking,
+      (ex,ey,ez,avoid)=>{
+        if(!room&&avoid){
+          const vx=ex-x,vz=ez-z,span=Math.hypot(vx,vz);
+          if(span>.001){
+            const {limit,ceiling}=cameraDistance(x,z,vx/span,vz/span,span,ey-height,height,state);
+            ex=x+vx*limit/span;
+            ez=z+vz*limit/span;
+            ey=Math.max(terrainHeight(ex,ez)+.38,Math.min(height+ceiling,ey));
+          }
+        }
+        placeEye(ex,ey,ez,avoid);
+      });
     mirror(state,height,!!room||!!insert||!!state.rideView||!!state.storyClip,first&&!atWindow);
     updateCockpit(state, first&&!atWindow);
-    hands(state,first);
+    hands(state,!wildlifePrint&&first&&state.crossing?.mode!=='flight',driverRig);
     if (!room) thrown(state,first);
-    life.update(figureState, dt, camera.getPosition(), first||obstructed, quality,frameView,camera);
+    // The shutter captures one frame through the player's own lens. Omit
+    // Milo's back and guidance overlay without changing bearing or viewpoint.
+    life.update(figureState, dt, camera.getPosition(), first||obstructed||wildlifePrint, quality,frameView,camera);
     rescueLine(state,life.kometSocket());
     parkArt(state);
     gardens(state);
     descentGates(state);
-    atmosphere(state,camera.getPosition(),quality,dt);
-    const objective = getObjective(state);
-    const active = state.swing?.course || state.downhill ? objective : waypoint ?? objective;
+    if(diving)atmosphere.reset();
+    else atmosphere(state,camera.getPosition(),quality,dt);
+    const objective = wildlifePrint?null:getObjective(state);
+    const active = wildlifePrint?null:state.swing?.course || state.downhill ? objective : waypoint ?? objective;
     groundTrail(state,room,state.emergency||insert||state.crossing||state.swing||state.onRoof||state.downhill?null:active,room&&!insert&&!state.emergency?filmPoint(state):null);
     if (room) return;
     reflections?.update(state,life.visibleVehicles,compactReflections);
@@ -2175,14 +2423,16 @@ export function createWorld(pc, app) {
     blocks.update(x, z, radius,state);
     worksite.update(state);
     crossings.update(state,first);
-    updateIsland(state,radius,quality>1&&!compactReflections);
+    updateOuter(state,first,position);
+    updateIsland(state,radius+(state.crossing?.mode==='flight'?94:0),quality>1&&!compactReflections);
     updateSummit(state);
     fins(state);
+    underwater(state);
     metroSigns(state);
-    ripples.enabled = x < COAST + 48 || x > 480 || z < -420 || z > 480;
+    ripples.enabled = !diving && (x < COAST + 48 || x > 480 || z < -420 || z > 480);
     if (ripples.enabled) ripples.setPosition(Math.round(x / 70) * 70 + Math.sin(time * 0.84) * 0.38,
-      -0.82, Math.round(z / 70) * 70 + Math.cos(time * 0.62) * 0.27);
-    const stroke=state.swimming&&x<COAST&&x> -440&&Math.abs(state.speed)>.6;
+      -0.861, Math.round(z / 70) * 70 + Math.cos(time * 0.62) * 0.27);
+    const stroke=state.swimming&&!diving&&Math.abs(state.speed)>.6;
     wake.enabled = stroke || offshore && under<.18 && Math.abs(state.speed) > 1;
     if (wake.enabled) {
       wake.setPosition(x, x < COAST || x > 480 || z < -420 || z > 480 ? -.78 : .16, z);
@@ -2229,6 +2479,7 @@ export function createWorld(pc, app) {
   }
   return {
     update, setStyle, setCameraMode, camera, people: life.people,
+    prepareReturn:(id,s)=>returns.prepare(id,s,app.graphicsDevice.width/app.graphicsDevice.height),
     setVisible(value) { root.enabled=!!value; },
     pauseScreen(){ cinema?.pause(); },
     fittingRoom(frame,shop,outfit,still){
@@ -2250,6 +2501,7 @@ export function createWorld(pc, app) {
     },
     get ambient() { return life.traffic; },
     reset(nextState) {
+      returns.reset();
       life.reset();
       atmosphere.reset();
       // The title may have already uploaded this exact layout. A layout
@@ -2283,6 +2535,7 @@ export function createWorld(pc, app) {
     },
     setQuality(value,rayLight=false,compact=false,distance=0,surfaceRays=false) {
       quality=value;
+      streets.setQuality(value);
       if(distance!==viewDistance)lightKey='';
       viewDistance=distance;
       blocks.setOptions(rayLight,compact);
@@ -2305,6 +2558,7 @@ export function createWorld(pc, app) {
     get chunks() { return blocks.size; },
     get assetStatus() { return life.assetStatus; },
     destroy() {
+      blocks.destroy();
       cinema?.dispose();
       worksite.destroy();
       crossings.destroy();
@@ -2312,6 +2566,7 @@ export function createWorld(pc, app) {
       reflections?.destroy();
       life.destroy();
       root.destroy();
+      streets.destroy();
       material.destroy();
       background.destroy();
       lights.destroy();

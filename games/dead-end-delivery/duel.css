@@ -49,6 +49,26 @@
 #duel kbd { color:var(--game-accent); margin-right:6px; }
 .duel-stick { display:none; left:var(--edge); width:clamp(94px,17vmin,145px); aspect-ratio:1; border:2px solid #fff9;
   border-radius:50%; background:#10152c99; touch-action:none; }
+#duel .duel-grip:not([hidden]) {
+  display:flex; align-items:center; justify-content:center; gap:5px; position:absolute;
+  bottom:calc(var(--base) + 72px); right:max(var(--edge),8vw); min-height:58px;
+  min-width:176px; padding:9px 13px 12px; font-size:17px; overflow:hidden;
+  background:#141830f7; border:2px solid #ffbb64; color:#ffe2ad;
+}
+#duel .duel-grip i { position:absolute; bottom:0; left:0; right:0; height:6px;
+  transform-origin:left; background:#ffbb64; }
+#duel .duel-grip .work-icon { transform:rotate(-40deg); }
+#duel .duel-grip[data-phase="hold"] { border-color:#aab2cc; color:#dee5ff; }
+#duel .duel-grip[data-phase="strike"] { border-color:#ecfffc; background:var(--mint);
+  color:#10203c; box-shadow:0 0 0 3px #163f51aa,0 0 20px #76ffe6aa; }
+#duel .duel-grip[data-phase="strike"] kbd { color:#184460; }
+#duel .duel-grip[data-phase="strike"] i { background:#128277; }
+#duel.duel-touch .duel-grip { bottom:calc(var(--base) + clamp(116px,18vmin,159px)); }
+@media(max-height:530px),(max-width:560px){
+  #duel .duel-grip:not([hidden]) { min-height:46px; min-width:130px; font-size:14px; right:var(--edge); }
+  #duel.duel-touch .duel-grip { bottom:calc(var(--base) + 111px); }
+}
+@media(max-width:560px) { #duel:not(.duel-touch) .duel-grip { bottom:calc(var(--base) + 122px); } }
 .duel-pad { right:var(--edge); display:flex; gap:7px; }
 #duel .duel-pad button { display:flex; gap:5px; align-items:center; justify-content:center; }
 #duel .work-icon { display:block; width:24px; height:24px; image-rendering:pixelated; pointer-events:none; }

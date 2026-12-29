@@ -1,4 +1,5 @@
-import { handDrift } from './injuries.mjs';
+import { stumbleMix } from './on-foot.mjs';
+import { handDrift, legInjury } from './injuries.mjs';
 import { terrainHeight } from './island.mjs';
 import { clamp } from './habitat.mjs';
 import { hasCabin } from './fleet.mjs';
@@ -6,6 +7,7 @@ import { bodyLanguage } from './moments.mjs';
 import { carriedSupply, supplyGesture } from './inventory.mjs';
 
 const shirts=[0xd33b43,0x216c84,0xf7b846,0x8b5ca2,0x429d91,0x293c63];
+export const shirtColor=outfit=>shirts[outfit?.top]||shirts[0];
 const dark=0x242943, palm=0xd98c61, skin=0xf4ad72, nail=0xffcf93, metal=0x718098;
 const sides=[-1,1];
 function sleeve(g,s,cloth,grip) {
@@ -53,10 +55,26 @@ function held(g,item) {
     g.box(0,-.118,-.24,.08,.17,.117,dark);
     for(let i=0;i<7;i++)g.box(0,.035,-.29-i*.035,.122,.091,.014,0x252539);
     if(sniper) {
-      g.box(0,.158,-.24,.04,.061,.19,dark);
-      g.box(0,.184,-.23,.117,.112,.39,0x23263d);
-      g.box(0,.193,-.028,.098,.092,.021,0x183346);
-      g.box(.022,.247,-.016,.031,.018,.009,0x7deede);
+      // Octagonal eye cup, two mounting rings, a blue glass reflection and
+      // separate reticle cap. Leave a clear window above it when unscoped.
+      for(const z of [-.36,-.17]) {
+        g.box(0,.136,z,.068,.046,.034,metal);
+        g.box(0,.153,z,.099,.081,.031,0x566477);
+      }
+      g.box(0,.164,-.27,.078,.057,.343,0x20273a);
+      g.box(0,.154,-.27,.053,.079,.343,0x3b495e);
+      for(const z of [-.449,-.074]) {
+        g.box(0,.154,z,.106,.077,.067,0x23263d);
+        g.box(0,.14,z,.076,.105,.067,0x354154);
+        g.box(0,.239,z,.059,.008,.06,0x627388);
+      }
+      g.box(0,.158,-.038,.088,.067,.011,0x1a4455);
+      g.box(0,.151,-.038,.065,.081,.011,0x225466);
+      g.box(-.014,.207,-.032,.027,.009,.005,0x8ae9e4);
+      g.box(-.026,.194,-.032,.009,.013,.005,0x50baca);
+      g.box(0,.218,-.261,.049,.042,.059,0x152537);
+      g.box(0,.248,-.261,.054,.008,.06,metal);
+      for(let i=0;i<4;i++)g.box(-.057,.074,-.093-i*.026,.005,.037,.009,0xf8c26e);
     } else if(heavy) {
       g.box(0,.043,-.48,.156,.089,.32,0x263249);
       g.box(0,.159,-.21,.122,.025,.32,0x596379);
@@ -132,10 +150,10 @@ function shoe(g,color){
 // and the equipped prop together even while looking up, sprinting or landing.
 export function createHands(pc,app,camera,material,Geometry,bright=material) {
   let pose='', left,right,brass,flame,boot,shoeIndex, lastItem='', switchedAt=0;
-  return (s,first)=>{
+  return (s,first,driverRig)=>{
     if(brass)brass.enabled=flame.enabled=false;
     if(boot)boot.enabled=false;
-    const on = first && !s.onTrain && !s.handsetOpen && !(s.scoped && s.aiming);
+    const on = first && !s.onTrain && !s.busRide && !s.handsetOpen && !(s.scoped && s.aiming);
     if (left) { left.enabled=right.enabled=on; }
     if (!on) return;
     const grip=s.inCar && !s.leaning && s.rideType!=='skate';
@@ -154,19 +172,22 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
       pose=next;
       function hand(side) {
         const g=new Geometry();
-        sleeve(g,side,shirts[s.outfit.top]||shirts[0],grip);
+        sleeve(g,side,shirtColor(s.outfit),grip);
         if(side===1 && gun)held(g,gun);
         else if(side===1 && supply)heldSupply(g,supply);
-        return g.render(pc,app,camera,'Sleeve '+side,material);
+        return g.render(pc,app,grip && driverRig ? driverRig : camera,'Sleeve '+side,material);
       }
       left?.destroy(); right?.destroy();
       left=hand(-1); right=hand(1);
     }
-    const a=Math.min(1,Math.abs(s.speed)/5.5), age=s.time-s.lastShot;
+    const motion=s.footwork;
+    const a=motion?.weight??Math.min(1,Math.abs(s.speed)/5.5), age=s.time-s.lastShot;
     const actual=s.shot?.player && s.shot.at===s.lastShot && s.shot.weapon===gun && s.shot.interior===s.interior;
     const recoil=gun==='mg'?.107:.24;
     const kick=age>=0 && age<recoil ? Math.sin(Math.PI*(age/recoil)**.64)*(s.stillCuts?.25:gun==='mg'?.54:1) : 0;
-    const t=s.time*(6+a*5), jump=clamp(s.jumpY,0,1);
+    const t=motion?motion.phase*Math.PI*2-Math.PI*.5+.36:s.time*(6+a*5);
+    const run=(motion?.run||0)*a, jump=clamp(s.jumpY,0,1);
+    const stumble=stumbleMix(s);
     const aspect=app.graphicsDevice.width/app.graphicsDevice.height;
     const span=Math.min(1,aspect/.94);
     const entry = s.stillCuts ? 0 : (1 - clamp((s.time - switchedAt) / .27, 0, 1)) ** 2;
@@ -183,7 +204,7 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
         brass=casing.render(pc,app,camera,'Ejected case',material);
         flame=light.render(pc,app,camera,'Muzzle glint',bright);
       }
-      const rifle=gun==='sniper',reach=rifle?1.59:gun==='mg'?1.47:gun==='compact'?1.23:.82;
+      const rifle=gun==='sniper',reach=rifle?1.66:gun==='mg'?1.47:gun==='compact'?1.23:.82;
       const t=age-(rifle?.15:.034);
       brass.enabled=t>=0;
       if(brass.enabled){
@@ -194,7 +215,7 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
       if(flame.enabled){
         const size=(1-age/.073)**.47*(rifle?1.8:1);
         flame.setLocalScale(size,size,size);
-        flame.setLocalPosition((gun==='mg'?.202:.124)*span-(reach-.5)*.139,(rifle?-.31:gun==='pistol'?-.17:gun==='mg'?-.294:-.203)+
+        flame.setLocalPosition((gun==='mg'?.202:rifle?.186:.124)*span-(reach-.5)*.139,(rifle?-.381:gun==='pistol'?-.17:gun==='mg'?-.294:-.203)+
           (reach-.5)*Math.sin((7+10*kick)*Math.PI/180)+kick*.036,-reach+.04*kick);
         flame.setLocalEulerAngles(7+10*kick,8,age*540);
       }
@@ -223,15 +244,29 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
     const weight=detail?Math.sin(Math.PI*detail.t**(detail.act==='brace-ears'?.52:.86))**1.35:0;
     for(const sign of sides) {
       const arm=sign>0?right:left, swing=Math.sin(t)*a*sign;
-      if(grip) {
+      if(s.swimming&&!grip){
+        // The recovering hand reaches out before the opposite hand sweeps
+        // past the camera. The small alternating scull is the idle pose.
+        const strength=s.stillCuts?.12:.2+.8*a;
+        const phase=s.time*4.64+(sign<0?Math.PI:0);
+        const reach=Math.cos(phase)*strength,sweep=Math.sin(phase)*strength;
+        arm.setLocalPosition(sign*span*(.298+.121*sweep-.058*reach),
+          -.247+.061*reach-.113*sweep,-.507-.184*reach);
+        arm.setLocalEulerAngles(-9+18*reach+5*sweep,sign*(14+18*sweep),sign*(42-27*reach));
+      }else if(grip) {
         const wheel=hasCabin(s.rideType);
         const turn=wheel?(s.steering||0)*sign:0;
-        const x=(bars?.32:wheel?.201+.022*turn:.233)*span, jitter=Math.min(1,a)*.006*Math.sin(s.time*23);
-        arm.setLocalPosition(sign*x,(bars?-.41:wheel?-.314-.045*turn:-.368)+jitter,wheel?-.576:-.682);
+        const angle=turn*14*Math.PI/180;
+        const x=wheel ? .198*Math.cos(angle)+.166*Math.sin(angle) : bars?.32:.233;
+        const y=wheel ? -.488+.166*Math.cos(angle)-.198*Math.sin(angle) : bars?-.41:-.368;
+        const jitter=Math.min(1,a)*.004*Math.sin(s.time*23);
+        arm.setLocalPosition(sign*x,y+jitter,wheel?-.576:-.682);
         arm.setLocalEulerAngles(7,sign*17,sign*(11-9*turn));
       }else if(gun){
-        const offset=(sign>0?.124:.034)+(gun==='mg'?.078:0);
-        arm.setLocalPosition(offset*span+.03*flinch,(gun==='sniper'?-.37:gun==='mg'?-.345:-.254)-.032*(sign<0)+kick*.036+.007*swing-.034*flinch-.18*entry,-.505+.04*kick);
+        const rifle=gun==='sniper';
+        const offset=(sign>0?.124:.034)+(gun==='mg'?.078:rifle?.062:0);
+        arm.setLocalPosition(offset*span+.03*flinch,(rifle?-.431:gun==='mg'?-.345:-.254)-.032*(sign<0)+kick*.036+.007*swing-.034*flinch-.18*entry,
+          (rifle?sign<0?-.882:-.58:-.505)+.04*kick);
         arm.setLocalEulerAngles(7+kick*10,(sign>0?8:-9)-4*flinch,(sign>0?0:-17)+flinch*13+handDrift(s)*290);
       }else if(contact){
         const {kick,push,side,force}=contact;
@@ -264,11 +299,21 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
       }else if(weight>0&&(detail.act==='catch-breath'&&sign===-1||detail.act==='shoulder-check'&&sign===detail.side)){
         arm.setLocalPosition((.253-.105*weight)*sign*span,-.335+.116*weight+.038*swing,-.48+.029*weight);
         arm.setLocalEulerAngles(-7+19*weight,sign*(22+20*weight),sign*(19-8*weight));
+      }else if(stumble){
+        const catchHand=s.footwork.side===sign;
+        arm.setLocalPosition((.255+.085*stumble)*sign*span,-.34+stumble*(catchHand?.22:.14),
+          -.46-stumble*(catchHand?.29:.2));
+        arm.setLocalEulerAngles(7+23*stumble,sign*(14+24*stumble),sign*(21+67*stumble));
       }else{
         const w=deflect*(bite?.cue==='shake-off'&&sign<0?.22:1);
-        arm.setLocalPosition((.253+.027*swing-.15*w)*sign*span,-.335+.062*a+.065*swing+.054*jump+.139*w+.08*flinch,
-          -.48-.063*swing-(bite?.defended?.157:-.066)*w);
-        arm.setLocalEulerAngles(-7-swing*13+12*jump-18*w,sign*(22+24*w),sign*(19-9*swing+51*w));
+        const limp=legInjury(s)&&!s.stillCuts&&sign>0?
+          Math.max(0,swing)*1.9:0;
+        const drive=run*(.5+.5*swing), recoil=run*Math.cos(t)*sign;
+        arm.setLocalPosition((.253+.01*swing-.075*drive-.15*w-.081*limp)*sign*span,
+          -.355+.055*a+.051*swing+.082*drive+.022*recoil+.054*jump+.139*w+.08*flinch-.132*limp,
+          -.48-.068*swing-.072*drive-(bite?.defended?.157:-.066)*w+.072*limp);
+        arm.setLocalEulerAngles(-7-swing*13+12*jump-18*w-25*limp+recoil*8,
+          sign*(22+24*w+8*drive),sign*(19-9*swing+51*w+13*drive));
       }
     }
   };

@@ -5,7 +5,7 @@ import { cut, cycle } from './moments.mjs';
 import { roomFor } from './habitat.mjs';
 import { personalReply } from './district-life.mjs';
 import { hostAction, playStreetAction, shiftLines } from './licht-people.mjs';
-import { canalQuestion, crewWary, eligibleVictim, hasMet, occupationQuestion, personalityOf, remembersRobbery, resolveRobbery, sameSpace, startTalking, witnessReply } from './neighbours.mjs';
+import { canalQuestion, crewWary, eligibleVictim, hasMet, keepsDistance, officer, occupationQuestion, personalityOf, remembersRobbery, resolveRobbery, sameSpace, startTalking, witnessReply } from './neighbours.mjs';
 export { bumpPerson, loadNeighbours, roleAction, saveNeighbours } from './neighbours.mjs';
 
 export const streetGames = [
@@ -180,8 +180,7 @@ export function conversationFor(actor, state = {}) {
   const name = record?.[0] || actor.name || walkerNames[index % walkerNames.length];
   const animal = encounters[actor.kind];
   const returning = hasMet(state, { id: actor.id, name, role: actor.role });
-  const connection = state.districtLife?.friends.find(f => f.id === actor.id);
-  if (connection?.hurt && !remembersRobbery(state, actor)) return { name, replies: [
+  if (keepsDistance(state,actor) && !remembersRobbery(state, actor)) return { name, replies: [
     { choice: 'Hast du einen Moment?', text: 'Ich brauche Abstand. Schreib mir später unter «Freunde».', emotion: 'afraid' },
     { choice: 'Soll ich gehen?', text: 'Ja. Danke, dass du fragst.', emotion: 'confused' },
   ] };
@@ -374,7 +373,7 @@ export function conversationFor(actor, state = {}) {
   if (actor.family && actor.relative) greeting = actor.relative + ' und ich spielen zusammen. Ich liege schon wieder hinten.';
   if (actor.id === 'baker') greeting = returning ? 'Dein Birnenbrot ist frisch aus dem Ofen!' :
     'Mabel. Ich backe Birnenbrot. Die Mehlspuren? Auch von mir.';
-  const story = actor.id?.startsWith('guest-') && guestStories[actor.id.slice(6)];
+  const story = actor.errandLines || actor.id?.startsWith('guest-') && guestStories[actor.id.slice(6)];
   if (story) {
     greeting = story[Number(!!returning)];
     if (actor.schoolRun && state.hour < 9) greeting = 'Jori und ich gehen zusammen zur Schule. Wir haben noch Zeit für die Schaukel.';
@@ -451,7 +450,8 @@ function separated(state, actor) {
 
 export function canTalkTo(state, actor) {
   if(actor?.beast)return false;
-  if(actor?.kind==='police'&&state.stars&&state.police?.hidden)return false;
+  if(actor && state.stars && officer(actor) &&
+      (state.police?.hidden || !state.police?.interview || actor!==state.police.officer))return false;
   if(state.unit==='tunnel'&&actor?.id==='cell-liv')return false;
   return !!actor && !state.inCar && !state.onRoof && !(state.altitude > 1) && !!actor.visible && !!actor.id &&
     actor.pose !== 'down' && (actor.pose !== 'patient' || actor.id==='patient' && actor.storyActor) &&
@@ -471,7 +471,7 @@ export function beginConversation(state, actor, reply) {
 export function takeStreetTurn(s,a,action){
   if(!a?.adult || (s.interior?!a.lichtHost:!a.duty&&!a.trail) || s.talkTarget!==a || !s.neighbours || !canTalkTo(s,a) ||
     s.customCast || s.jail || s.arrest || s.onTrain || s.busRide || a.fleeUntil>s.time ||
-    a.resistUntil>s.time || remembersRobbery(s,a) || s.districtLife?.friends.some(f=>f.id===a.id && f.hurt))return null;
+    a.resistUntil>s.time || keepsDistance(s,a))return null;
   if(s.stars)return {text:'Lass uns weiterreden, wenn die Polizei weg ist.',emotion:'afraid'};
   if(a.trail && s.journal){
     const {id,name,x,z}=a.trail.next;

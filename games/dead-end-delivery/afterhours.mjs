@@ -1,3 +1,4 @@
+import { acquiredWeapon, quickKeys, beltItem, canPin, pinItem, resetBelt } from './quick-slots.mjs';
 import { buildingFor } from './map.mjs';
 import { wantedStars, masked } from './pursuit.mjs';
 import { streetExit, portals, sites, myRoom } from './premises.mjs';
@@ -15,6 +16,7 @@ const full = x => Math.ceil(x) + '/100';
 const clock = hour => String(Math.floor(hour)).padStart(2,'0') + ':' + String(Math.floor(hour * 60 % 60)).padStart(2,'0');
 import { gearNames as equipment, firearm, readyToAim } from './equipment.mjs';
 import { itemRow, gearArt } from './gear-art.mjs';
+import { supplyNames } from './inventory.mjs';
 import { caseDetails, offerSurrender, pursuitLabel } from './patrol.mjs';
 import { homeGarage, types } from './fleet.mjs';
 
@@ -97,7 +99,66 @@ export function createExtras({ state:s, body, node, button, line, section, capti
       if(s.inventory.photos)add('photo','Fotos',s.inventory.photos,'Deine Aufnahmen',button('Ansehen',()=>panel('photos')));
       if(a.books.length)add('book','Bücher',a.books.length,'Deine Sammlung',button('Lesen',()=>panel('books')));
     }
+    const rail=node('div',null,'pack-belt');
+    const note=node('div',null,'pack-belt-note');
+    const custom=!locked&&!heist&&!inOpening(s)&&s.film.scene!=='raid';
+    let selected;
+    const bindings=[];
+    function paintPins() {
+      if(!custom)return;
+      const valid=canPin(selected.id);
+      const fixed=s.belt.indexOf(selected.id);
+      note.textContent=!valid?'Wähle eine Waffe oder Proviant':fixed!==-1?
+        selected.title+' · Platz '+(fixed+1):selected.title+' → Platz wählen';
+      for(const entry of items){
+        const where=s.belt.indexOf(entry.id);
+        if(where>=0)entry.slot.dataset.pin=String(where+1);
+        else delete entry.slot.dataset.pin;
+      }
+      bindings.forEach((b,i)=>{
+        const id=beltItem(s,i), title=equipment[id]||supplyNames[id];
+        b.replaceChildren(node('b',String(i+1)),gearArt(id));
+        b.setAttribute('aria-label','Platz '+(i+1)+' · '+title+(valid?' · '+selected.title+' zuweisen':''));
+        b.title=s.belt[i]==='gear'?'Letzte Waffe':title;
+        b.setAttribute('aria-pressed',String(i===fixed));
+        b.disabled=!valid;
+      });
+    }
+    function assign(index) {
+      if(!custom||!pinItem(s,index,selected.id))return;
+      paintPins();
+      changed();
+    }
+    if(custom){
+      note.setAttribute('role','status');
+      rail.setAttribute('role','group');
+      rail.setAttribute('aria-label','Schnellplätze');
+      const head=node('div');
+      head.append(node('strong','Schnellplätze'),note);
+      rail.append(head);
+      quickKeys.forEach((key,i)=>{
+        const control=button('',()=>assign(i));
+        control.className='pin-button';
+        control.setAttribute('aria-keyshortcuts',String(i+1));
+        control.dataset.slot=String(i+1);
+        bindings.push(control);
+        rail.append(control);
+      });
+      const reset=button('',()=>{resetBelt(s);paintPins();changed();});
+      reset.textContent='↺';
+      reset.className='pin-reset';
+      reset.title='Standardbelegung';
+      reset.setAttribute('aria-label','Schnellplätze zurücksetzen');
+      rail.append(reset);
+      box.addEventListener('keydown',event=>{
+        if(event.repeat||event.altKey||event.ctrlKey||event.metaKey||!/^[1-4]$/.test(event.key))return;
+        event.preventDefault();
+        event.stopPropagation();
+        assign(Number(event.key)-1);
+      });
+    }
     function choose(item) {
+      selected=item;
       for(const other of items) {
         other.slot.setAttribute('aria-pressed',String(item===other));
         other.slot.tabIndex=item===other?0:-1;
@@ -113,6 +174,7 @@ export function createExtras({ state:s, body, node, button, line, section, capti
         actions.append(item.action,item.hold);
         inspect.append(actions);
       } else if(item.action)inspect.append(item.action);
+      paintPins();
     }
     for(const item of items) {
       const slot=button('',()=>choose(item));
@@ -140,9 +202,10 @@ export function createExtras({ state:s, body, node, button, line, section, capti
       const next=items[index+step];
       if(next){next.slot.focus();choose(next);}
     });
-    const preferred=heist?'pistol':requested || (a.item!=='none'?a.item:'phone');
+    const preferred=heist?'pistol':requested || (a.item!=='none'?a.item:s.hotbarGear||'phone');
     choose(items.find(item=>item.id===preferred) || items[0]);
     box.append(heading,grid,inspect);
+    if(custom)box.append(rail);
     body.append(box);
     if(locked) {
       body.append(s.jail || s.unit==='cell'?line('Persönliche Sachen verwahrt','Deine Ausrüstung bekommst du bei der Entlassung wieder.'):
@@ -187,6 +250,10 @@ export function createExtras({ state:s, body, node, button, line, section, capti
       const price=supplyPrice(s,g);
       const purchase = button('Kaufen · $' + price, () => {
         if (!buySupply(s,g.id)) { message('Kauf nicht möglich.'); return; }
+        if(firearm(g.id)){
+          const slot=acquiredWeapon(s,g.id);
+          s.events.push({type:'notification',text:g.name+' · '+(slot?'Schnellplatz '+slot:'Im Rucksack')});
+        }
         if(night&&g.id==='sniper'&&s.profession?.role==='hitman'&&!s.profession.cleared.hitman&&startContract(s)){
           close();done();return;
         }

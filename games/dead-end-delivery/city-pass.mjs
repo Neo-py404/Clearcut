@@ -125,13 +125,20 @@ export function savePicture(items, storage, picture) {
 
 // Run immediately after a WebGL render. No preserved backbuffer, screen
 // permission, secondary WebGL context or network service is required.
-export function snapshot(canvas) {
+export function snapshot(canvas,focus) {
   const photo = document.createElement('canvas');
   const scale = Math.min(1, 360 / Math.max(canvas.width, canvas.height));
   photo.width = Math.max(1, Math.round(canvas.width * scale));
   photo.height = Math.max(1, Math.round(canvas.height * scale));
   const ctx = photo.getContext('2d', { alpha: false });
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(canvas, 0, 0, photo.width, photo.height);
+  if(Number.isFinite(focus?.x)&&Number.isFinite(focus.y)){
+    // Crop a wildlife print from the rendered frame. The live camera never
+    // jumps and there is no second render pass or new context on iPad.
+    const span=Math.min(1,Math.max(.39,focus.span||.49));
+    const origin=value=>Math.max(0,Math.min(1-span,value-span*.5));
+    ctx.drawImage(canvas,origin(focus.x)*canvas.width,origin(focus.y)*canvas.height,
+      canvas.width*span,canvas.height*span,0,0,photo.width,photo.height);
+  }else ctx.drawImage(canvas,0,0,photo.width,photo.height);
   return photo.toDataURL('image/jpeg', 0.79);
 }

@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="./listening-room.css">
   <link rel="stylesheet" href="./side-games.css">
   <link rel="stylesheet" href="./city-live.css">
+  <link rel="stylesheet" href="./bank-broadcast.css">
   <link rel="stylesheet" href="./vault.css">
   <link rel="stylesheet" href="./westkai.css">
   <link rel="stylesheet" href="./voyage.css">
@@ -45,6 +46,8 @@
   <link rel="stylesheet" href="./bench-press.css">
   <link rel="stylesheet" href="./metro.css">
   <link rel="stylesheet" href="./emergency.css">
+  <link rel="stylesheet" href="./first-steps.css">
+  <link rel="stylesheet" href="./dive.css">
   <script type="module" src="./game.mjs"></script>
 </head>
 <body>
@@ -79,8 +82,13 @@
       <video playsinline preload="none" disablepictureinpicture tabindex="-1"></video>
       <h2></h2>
       <p aria-live="polite" aria-atomic="true"></p>
+      <aside id="film-buffer" hidden>
+        <span role="status"></span>
+        <button type="button" class="game-button" id="film-retry" hidden>Nochmal laden</button>
+        <button type="button" class="game-button" id="film-resume" hidden>Weiterspielen</button>
+      </aside>
       <div>
-        <button type="button" class="game-button" id="film-pause">Pause</button>
+        <button type="button" class="game-button" id="film-pause" aria-keyshortcuts="K" title="Pause · K">Pause</button>
         <button type="button" class="game-button" id="film-skip" aria-keyshortcuts="Escape">Überspringen</button>
       </div>
     </section>
@@ -131,7 +139,7 @@
             <button class="game-button" type="button" id="hud-settings" data-icon="gear" aria-label="Grafik und Ton" aria-haspopup="dialog" aria-controls="quick-settings" aria-keyshortcuts="F2"></button>
           </div>
           <p class="telemetry" id="telemetry" hidden>WebGL 2</p>
-          <p id="chase" hidden></p>
+          <p id="chase" hidden><span data-icon="phone" aria-hidden="true"></span><span id="chase-label"></span></p>
           <p id="walk-signal" role="status" hidden></p>
           <p id="injury-status" aria-hidden="true" hidden></p>
         </div>
@@ -153,6 +161,12 @@
             <span class="travel-gauge" id="travel-fuel"><span>Tank </span><b></b></span>
             <span class="travel-gauge" id="travel-condition"><span>Zustand </span><b></b></span>
           </p>
+          <button type="button" id="fuel-guide" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+              <path d="M4 21V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v17M2 21h14M4 10h10m0 3h2a2 2 0 0 1 2 2v2a2 2 0 1 0 4 0V8l-5-5m2 2v4h3"/>
+            </svg>
+            <span></span>
+          </button>
         </div>
       </div>
       <div id="reticle" hidden aria-hidden="true"></div>
@@ -169,7 +183,7 @@
       </aside>
       <div id="lens" hidden aria-hidden="true"><i></i><b>6×</b></div>
       <p id="job-strip" hidden></p>
-      <button id="incoming" hidden type="button"><span>☎</span><strong></strong><small></small></button>
+      <button id="incoming" hidden type="button" aria-keyshortcuts="P"><span data-icon="answer"></span><strong></strong><small></small></button>
       <div id="chapter" hidden><span></span><strong></strong></div>
       <div id="field-tips">
         <div id="lesson" hidden>
@@ -257,7 +271,7 @@
             <button class="game-button round" id="scope" aria-label="Visier" aria-keyshortcuts="G" aria-pressed="false" hidden>6×</button>
             <button class="game-button danger" id="shoot" data-icon="fire" type="button" aria-label="Schiessen" aria-keyshortcuts="R" hidden><span>Schiessen</span></button>
             <button class="game-button round main-round" id="jump" data-icon="jump" aria-label="Springen"></button>
-            <button class="game-button round main-round" id="brake" data-icon="stop" aria-label="Bremse" hidden></button>
+            <button class="game-button round main-round" id="brake" data-icon="stop" aria-label="Bremse" title="Bremse · Zum Driften Gas halten, einlenken und kurz bremsen" hidden></button>
           </div>
         </div>
       </div>

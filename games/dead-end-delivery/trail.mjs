@@ -4,6 +4,7 @@ import { vacantAt } from './fleet.mjs';
 import { terrainHeight, onCountryRoute } from './island.mjs';
 import { poster, serviceGoal } from './custody.mjs';
 import { computerSite } from './desk.mjs';
+import { airwalk } from './outer-islands.mjs';
 
 const gap=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
 const point=p=>({x:p.x,z:p.z});
@@ -14,6 +15,7 @@ const offsets=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
 // The street mesh paints zebras at 30 ± 21.8 m. A 2 m outdoor grid lands
 // on their centre lines. Streets cost more than pavements except at zebras.
 function costAt(x,z) {
+  if(x===airwalk.x&&Math.abs(z-airwalk.z)<=6)return 1.1;
   const terrain=parkSurface(x,z);
   if(terrain)return terrain==='grass'?2.15:.91;
   // Give the 2 m search grid a reason to turn with a narrow dirt path
@@ -29,23 +31,38 @@ function costAt(x,z) {
   return u && dx<=u+4 || v && dz<=v+4 ? 1 : 1.14;
 }
 
-function clearAt(s,room,x,z,r=.5) {
-  if(!room) return groundFits(s,x,z,r) && (!s.fleet || vacantAt(s,x,z,r));
+// Keep the standard collision checks, with a short list of vehicles per
+// 32 m cell. The 10 m margin covers vacantAt's 7 m plus at most 2.51 m
+// for the expanded midpoint test. Discard the list after each search.
+function nearFleet(s,x,z,sectors) {
+  const i=Math.floor(x/32),j=Math.floor(z/32),key=i*1024+j;
+  let local=sectors.get(key);
+  if(!local) {
+    const fleet=s.fleet.filter(v=>v&&Math.abs(v.x-i*32-16)<=26&&Math.abs(v.z-j*32-16)<=26);
+    local={fleet,parked:s.parked,police:s.police,extraVehicles:s.extraVehicles};
+    sectors.set(key,local);
+  }
+  return local;
+}
+
+function clearAt(s,room,x,z,r=.5,scan=null) {
+  if(!room) return groundFits(s,x,z,r,0,false,null,scan?.blocks) &&
+    (!s.fleet || vacantAt(scan?nearFleet(s,x,z,scan.sectors):s,x,z,r));
   return Math.abs(x)<room.w/2-r && Math.abs(z)<room.d/2-r &&
     !room.fixtures.some(b=>boxHit(x,z,r,b));
 }
 
 // Slightly wider clearance between samples protects the corners of narrow
 // obstacles. Check the endpoints too when joining an off-grid doorway.
-function clearLine(s,room,a,b) {
+function clearLine(s,room,a,b,scan=null) {
   const length=gap(a,b);
   // One expanded circle covers the whole segment on an open pavement.
   // Fall back to narrow samples close to a building or a fixture.
-  if(length<4 && clearAt(s,room,(a.x+b.x)/2,(a.z+b.z)/2,.51+length/2))return true;
+  if(length<4 && clearAt(s,room,(a.x+b.x)/2,(a.z+b.z)/2,.51+length/2,scan))return true;
   const steps=Math.ceil(length/.37);
   for(let k=1;k<=steps;k++) {
     const t=k/steps;
-    if(!clearAt(s,room,a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t,.51))return false;
+    if(!clearAt(s,room,a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t,.51,scan))return false;
   }
   return true;
 }
@@ -92,10 +109,11 @@ function search(s,goal,room) {
   }
   return searchGrid(s,goal,room);
 }
-function searchGrid(s,goal,room) {
+function searchGrid(s,goal,room,limit=room?900:1050) {
   const step=room ? .45:2;
-  const origin=point(s),limit=room?900:1050;
-  const reachable=clearAt(s,room,goal.x,goal.z,.51);
+  const origin=point(s);
+  const scan=!room&&limit>70?{blocks:new Map(),sectors:new Map()}:null;
+  const reachable=clearAt(s,room,goal.x,goal.z,.51,scan);
   const nodes=new Map(),queue=[];
   let best=null,remaining=limit,finish=false;
   const dx=Math.round(s.x/step),dz=Math.round(s.z/step);
@@ -104,12 +122,12 @@ function searchGrid(s,goal,room) {
     const old=nodes.get(key);
     if(old===null || old?.closed)return;
     const x=i*step,z=j*step;
-    if(!old && !clearAt(s,room,x,z,.52)){nodes.set(key,null);return;}
+    if(!old && !clearAt(s,room,x,z,.52,scan)){nodes.set(key,null);return;}
     const prev=parent||origin;
     const cost=(parent?.cost||0)+Math.hypot(x-prev.x,z-prev.z)*(room?1:costAt(x,z));
     if(old && cost>=old.cost)return;
     const candidate={x,z,i,j};
-    if(!clearLine(s,room,prev,candidate))return;
+    if(!clearLine(s,room,prev,candidate,scan))return;
     const distance=gap(candidate,goal);
     // Keep the search directed over parks without increasing the tablet budget.
     const record={...candidate,key,cost,parent,distance,score:cost+distance*(room?1.12:1.72)};
@@ -139,7 +157,7 @@ function searchGrid(s,goal,room) {
     n.closed=true;
     remaining--;
     if(!best || n.distance<best.distance)best=n;
-    if(reachable && n.distance<step*1.7 && clearLine(s,room,n,goal)) {best=n;finish=true;break;}
+    if(reachable && n.distance<step*1.7 && clearLine(s,room,n,goal,scan)) {best=n;finish=true;break;}
     if(n.distance<(room ? .85 : reachable ? 1.35 : 2.2))break;
     for(const [i,j] of offsets)visit(n.i+i,n.j+j,n);
   }
@@ -181,8 +199,29 @@ export function walkingRoute(s,goal,room=null) {
       const d=gap(s,pts[k]);
       if(d<=closest){closest=d;index=k;}
     }
-    if(closest>step*1.25 || !clearLine(s,room,s,pts[index]) ||
-      plan.partial && index>0 && pts.length-index<12)plan=null;
+    let connected=closest<=step*1.25 && clearLine(s,room,s,pts[index]);
+    // A player brushing a wall fits at .47 m, even when the old start is
+    // inside the pathfinder's .51 m guard band. Walk away from the wall
+    // towards a verified grid node, not back to that off-grid position.
+    if(!connected && !room && closest<=step*1.25 && pts[index+1] &&
+      gap(s,pts[index+1])<step*1.55 && clearLine(s,room,s,pts[index+1])) {
+      pts[index]=point(s);
+      connected=true;
+    }
+    // For a small detour, rejoin the same pavement a few corners ahead.
+    // Keep the crossing costs and require an exact connection. After half
+    // a block, choose the best path again from scratch.
+    if(!connected && !room && distance>70 && closest<5 &&
+      pts.length>index+24 && gap(s,plan.origin)<35) {
+      const join=index+9;
+      const patch=searchGrid(s,pts[join],null,70);
+      if(!patch.partial && gap(patch.points.at(-1),pts[join])<.1) {
+        pts.splice(0,join+1,...patch.points);
+        connected=true;
+        index=0;
+      }
+    }
+    if(!connected || plan.partial && index>0 && pts.length-index<12)plan=null;
     else if((s.time||0)>=plan.checked+1) {
       plan.checked=s.time||0;
       for(let k=index+1;k<Math.min(pts.length,index+6);k++)
@@ -192,7 +231,7 @@ export function walkingRoute(s,goal,room=null) {
   if(!plan) {
     const path=distance<(room?6:7) && clearLine(s,room,s,goal) ?
       {points:[point(s),point(goal)],partial:false} : search(s,goal,room);
-    plan={...path,...point(goal),room,key,checked:s.time||0};
+    plan={...path,...point(goal),origin:point(s),room,key,checked:s.time||0};
     cache.unshift(plan);
     if(cache.length>3)cache.pop();
     index=0;
@@ -227,6 +266,7 @@ export function roomDestination(s,room,goal,film) {
     return {...film,x:0,z:Math.min(film.z,3.09)};
   }
   if(film)return film.radius>=20?null:film;
+  if((goal?.nord||goal?.branch)&&goal.inside)return goal;
   if(goal?.supply&&s.unit==='night')return {x:0,z:1.65};
   if(goal?.computer&&computerSite(room))return computerSite(room);
   if((s.film?.scene==='home'||goal?.computer) && s.interior===HOME_ID) {

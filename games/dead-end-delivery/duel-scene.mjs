@@ -6,6 +6,7 @@ import {createCast} from './cast-art.mjs';
 import {playerFigure} from './scene-life.mjs';
 import {duelSite,stagePoint} from './duel-site.mjs';
 import {duelFocus} from './duel-core.mjs';
+import {detailedImpact} from './impact.mjs';
 
 const {sin,cos,PI}=Math;
 const ink=0x19192e,black=0x0f1429,mint=0x73ffdc,amber=0xffb445,cream=0xffefd3,red=0xff5244;
@@ -150,6 +151,18 @@ export function strikePose(b,a,s,still) {
   // turns the cheek towards it before the fighter refocuses.
   head.yaw=-chest.yaw-hips.yaw-(.34+.29*hit)*direction*upright;
   head.roll=-chest.roll*.6+.1*hit;
+  const grip=s.grip,release=timeSinceBreak(s);
+  const holdWeight=grip?smooth(grip.age/.32):release;
+  const pullBack=grip?smooth((grip.age-.28)/.21):release;
+  if(holdWeight){
+    hips.y-=holdWeight*(hero?.117:.046);
+    hips.yaw=mix(hips.yaw,hero?.052:-.075,holdWeight);
+    chest.pitch=mix(chest.pitch,hero?.129-.21*pullBack:.182+.136*pullBack,holdWeight);
+    chest.yaw=mix(chest.yaw,hero?-.092:.092,holdWeight);
+    head.pitch=mix(head.pitch,hero?.096:-.18,holdWeight);
+    head.yaw+=holdWeight*.28*direction;
+    if(!grip&&hero)chest.yaw+=.52*sin(PI*release);
+  }
   for(const side of [-1,1]) {
     const arm=b['arm'+side],elbow=b['elbow'+side];
     const thigh=b['thigh'+side],shin=b['shin'+side],foot=b['foot'+side];
@@ -175,10 +188,31 @@ export function strikePose(b,a,s,still) {
     shin.pitch=mix((front?.52:.56)+flex+.26*Math.max(0,-gait)+.91*coil,
       .2,thrust)*upright+1.02*fold;
     foot.pitch=-(thigh.pitch+shin.pitch)*(.91-.84*thrust);
+    if(holdWeight){
+      // Both fighters' near hands meet on the same side of the stage.
+      // Plant the feet before transferring weight into the counter.
+      const bend=hero?.29:.17;
+      thigh.pitch-=bend*holdWeight;
+      shin.pitch+=2*bend*holdWeight;
+      foot.pitch-=bend*holdWeight;
+      if(front||hero){
+        const tension=hero?1:-1;
+        const pitch=front?-1.59-chest.pitch+.17*tension*pullBack:-1.395-chest.pitch;
+        arm.pitch=mix(arm.pitch,pitch,holdWeight);
+        arm.roll=mix(arm.roll,front?side*.08:-.84,holdWeight);
+        arm.yaw=mix(arm.yaw,front?side*.042:-.61,holdWeight);
+        elbow.pitch=mix(elbow.pitch,front?-.098:-.56,holdWeight);
+        elbow.roll=mix(elbow.roll,front?0:-.53,holdWeight);
+      }
+    }
   }
 }
 
-function participant(base,still) {
+function timeSinceBreak(s){
+  return s.breakAt==null?0:1-smooth((s.time-s.breakAt)/.36);
+}
+
+function participant(base,still,graphic=false) {
   const actor={...base,emotion:'neutral',pose:'duel',gameGear:'none',speed:0,
     counter:null,performance:null,cueProp:null,supply:null,tilt:0,bank:0};
   const canBruise=(base.kind==='player'||base.adult===true)&&base.kind!=='child'&&!base.protected;
@@ -188,7 +222,10 @@ function participant(base,still) {
     fighter=a;match=s;
     // Keep the hit mark on this local rig. A block costs no HP and
     // should never add a bruise or create a patient in the street.
-    actor.injury=base.injury||(canBruise&&a.hp<a.max?'bruise':undefined);
+    const wound=graphic&&a===s.rival&&a.hp<a.max;
+    actor.injury=wound?(s.finisher?'arm+':s.breakAt!=null?'shoulder+':'chest+'):
+      base.injury||(canBruise&&a.hp<a.max?'bruise':undefined);
+    actor.losses=wound&&s.finisher?8:0;
     actor.x=a.x;actor.y=y;actor.z=a.z;
     actor.heading=a.move&&a.move!=='dodge'?Math.atan2(a.dx,a.dz):Math.atan2(b.x-a.x,b.z-a.z);
     return actor;
@@ -197,10 +234,11 @@ function participant(base,still) {
 
 export function createDuelScene({pc,app,canvas,profile,world},challenge,still){
   const {kind,opponent}=challenge;
+  const graphic=!still&&kind==='police'&&!!profile&&detailedImpact(profile,opponent);
   const site=world && kind!=='prison' && duelSite(profile,opponent,world.ambient);
   const hero=participant(profile?playerFigure(profile):{id:'hero',kind:'player',variant:0},still);
   const rival=participant(opponent || world?.people.find(a=>a.id==='cell-dario') ||
-    {id:'cell-dario',kind:'person',variant:4},still);
+    {id:'cell-dario',kind:'person',variant:4},still,graphic);
   const root=new pc.Entity('Westkai · Duell',app);
   app.root.addChild(root);
   const mat=new pc.StandardMaterial();
@@ -245,8 +283,8 @@ export function createDuelScene({pc,app,canvas,profile,world},challenge,still){
         if(!['hit','block','parry'].includes(e.type))continue;
         const target=e.type==='parry'?a:e.hero?b:a;
         flash={time,x:target.x+(target===a?.265:-.265),z:target.z+.31,
-          y:(target===a?ay:by)+(['kick','sweep'].includes(e.move)?1.09:1.45),
-          color:e.type==='hit'?amber:mint,strong:e.damage>=16};
+          y:(target===a?ay:by)+(['kick','sweep','grip'].includes(e.move)?1.09:1.45),
+          blood:graphic&&target===b&&e.type==='hit',color:e.type==='hit'?amber:mint,strong:e.damage>=16};
       }
       if(flash&&time<flash.time)flash=null;
       const phase=flash?(time-flash.time)/.26:1;
@@ -255,6 +293,29 @@ export function createDuelScene({pc,app,canvas,profile,world},challenge,still){
           const r=i*PI/6+.21,k=(.18+.47*phase)*(1+.26*sin(i*31)),l=k+(.13+.16*(i%2))*(1-phase);
           const {x,y,z,color}=flash;
           batch.beam(x+cos(r)*k,y+sin(r)*k,z,x+cos(r)*l,y+sin(r)*l,z,.036*(1-phase),i%2?color:cream);
+        }
+      }
+      if(flash?.blood&&phase>=0&&phase<3.42){
+        const t=phase*.26;
+        for(let i=0;i<15;i++){
+          const sign=i%2?1:-1;
+          const x=flash.x+sign*t*(.51+.19*(i%5)),z=flash.z+t*sin(i*2.4);
+          const h=flash.y+t*(.25+.63*(i%4)-6.8*t);
+          if(h<by+.02)continue;
+          const w=.03+(i%3)*.017;
+          batch.box(x,h,z,w,w*1.38,w,i%3?0x9e1735:0xe4324b);
+        }
+      }
+      if(graphic&&s.finisher){
+        const t=Math.min(s.fall,.81);
+        const x=b.x-.382-.48*t,z=b.z+.312+.51*t;
+        const y=by+.092+Math.max(0,1.06+t*(2.38-5.9*t));
+        const u=smooth(t/.72);
+        batch.beam(x,y,z,x-.28+.22*u,y+.124*(1-u),z+.35*u,.141,0x384d79);
+        batch.box(x,y,z,.15,.13,.157,0x871634);
+        for(let i=0;i<7;i++){
+          const r=smooth((s.fall-.24)/.6)*(.139+.073*(i%3));
+          if(r>0)batch.box(b.x+r*sin(i*3.7),by+.016,b.z+.19+r*cos(i*3.7),r,.015,r*.83,i%2?0xa31834:0x74112b);
         }
       }
       if(!site&&kind==='police'&&!still)batch.box(.1+.32*Math.sign(sin(time*9)),1.58,-2.832,.48,.078,.04,cream);
@@ -270,7 +331,8 @@ export function createDuelScene({pc,app,canvas,profile,world},challenge,still){
       const end=smooth(s.fall/.57);
       const height=Math.max(3.86+Math.abs(by-ay),(b.x-a.x+2.35+end*.61)/aspect+Math.abs(b.z-a.z)*.33);
       const focusWeight=still?0:duelFocus(s);
-      const zoom=still||aspect<1.2?0:end*.28+focusWeight*.32;
+      const holdPush=still?0:s.grip?smooth(s.grip.age/.51):timeSinceBreak(s);
+      const zoom=still||aspect<1.2?0:end*.28+focusWeight*.32+holdPush*.73;
       const shake=!still&&flash?.strong&&phase<.54&&phase>=0?.054*(1-phase)*cos(phase*28):0;
       const cx=(a.x+b.x)/2+end*(a.hp?.377:-.377),cz=(a.z+b.z)/2;
       const focus=Math.max(-.17,Math.min(.17,(b.z-a.z)*.14-.105*focusWeight));

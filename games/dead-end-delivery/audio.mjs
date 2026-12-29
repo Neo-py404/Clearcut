@@ -106,6 +106,7 @@ const foley={
   'body-shop':[[.22,'panel'],[.65,'knock']],'spray-booth':[[.14,'hush'],[.48,'hush']],
   garage:[[.15,'barrier']],pump:[[.2,'latch'],[.64,'clutch']],
   taxi:[[.39,'door']],coach:[[.13,'hush'],[.61,'latch']],platform:[[.19,'trainBell']],
+  'train-brake':[[.12,'skid'],[.32,'metal'],[.71,'trainBell']],
   'cable-car':[[.27,'metal']],ferry:[[.31,'foghorn']],
   'empty-stomach':[[.24,'wheeze']],'last-drop':[[.51,'gulp']],'hunger-fall':[[.24,'fall']],
   dehydrated:[[.29,'wheeze']],'getting-up':[[.17,'fabric'],[.63,'breath']],revived:[[.26,'breath']],
@@ -722,7 +723,25 @@ export function createEffects(host) {
     if(accent)tone(1370+19*(beat%7),.112,'sine',.035,.008,1180);
     else if(beat%3===2)noise(.046,1380,.05,.29);
   }
+  let rotorBeat=0, airStrike;
   function surroundings(state,now) {
+    const air=state.police?.air;
+    if(air && !state.interior && !state.customCast) {
+      const gain=Math.max(0,1-Math.hypot(air.x-state.x,air.z-state.z,air.altitude)/136);
+      if (air.crash?.impact!=null) {
+        if (gain && airStrike!==air.crash && now-air.crash.impact<.24) {
+          airStrike=air.crash;
+          play('explosion');
+        }
+      } else if (gain && (now>=rotorBeat || now<rotorBeat-.49)) {
+        rotorBeat=now+.435;
+        output=cityBus;
+        const pitch=air.crash?52:66+.38*air.speed;
+        for(let i=0;i<4;i++)tone(pitch,.105,'triangle',gain*.092,i*.109,pitch*.58);
+        noise(.46,air.crash?1730:440,gain*(air.crash?.12:.035),0,.32);
+        output=worldBus;
+      }
+    }
     if(state.jail?.digging)scrape(state.jail);
     else lastScrape=undefined;
     if (!stage.ready && state.collision && impact !== state.collision) {

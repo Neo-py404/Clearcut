@@ -1,5 +1,6 @@
 // Arcade rules for destructible sites. A damaged high-rise keeps a low,
 // collidable foundation until the crew reopens it. No map object is mutated.
+import { nordId } from './nordglas.mjs';
 import {buildingFor, HOME_ID, SCHOOL_ID} from './map.mjs';
 import {pumps} from './city-atlas.mjs';
 import {damageArea} from './construction.mjs';
@@ -13,7 +14,7 @@ const MAX_SITES=9;
 const lifetime=p=>p.kind==='fuel'?105:360;
 const range=(s,p)=>Math.hypot(s.x-p.x,s.z-(p.base??p.z));
 function structure(p){
-  return p?.tower&&p.id!==HOME_ID&&p.id!==SCHOOL_ID&&!p.civic&&
+  return p?.tower&&p.id!==nordId&&p.id!==HOME_ID&&p.id!==SCHOOL_ID&&!p.civic&&
     !['school','hospital','clinic','police','bank','justice'].includes(p.kind);
 }
 const allowed=(s,p)=>structure(p)&&!s.apartments?.includes(p.id);
@@ -43,7 +44,7 @@ export function loadDamage(raw,time){
 export function saveDamage(s){
   const d=s.siteDamage;
   const pending=d?.pending;
-  return {closed:Object.values(d?.closed||{}).map(p=>({id:p.id,left:p.until-s.time,stage:p.stage})),
+  return {closed:Object.values(d?.closed||{}).filter(p=>!p.memorial).map(p=>({id:p.id,left:p.until-s.time,stage:p.stage})),
     pumpsHit:{...d?.pumpsHit},pending:pending?{id:pending.id,left:pending.until-s.time}:null};
 }
 export function chooseDemo(s){
@@ -58,6 +59,7 @@ export function chooseDemo(s){
 export function damageAction(s,b,doorDistance){
   if(!s.siteDamage)return null;
   const d=s.siteDamage.closed[b.id];
+  if(d?.memorial)return {id:'nord:closed',disabled:true,label:'Nordglas · Ruine',detail:'Haus gesperrt',...b.door};
   if(d)return recovery(s,b,d,b.door);
   if(s.siteDamage.pending?.id===b.id)return {id:'site:cancel',label:'Abbrechen',detail:'TNT wieder einpacken',...b.door};
   if(!s.demoSelected||!canUse(s)||!allowed(s,b)||doorDistance>2.35||s.siteDamage.pending)return null;
@@ -101,7 +103,7 @@ export function workSite(s,id){
   if(!p||s.interior||s.inCar||s.jail||s.defeat||s.onRoof||range(s,p.door||p)>(p.door?2.35:4))return false;
   if(mode==='work'){
     const current=d.closed[p.id];
-    if(!current||current.stage!==stage||recovery(s,p,current,p).disabled)return false;
+    if(!current||current.memorial||current.stage!==stage||recovery(s,p,current,p).disabled)return false;
     s.gesture={pose:'repair',at:s.time};s.saveDue=true;
     current.stage++;
     if(current.stage===3){
@@ -129,7 +131,7 @@ export function strikeRelay(s){
 function destroy(s,p,traffic){
   const d=s.siteDamage;
   if(d.closed[p.id])return;
-  const sites=Object.keys(d.closed);
+  const sites=Object.keys(d.closed).filter(id=>!d.closed[id].memorial);
   if(sites.length>=MAX_SITES)rebuild(s,sites[0]);
   const fuel=p.kind==='fuel';
   const z=p.base??p.z;

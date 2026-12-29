@@ -1,0 +1,63 @@
+/* Two thumbs remain free for swimming. Use the same hold targets as flight. */
+#dive-meter {
+  --sea:#6cf5df;
+  pointer-events:none;
+  position:absolute;
+  bottom:max(calc(env(safe-area-inset-bottom) + 12px),24px);
+  left:50%;
+  transform:translateX(-50%);
+  color:#fff4d7;
+  background:#081a2cec;
+  border:1px solid #426a80;
+  border-radius:14px;
+  box-shadow:0 3px 0 #05122485;
+  font:700 13px/1.35 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+  padding:7px 12px;
+  text-align:center;
+  white-space:nowrap;
+}
+#dive-meter > div {display:flex;align-items:center;gap:7px}
+#dive-meter b {width:42px;text-align:right}
+#dive-meter span {width:56px;text-align:right;border-left:1px solid #466174}
+#dive-meter small {display:block;font-size:12px;letter-spacing:.015em;margin-top:2px}
+#dive-meter strong,#dive-meter small {color:var(--sea)}
+#dive-meter meter {
+  appearance:none;
+  border:0;
+  background:#2d4763;
+  height:7px;
+  width:72px;
+  border-radius:6px;
+  overflow:hidden;
+}
+#dive-meter meter::-webkit-meter-bar {background:#2d4763;border:none;height:7px}
+#dive-meter meter::-webkit-meter-optimum-value {background:var(--sea)}
+#dive-meter meter::-moz-meter-bar {background:var(--sea)}
+#dive-meter.air-low {--sea:#ffbe5f;border-color:#ffbe5f}
+#hud.dive-live .messages {bottom:max(92px,calc(env(safe-area-inset-bottom) + 80px))}
+.dive-live :is(#up,#down) {color:#8ceade;touch-action:none}
+.dive-live:not(.below-water) #down,.dive-live.below-water #up {background:#116267;border-color:#6df1dd;color:white}
+.dive-live :is(#up,#down)::after {
+  font:700 10px/1 system-ui,sans-serif;
+  position:absolute;
+  bottom:4px;
+  content:'Tauchen';
+}
+.dive-live #up::after {content:'Auftauchen'}
+#hud.dive-live :is(#up,#down) {
+  position:relative;
+  width:calc(81px * var(--size));
+  min-width:69px;
+  border-radius:17px;
+}
+.dive-live :is(#up,#down) svg {margin-top:-8px}
+@media (max-height:540px),(max-width:640px) {
+  #dive-meter {bottom:max(env(safe-area-inset-bottom),8px);padding:4px 8px;font-size:12px}
+  #dive-meter meter {width:40px}
+  #dive-meter small {font-size:11px}
+}
+@media (max-width:660px) {
+  #dive-meter {bottom:max(150px,calc(env(safe-area-inset-bottom) + 130px))}
+  #hud.dive-live .messages {bottom:max(218px,calc(env(safe-area-inset-bottom) + 195px))}
+}

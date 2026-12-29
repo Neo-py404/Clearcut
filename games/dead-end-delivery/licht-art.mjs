@@ -1,9 +1,12 @@
 // Geometry for Lichtbrück. One static batch and one emissive batch per block.
 // The region owns all physical dimensions, addresses and navigation geometry.
-import { lichtBlock, lichtBlocks, lichtSurface } from './licht.mjs';
+import { nordSign,nordRubble } from './nordglas-art.mjs';
+import { branchAt } from './bank-branches.mjs';
+import { bridgeInset, lichtBlock, lichtBlocks, lichtSurface } from './licht.mjs';
 import {closedSite} from './city-damage-art.mjs';
 import { lathe } from './canopy.mjs';
 import { sign } from './city-art.mjs';
+import { addLichtDetail, SURFACE, tagSurface } from './surface-detail.mjs';
 import { isFelled } from './construction.mjs';
 import { parkBall } from './parks.mjs';
 import { planter } from './garden-art.mjs';
@@ -183,8 +186,16 @@ function avenue(g,edge,colors,detail) {
   }
 }
 
-function bridge(g,edge,u,sign,detail,accent) {
+function bridge(g,edge,u,sign,detail) {
   const {at,strip,box}=edge;
+  // A continuous light code for each waterway, even at district boundaries.
+  const [x,,z]=at(u,0,0);
+  const accent=x===-720?aqua:z===180?warm:0xff806e;
+  const metal=x===-720?0x359390:z===180?brass:0xcb604e;
+  // Continue the adjoining avenue's paint over the six-metre centre panel.
+  const centre=u-sign*6;
+  strip(centre+sign*.126,.036,3,.124,6,0xffca6f);
+  strip(centre+sign*5.21,.043,3,.17,6,ivory);
   function beam(depth,y,h,c,top,batch=g) {
     const a=u+sign*depth;
     batch.quad(at(a,y,0),at(a,y,10),at(a,y+h,10),at(a,y+h,0),c,top);
@@ -194,27 +205,31 @@ function bridge(g,edge,u,sign,detail,accent) {
   strip(u,-.64,5,.22,10,ink);
   // Keep the ends open for the towing path. The low rail follows the road
   // edge and never runs across a drivable lane.
-  const line=u-.22*sign;
+  const line=u-bridgeInset*sign;
   function rail(y,w,h,c) {
     // Both adjoining blocks own ten metres. A cap at the middle of a
     // continuous rail would produce two coplanar faces on the block seam.
-    for(const k of [-1,1])beam(-.22+k*w/2,y,h,shade(c,.68),c);
+    for(const k of [-1,1])beam(-bridgeInset+k*w/2,y,h,shade(c,.68),c);
     strip(line,y+h,5,w,10,c);
     edge.wall(line,y,10,w,h,c);
     if(edge.surface(line,-1)==='sea')edge.wall(line,y,0,w,h,c);
   }
   rail(0,.41,.22,0x41445a);
-  rail(.82,.19,.095,brass);
+  rail(.82,.19,.095,metal);
   beam(-.087,.745,.062,accent,ivory,lit(g));
-  for(const v of [1.1,4.4,7.7,9.7]){
-    box(line,.21,v,.29,.6,.31,ink);
-    if(detail)box(line,.91,v,.22,.09,.24,accent,lit(g));
+  for(const v of [.66,4.84,9.38]){
+    const entry=v>9;
+    box(line,.21,v,.32,.61,.32,ink);
+    if(detail)box(line,.915,v,.28,entry?.66:.16,.29,accent,lit(g));
   }
+  for(const v of [2.76,7.08])edge.wall(line,.21,v,.17,.61,ink,metal);
   if(!detail)return;
-  beam(-.18,.433,.055,0x805245,brass);
+  box(line,1.575,9.38,.38,.11,.42,ink);
+  beam(-.18,.433,.055,0x805245,metal);
   for(let i=0;i<9;i++) {
-    const p=u-.019*sign;
-    g.quad(at(p,.27,i),at(p,.27,i+.16),at(p,.73,i+.82),at(p,.73,i+.66),brass,ivory);
+    const p=u-.37*sign;
+    const low=i%2?.73:.27,high=1-low;
+    g.quad(at(p,low,i+.32),at(p,low,i+.48),at(p,high,i+1.48),at(p,high,i+1.32),metal,ivory);
   }
 }
 
@@ -227,8 +242,8 @@ function canal(g,edge,colors,detail,seed) {
   wall(mid,-.28,9.96,n,.24,0x655e62,0xe3cd9e);
   strip(mid,.026,10.26,n-1.14,.62,0xf1d7ab);
   strip(mid,.022,11.32,n-2.8,.16,colors[2]);
-  if(a===6)bridge(g,edge,6,1,detail,accent);
-  if(b===54)bridge(g,edge,54,-1,detail,accent);
+  if(a===6)bridge(g,edge,6,1,detail);
+  if(b===54)bridge(g,edge,54,-1,detail);
   for(let u=14;u<50;u+=8){
     box(u,-1.13,9.78,.72,1.24,.56,0x375061);
     box(u,.107,9.79,.81,.12,.64,brass);
@@ -266,8 +281,10 @@ function ground(g,cell,detail) {
     const w=cuts[i]-cuts[i-1],d=cuts[j]-cuts[j-1];
     // Subdivide long faces for baked shadows. The small junction panels
     // already have edges every four to six metres.
+    const start = g.colors?.length;
     if(w<=6&&d<=6)tile(g,u,0,v,w,d,c);
     else g.floor(u,0,v,w,d,c);
+    tagSurface(g, start, type === 'land' ? SURFACE.paving : SURFACE.asphalt);
   }
   for(let face=0;face<4;face++) {
     const edge=edgeFrame(g,x,z,face);
@@ -447,10 +464,11 @@ function entrance(g,b,finish,detail) {
   const {x,z,w,d,kind}=b;
   const [,,,metal,neon]=finish;
   const front=z-d/2;
-  const label=names[b.name]||trades[kind]||b.name.match(/\d+$/)?.[0]||'HALLE';
+  const branch=branchAt(b.id);
+  const label=branch?.sign||names[b.name]||trades[kind]||b.name.match(/\d+$/)?.[0]||'HALLE';
   const shop=kind in trades||kind==='cinema'||kind==='arcade';
   const awning=kind==='cafe'||kind==='restaurant'||kind==='shop'||kind==='shopping';
-  const hi=kind==='police'?0x64bbff:kind==='clinic'?aqua:kind==='cinema'||kind==='arcade'?0xff6484:neon;
+  const hi=branch?branch.signal:kind==='police'?0x64bbff:kind==='clinic'?aqua:kind==='cinema'||kind==='arcade'?0xff6484:neon;
   const span=min(w-1.2,shop||awning?w*.8:10.4);
   const v=front-.32;
   // A chamfered marquee lit from below, with a brass frame around the doors.
@@ -837,7 +855,9 @@ function garden(g,cell,detail) {
   for(const sx of [-1,1])for(const sz of [-1,1]) {
     const cx=x+sx*11.5,cz=z+sz*12.2;
     tile(g,cx,.026,cz,14.7,12.66,ivory);
+    const start = g.colors?.length;
     tile(g,cx,.033,cz,14.1,12.06,shade(lawn,.74),lawn);
+    tagSurface(g, start, SURFACE.turf);
     if(detail)for(let i=0;i<26;i++){
       const angle=cell.seed+sx*19+sz*7+i*2.398;
       const a=cos(angle)*(1+i*.184);
@@ -869,8 +889,12 @@ export function drawLichtBlock(g,cx,cz,detail,state) {
   const colors=streets[cell.district];
   if(cell.park)garden(g,cell,detail);
   for(const b of cell.buildings){
-    if(state?.siteDamage?.closed[b.id])closedSite(g,b,detail);
-    else building(g,b,detail,colors[1]);
+    if(state?.siteDamage?.closed[b.id]?.memorial)nordRubble(g,b,detail);
+    else if(state?.siteDamage?.closed[b.id])closedSite(g,b,detail);
+    else{
+      building(g,b,detail,colors[1]);
+      if(b.id==='b:licht:-12:-2:0')nordSign(g,b);
+    }
   }
   for(const p of cell.props){
     if(p.kind==='ladder'&&state?.siteDamage?.closed[p.buildingId])continue;
@@ -878,4 +902,5 @@ export function drawLichtBlock(g,cx,cz,detail,state) {
     if(p.kind==='bin'||(p.kind==='tree'&&isFelled(state,p.id)))continue;
     prop(g,p,detail,colors[3],cell.park);
   }
+  addLichtDetail(g, cell, colors, detail, edgeFrame);
 }

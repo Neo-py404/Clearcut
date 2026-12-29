@@ -1,10 +1,12 @@
 import {changeTrust} from './social-credit.mjs';
 import {buildingFor,civicSites,isLand,isRoad} from './map.mjs';
+import {islandPort,south,airwalk} from './outer-islands.mjs';
+import {riderAct,linePlatform} from './passenger-life.mjs';
 
 // Pins are on the public pavement. The canopy stands another 2.4 m behind
 // the pin, so a route always ends in front of the entrance.
 const stops = [
-  ['air','Flughafen',145,-335], ['art','Inselmuseum',22.5,-112.5],
+  ['air','Flughafen',airwalk.x-2.86,-335], ['art','Inselmuseum',22.5,-112.5],
   ['old','Altmarkt',14.5,-66.75], ['hub','Zentrum',30,19],
   ['med','Spital Westkai',-109,29], ['bay','Sichelstrand',-263.1,208],
   ['licht','Lichtbrück',-530.5,26], ['dock','Hafen',-127.75,-83],
@@ -13,7 +15,9 @@ const stops = [
   ['film','Kino',-37,371.5], ['yard','Kupferallee',-686,-311],
   ['south','Am Kran',-697,-170], ['tower','Helioturm',-734,70],
   ['work','Panoramaweg',-770.5,310], ['alp','Gipfelbahn',-651,455],
-  ['pass','Birkenpass',251,527], ['copper','Kupferrain',537,46]
+  ['pass','Birkenpass',251,527], ['copper','Kupferrain',537,46],
+  ['anchor','Ankerhof',-232,-271], ['freight','Frachthof',-90,-308],
+  ['delta','Südring',316,-258], ['east','Ostmarkt',412,-92]
 ];
 export const metroStops=stops.map(([key,label,x,z])=>({
   id:'metro:'+key, kind:'metro', name:'Metro · '+label, label, x,z:z-2.4,gateZ:z,
@@ -26,7 +30,8 @@ export const metroLines=[
   ['M1','Küste',0x38e8d2,'air art old hub med bay licht'],
   ['M2','Nordring',0xffbe54,'dock hub mall grove park rail film bay'],
   ['M3','Hochstadt',0xec8cce,'yard south licht tower work alp'],
-  ['M4','Höhenzug',0x92caff,'pass park grove copper']
+  ['M4','Höhenzug',0x92caff,'pass park grove copper'],
+  ['M5','Flughafenlinie',0xff8e70,'yard anchor freight air delta east copper']
 ].map(([id,name,color,keys])=>{
   const stations=keys.split(' ').map(key=>metroStop('metro:'+key));
   for(const p of stations)p.lines.push(id);
@@ -52,6 +57,7 @@ export function metroDestination(goal){
   const exact=metroStop(goal.id);
   if(exact)return exact;
   if(!Number.isFinite(goal.x)||!Number.isFinite(goal.z))return null;
+  if(islandPort(goal.x,goal.z)!==south)return metroStop('metro:air');
   let closest=null,limit=86;
   for(const p of metroStops){
     if(!sameIsland(goal,p))continue;
@@ -65,17 +71,20 @@ export function metroDestination(goal){
 // A trip never reroutes a player who is already close enough to walk.
 export function metroTransfer(s,goal){
   if(!goal||s.inCar||s.interior)return null;
+  if(islandPort(s.x,s.z)!==south)return null;
   // The gate is in the flat forecourt shared with the valley cable car.
   // Further up the mountain, its trail and gondola directions take priority.
   if(s.x< -440&&s.z>=420&&distance(s,metroStop('metro:alp'))>22)return null;
   // Offer a shortcut for an explicit map pin, never for a timed objective.
   const exact=metroStop(goal.id);
   if(!exact&&(!goal.id||goal.id!==s.journal?.waypoint?.id))return null;
-  const direct=distance(s,goal);
+  const through=islandPort(goal.x,goal.z)!==south;
+  const foot=through?south.desk:goal;
+  const direct=distance(s,foot);
   if(direct<(exact?86:150))return null;
   const destination=exact||metroDestination(goal);
   if(!destination)return null;
-  let best=null,limit=exact?direct*.7:Math.min(112,direct*.55-distance(goal,destination));
+  let best=null,limit=exact?direct*.7:Math.min(112,direct*.55-distance(foot,destination));
   for(const p of metroStops){
     if(!sameIsland(p,s))continue;
     const d=distance(s,p);
@@ -115,6 +124,23 @@ export function metroRoute(from,to,via){
   return [];
 }
 export const metroSeconds=path=>path.length>1?3.6+(path.length-1)*1.42:0;
+// Show the next interchange only for a pinned, distant destination. Arriving
+// at a through service never replaces the actual pin or starts a new trip.
+const connections=new WeakMap();
+export function busConnection(s,stop=linePlatform(s.busRide)){
+  const pin=s.journal?.waypoint,ride=s.busRide;
+  if(!stop||!pin||!ride||ride.requested)return null;
+  const last=connections.get(ride);
+  if(last?.stop===stop&&last.pin===pin&&last.id===pin.id&&last.x===pin.x&&last.z===pin.z)return last.link;
+  const station=metroTransfer({x:stop.x,z:stop.z,journal:s.journal},pin);
+  let link=null;
+  if(station){
+    const to=metroDestination(pin),path=metroRoute(station.id,to.id);
+    if(path.length>1)link={stop,station,to,path,service:metroLink(path),walk:Math.round(distance(station,stop))};
+  }
+  connections.set(ride,{stop,pin,id:pin.id,x:pin.x,z:pin.z,link});
+  return link;
+}
 const buckets=new Map();
 const zone=(x,z)=>Math.floor(x/32)*1024+Math.floor(z/32);
 for(const p of metroStops)for(let x=p.x-8;x<=p.x+8;x+=16)for(let z=p.gateZ-8;z<=p.gateZ+8;z+=16){
@@ -132,12 +158,12 @@ export function metroEntrance(s){
   const near=buckets.get(zone(s.x,s.z));
   if(near)for(const p of near){
     if(Math.abs(s.x-p.x)>2.62||Math.abs(s.z-p.gateZ)>3.82)continue;
-    return {id:'metro:enter',stop:p.id,label:'Zur Metro',detail:p.label+' · '+p.lines.join(' / '),x:p.x,z:p.z};
+    return {id:'metro:enter',stop:p.id,label:'Zur Metro',detail:'↓ Treppe · '+p.label+' · '+p.lines.join(' / '),x:p.x,z:p.z};
   }
 }
 export const metroExit=p=>({x:p.x,z:p.z,normalX:0,normalZ:-1,heading:Math.PI});
 const landmarks={'metro:art':civicSites.museum,'metro:med':civicSites.hospital,'metro:film':'b:-1:6:landmark'};
-const westExit=new Set(['metro:bay','metro:dock','metro:tower']);
+const westExit=new Set(['metro:bay','metro:dock','metro:tower','metro:east']);
 // safeFooting also accepts the carriageway, which is useful on foot but
 // unsafe when a returning passenger has not even seen the traffic yet.
 function pavement(spot){
@@ -163,7 +189,8 @@ function facePin(spot,pin,land){
   return angle;
 }
 function streetLanding(stop,pin,land){
-  const target=pin&&pin.id!==stop.id&&metroDestination(pin)===stop?pin:null;
+  const target=pin&&pin.id!==stop.id&&metroDestination(pin)===stop?
+    stop.id==='metro:air'&&islandPort(pin.x,pin.z)!==south?south.desk:pin:null;
   const door=landmarks[stop.id]?buildingFor(landmarks[stop.id])?.door:null;
   const side=door?Math.sign(door.x-stop.x)||1:westExit.has(stop.id)?-1:1;
   // Both sides of each canopy have pedestrian space. A passing vehicle
@@ -273,8 +300,15 @@ function follow(s,g,dt){
   if(s.z>=6.22&&g.z>5.4&&Math.abs(s.x)<2.1){
     // Stand across the aisle from the player instead of directly behind
     // their shoulder, where the partner and cane disappear from view.
-    x=s.x+1.18;
-    z=s.z>8.1?6.97:8.94;
+    if(s.preferredView==='first'){
+      // On boarding, the first-person camera looks along the carriage.
+      // Give the request room beside the centre handrail, inside that view.
+      x=Math.min(4.28,s.x+2.08);
+      z=Math.max(7.43,Math.min(8.53,s.z+(s.z>8.1?-.83:.83)));
+    }else{
+      x=s.x+1.18;
+      z=s.z>8.1?6.97:8.94;
+    }
     space=.06;
   } else if(s.z<6&&g.z>5.4&&(Math.abs(g.x)>1.1||Math.abs(s.x)>1.1)){
     x=0;z=g.z>6.18&&Math.abs(g.x)>1.1?7.55:4.84;space=.08;
@@ -313,6 +347,7 @@ export function stepMetro(s,dt){
     s.interior=stop.id;
     m.ride=null;
     m.arrived=true;
+    if(!m.guest)m.arrivedAt=s.time;
     tell(s,'Ankunft · '+stop.label+' · Türen offen');
     s.saveDue=true;
   }
@@ -321,7 +356,7 @@ export function metroAction(s){
   const {ride,guest,arrived}=s.metro;
   const question=guest?.status==='following'&&Math.hypot(s.x-guest.x,s.z-guest.z)<3.65;
   if(!ride&&s.z<-8.82){
-    const exit={id:'metro:exit',label:guest?.status==='guided'?'Fiete hinausführen':'Zur Strasse',detail:metroStop(s.interior).label};
+    const exit={id:'metro:exit',label:guest?.status==='guided'?'Fiete hinausführen':arrived?'Zur Strasse':'Zurück zur Strasse',detail:metroStop(s.interior).label};
     if(question)exit.alternate={id:'metro:guide',label:'Fiete helfen',detail:'Zum Ausgang begleiten'};
     return exit;
   }
@@ -374,11 +409,31 @@ export function useMetro(s,action,land){
   }
   s.saveDue=true;
 }
+// A commuter gets up before the doors open, follows the aisle, then turns
+// onto the platform. Leave the aisle to Fiete during an assisted journey.
+function commuter(s,actor){
+  const m=s.metro;
+  if(!m||m.guest||!m.ride&&!Number.isFinite(m.arrivedAt))return;
+  const t=s.time-(m.ride?m.ride.start+m.ride.duration:m.arrivedAt);
+  if(t< -4.1)return;
+  const ease=f=>Math.max(0,Math.min(1,f));
+  const seat=ease((t+4.1)/.7),aisle=ease((t+3.4)/3.28),step=ease((t-.17)/2.25),platform=ease((t-2.42)/2);
+  const walking=t<-.12||t>.17&&t<4.42;
+  const x=7.26-6.21*aisle+3.51*platform,z=9.4-1.41*seat-4.14*step-.86*platform;
+  // Keep the passage clear if the player walks along this side of the aisle.
+  const avoid=Math.max(0,.84-Math.hypot(x-s.x,z-s.z));
+  const turn=ease((t+3.6)/.41)-ease((t+.36)/.44);
+  const heading=Math.PI+turn*1.56-1.33*ease((t-2.17)/.47)-1.81*ease((t-4.28)/.5);
+  Object.assign(actor,{x:x+(x>s.x?1:-1)*Math.min(avoid,.38),z,heading,
+    pose:walking?'walk':'idle',speed:walking?1.91:0,seated:false,y:z<5.5?.02:.06});
+}
 export function metroRiders(s){
   const actors=[
-    [-5.18,9.4,2],[-8.65,6.65,7],[7.61,9.4,9],[5.67,6.65,3]
-  ].map(([x,z,variant],i)=>({id:'metro:rider'+i,kind:'person',variant,x,z,y:.06,
-    pose:'sit',seated:true,heading:z>8?Math.PI:0,speed:0}));
+    [-5.34,9.4,2],[-8.23,6.65,7],[7.26,9.4,9],[5.34,6.65,3],
+    [3.42,9.4,5],[-5.34,6.65,4]
+  ].map(([x,z,variant],i)=>riderAct(s,{id:'metro:rider'+i,kind:'person',variant,x,z,y:.06,
+    pose:'sit',seated:true,heading:z>8?Math.PI:0,speed:0},Math.sign((z-8)*x),i,variant===5,!s.metro?.ride));
+  commuter(s,actors[2]);
   const g=s.metro?.guest;
   if(g)actors.push({...g,id:'metro:fiete',kind:'person',variant:11,y:metroFloor(g.z),
     pose:g.speed>.1?'walk':g.status==='following'?'talk':'idle',outfit:{top:5,accessory:1}});

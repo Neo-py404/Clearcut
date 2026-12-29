@@ -1,10 +1,11 @@
 import { BLOCK, berths, cityRoadWidth, isRoad, isRunway, isWater, gateX } from './map.mjs';
-import {skiBays} from './strand.mjs';
+import {skiBays,surfBays,islandSkis} from './strand.mjs';
 import {helipad} from './summit.mjs';
 import { cut, cycle } from './moments.mjs';
 import { canalAxis, canalDepth, inLicht, lichtSurface } from './licht.mjs';
 import { boxHit, clamp, crushProp, distance, groundFits, insideWorld, nearbyProps } from './habitat.mjs';
 import { terrainHeight } from './island.mjs';
+import { groundControl, handbrakeSlide, suspension } from './handling.mjs';
 
 function vehicle(name, max, accel, brake, radius, axle, steering, cost = 0) {
   return { name, max, accel, brake, radius, axle, steering, cost };
@@ -73,7 +74,8 @@ const lots = [
   ['truck',-612,-235,Math.PI/2], ['bike',-785,260], ['skate',-524,193,Math.PI/2],
   ['boat',-509,-60,-Math.PI/2], ['boat',-720,97,0],
   ...skiBays.map(b=>['jetski',b.x,b.z,b.heading]),
-  ['helicopter',helipad.x,helipad.z,helipad.heading]
+  ['helicopter',helipad.x,helipad.z,helipad.heading],
+  ...[...surfBays,...islandSkis].map(b=>['jetski',b.x,b.z,b.heading])
 ];
 
 // The small mint coupé is a real parked vehicle, including before the first
@@ -113,7 +115,7 @@ function differentDeck(ride, x, z, other) {
 export function footprintFree(ride, x, z, heading, state, altitude = 0, ignoreProps = null) {
   const { radius } = types[ride];
   return checkFootprint(ride, x, z, heading, (cx, cz) => {
-    if (isVessel(ride)) return insideWorld(cx, cz, radius) && waterway(cx, cz) && groundFits(state, cx, cz, radius, 0, true)
+    if (isVessel(ride)) return insideWorld(cx, cz, radius, true) && waterway(cx, cz) && groundFits(state, cx, cz, radius, 0, true)
       && waterway(cx - radius, cz) && waterway(cx + radius, cz) && waterway(cx, cz + radius) && waterway(cx, cz - radius);
     return groundFits(state, cx, cz, radius, altitude, false, ignoreProps);
   });
@@ -311,7 +313,9 @@ export function board(state, vehicle, fromTraffic = false) {
   Object.assign(state, { x, z, heading, vehicleId, rideType, parked, inCar: true, speed: 0, altitude: 0,
     mirror:hasCabin(rideType), westMerge:false,
     jumpAge: 0, jumpY: 0, vehicleClaim: null, vehicleDoorAt: state.time, swimming: false, aiming: false,
-    bank: 0, tilt: 0, steering: 0, slip: 0, braking: false, rideBounce: 0, rideImpact: null });
+    bank: 0, tilt: 0, steering: 0, slip: 0, drift: 0, braking: false,
+    rideGround: null, rideVelocity: 0, rideLift: 0, rideBounce: 0, rideImpact: null,
+    riderSpill: null, riderHit: null, jumpMetres: 0, slideDistance: 0 });
   if (!fromTraffic) {
     const film = {bike:'mount',motorcycle:'visor',skate:'skate',boat:'helm',jetski:'mount',helicopter:'rotor',plane:'wing'};
     const side=film[rideType]?1:Math.sign((approach.x-x)*Math.cos(heading)-(approach.z-z)*Math.sin(heading))||1;
@@ -753,6 +757,35 @@ export function strikeTraffic(state, hit, speed = Math.max(7, Math.abs(hit.speed
 
 const moveToward = (a, b, n) => a + clamp(b - a, -n, n);
 
+// A hard hit should unseat a rider, never teleport them through a shop
+// window. Test the fall arc as well as the patch they will stand up on.
+export function spillRider(s,speed,traffic=[]) {
+  if (!s.inCar || !(speed>=9) || !isRider(s.rideType) || isVessel(s.rideType) ||
+      s.health<=0 || s.arrest || s.emergency || s.defeat || s.mountFrom) return false;
+  const sign=s.steering>0?-1:1;
+  for (const [width,ahead] of [[1.77,1.15],[1.42,.2],[1.23,-.61],[0,-2.35]]) {
+    for (const side of [sign,-sign]) {
+      const spot=worldPoint(s,side*width,ahead);
+      let clear=true;
+      for(let step=1;step<=6;step++){
+        const x=s.x+(spot.x-s.x)*step/6, z=s.z+(spot.z-s.z)*step/6;
+        if (!groundFits(s,x,z,.46) || isWater(x,z) || !vacantAt(s,x,z,.46,traffic)) {
+          clear=false;
+          break;
+        }
+      }
+      if (!clear || bodyDistance(spot.x,spot.z,s.parked)<types[s.rideType].radius+.46) continue;
+      const riderSpill={at:s.time,side,x:s.x,z:s.z,lift:s.rideLift||0,vehicle:s.parked};
+      Object.assign(s,spot,{riderSpill,inCar:false,speed:0,knockedAt:s.time,lastTrafficHit:s.time,
+        aiming:false,scoped:false,mirror:false,braking:false,steering:0,tilt:0,bank:0,
+        jumpY:0,jumpAge:0,rideLift:0,rideBounce:0,rideImpact:null,saveDue:true});
+      cut(s,'road-hit',null,{priority:true,heading:s.heading,side});
+      return true;
+    }
+  }
+  return false;
+}
+
 function rolloverProps(state, ride, x, z, heading, speed) {
   if (speed < 3.6 || ride === 'skate') return [];
   const { radius, axle } = types[ride];
@@ -763,32 +796,6 @@ function rolloverProps(state, ride, x, z, heading, speed) {
   if (!candidates.length) return [];
   const ids = new Set(candidates.map(p => p.id));
   return footprintFree(ride, x, z, heading, state, 0, ids) ? candidates : [];
-}
-
-function suspension(state, specs, road, before, speed, steeringRoll, dt) {
-  const x = state.x, z = state.z, sx = Math.sin(state.heading), sz = Math.cos(state.heading);
-  const halfWidth = specs.radius * .69, axle = specs.axle;
-  const rough = clamp((speed - 1.5) / 6.5, 0, 1) * (road ? .021 : .104);
-  function contact(side, end) {
-    const px = x + sz * halfWidth * side + sx * axle * end;
-    const pz = z - sx * halfWidth * side + sz * axle * end;
-    return terrainHeight(px, pz) + rough * (Math.sin(px * 3.6 + pz * 2.48) + .42 * Math.sin(pz * 5.3 - px * 1.8));
-  }
-  const rightFront = contact(1, 1), leftFront = contact(-1, 1);
-  const rightBack = contact(1, -1), leftBack = contact(-1, -1);
-  const pitch = clamp(Math.atan2(rightBack + leftBack - rightFront - leftFront, axle * 4) * 180 / Math.PI, -15, 15);
-  const roll = clamp(Math.atan2(rightFront + rightBack - leftFront - leftBack, halfWidth * 4) * 180 / Math.PI, -12, 12);
-  const impulse = state.rideImpact;
-  const age = impulse ? Math.max(0, state.time - impulse.at) : 1;
-  const kick = age < .9 ? impulse.force * Math.exp(-age * 5.9) * Math.sin(1.12 + age * 23) : 0;
-  if (age >= .9) state.rideImpact = null;
-  const middle = terrainHeight(x, z);
-  const height = clamp((rightFront + leftFront + rightBack + leftBack) * .25 - middle, -.16, .22);
-  const compliance = 1 - Math.exp(-dt * 14);
-  state.rideBounce = (state.rideBounce || 0) * (1 - compliance) + (height + kick * .44) * compliance;
-  const loadShift = clamp((before - speed) * .14 / Math.max(.005, dt), -1.85, 3);
-  state.tilt = moveToward(state.tilt || 0, pitch + loadShift - kick * 12, dt * 85);
-  state.bank = moveToward(state.bank || 0, steeringRoll + roll + kick * (impulse?.side || 0) * 14, dt * 82);
 }
 
 // Keep a small cone of accidental thumb motion out of the steering while
@@ -863,22 +870,24 @@ export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
     (1 - .42 * Math.min(1, Math.abs(before) / specs.max) ** 2) * Math.sqrt(traction) : specs.accel;
   const roll = land && road ? 2.1 + .009 * before ** 2 : road ? 5 : 11;
   const stoppingForce = specs.brake * traction * (1 + .1 * brakes);
-  const accel = input.brake ? stoppingForce * (load ? .77 : 1) :
-    gas ? power * (1 + .08 * engine) : throttle ? stoppingForce * .65 : roll;
+  const slideBrake = land && handbrakeSlide(state,turn,throttle,input.brake);
+  const verge = land && !road && throttle*before>0 && Math.abs(before)>top;
+  const accel = input.brake ? stoppingForce * (slideBrake ? .21 : load ? .77 : 1) :
+    gas ? power * (1 + .08 * engine) : verge ? 8 + .009*before**2 : throttle ? stoppingForce * .65 : roll;
   const gravity = uphill && !input.brake && before ? -9 * clamp(uphill, -.47, .47) * dt : 0;
-  state.speed = wreck ? 0 : moveToward(before + gravity, input.brake && !(plane && state.altitude) ? 0 : target, accel * dt);
+  state.speed = wreck ? 0 : land && state.rideLift>0 ? before*(1-.018*dt)
+    : moveToward(before + gravity, input.brake && !(plane && state.altitude) ? 0 : target, accel * dt);
   state.braking = !!input.brake || throttle * before < 0;
   const speed = Math.abs(state.speed);
-  state.steering = land ? moveToward(state.steering || 0, turn, dt * (turn ? 5.9 : 8.1)) : turn;
+  if(!land) state.steering = turn;
   // Low-speed rudder assist lets touch players turn inside a narrow canal
   // and back off a quay without needing a run-up.
   const pivot = !wreck && speed < 2.2 && (ride==='jetski'||ride==='boat'&&inChannel(state.x,state.z));
   const steer = helicopter ? 1 : pivot ? (state.speed < 0 ? -1 : 1) : clamp(speed / 2.2, 0, 1) * Math.sign(state.speed);
-  const yaw = state.steering * steer * specs.steering * (1 - Math.min(.55, speed * .019)) * (load ? .75 : 1);
+  const yaw = land ? groundControl(state,specs,turn,slideBrake,traction,dt)
+    : state.steering * steer * specs.steering * (1 - Math.min(.55, speed * .019));
   let heading = state.heading - yaw * dt;
-  const drift = land ? yaw * clamp((speed - 4) * .003, 0, .08) *
-    (state.braking ? 1.6 : 1) * (traction < 1 || !road ? 2.1 : 1) * (1 - .13 * grip) : 0;
-  state.slip = moveToward(state.slip || 0, drift, dt * (traction < 1 ? .79 : 1.53));
+  if(!land) state.slip = 0;
   let x = state.x + Math.sin(heading + state.slip) * state.speed * dt;
   let z = state.z + Math.cos(heading + state.slip) * state.speed * dt;
   // The first throttle input pulls out of the parking bay on a smooth arc.
@@ -938,7 +947,7 @@ export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
     if (load) Object.assign(load, next);
     const lean = aircraft ? turn * steer * 14 : state.steering * steer * Math.min(1, speed / 10) *
       (ride === 'jetski' ? 16 : ride === 'motorcycle' ? 19 : isRider(ride) ? 10 : -3.2);
-    if (land) suspension(state, specs, road, Math.abs(before), Math.abs(state.speed), lean, dt);
+    if (land) suspension(state, specs, road, Math.abs(before), Math.abs(state.speed), lean, dt, terrainHeight);
     else {
       state.bank = moveToward(state.bank, lean, dt * 75);
       const trim=ride==='jetski' ? -Math.min(5,speed*.27)*(1+.27*Math.sin(6*state.time)) : 0;
@@ -954,7 +963,11 @@ export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
   state.bank = moveToward(state.bank, 0, dt * 75);
   state.tilt = moveToward(state.tilt, 0, dt * 54);
   const signed = state.speed;
-  state.speed = state.slip = 0;
+  state.speed = state.slip = state.drift = state.slideDistance = 0;
+  if (land && state.rideLift>0) {
+    state.rideVelocity = Math.min(0,state.rideVelocity);
+    suspension(state,specs,road,speed,0,0,dt,terrainHeight);
+  }
   const hit = !clear && vehicleAt(state, ride, x, z, heading, traffic);
   const relative = hit?.speed ? Math.hypot(Math.sin(heading) * signed - Math.sin(hit.heading) * hit.speed,
     Math.cos(heading) * signed - Math.cos(hit.heading) * hit.speed) : speed;
@@ -1143,6 +1156,8 @@ function trafficCrash(v, hit, state) {
   if (closing < 3.2) return;
   if (hit === state.parked && state.inCar) {
     strikeTraffic(state, v, closing);
+    if(closing>=9 && isRider(state.rideType) && !isVessel(state.rideType))
+      state.riderHit={speed:closing,vehicle:hit};
     state.speed *= .58;
   } else {
     const first = applyVehicleHit(state, v, closing * 1.68, hit, { stop: true });

@@ -1,4 +1,6 @@
 import { WORLD_LIMIT, islandWater, onCountryRoute, hillsideProps, waterways, railFixtures, ruralSurface } from './island.mjs';
+import { branchAt } from './bank-branches.mjs';
+import { addPines } from './pinewood-sites.mjs';
 export { waterways };
 import {beachObjects} from './strand.mjs';
 import { countryHomes, countryAt, countryAddress, countryBlock, outsideGardens, hamlets } from './outskirts.mjs';
@@ -65,8 +67,9 @@ export function isMilitary(x, z) {
   return x >= militaryZone.minX && x <= militaryZone.maxX && z >= militaryZone.minZ && z <= militaryZone.maxZ;
 }
 
+import {outerRunway} from './outer-islands.mjs';
 export function isRunway(x, z) {
-  return x >= 10 && x <= 350 && Math.abs(z + 390) <= 13;
+  return x >= 10 && x <= 350 && Math.abs(z + 390) <= 13 || outerRunway(x,z);
 }
 
 export const civicSites = {
@@ -304,7 +307,7 @@ const purpose = { apartments: 'Wohnblock', house: 'Wohnhaus', warehouse: 'Lager'
 export function entranceFor(b) {
   const shop = highStreet[b.id];
   const kind = b.kind === 'shop' ? shopNames[shopTrade(b)] : purpose[b.kind];
-  const name = shop ? b.name :
+  const name = shop || branchAt(b.id) ? b.name :
     b.style || b.civic || b.name.toLowerCase().includes(kind.toLowerCase()) ? b.name : kind + ' · ' + b.name;
   return { id: b.id, x: b.door.x, z: b.door.z, name, district: districtNames[b.district], kind: b.kind };
 }
@@ -436,7 +439,8 @@ function addressBuilding(candidate, cx, cz, slot, district) {
   const civic = Object.keys(civicSites).find(key => civicSites[key] === id);
   const [h, tower, beacon] = towers.get(id) ?? [candidate.h];
   const shop = highStreet[id];
-  const name = shop ? shop.title + ' · ' + candidate.name : (publicOffices[id]?.name ?? civicNames[civic] ?? candidate.name);
+  const brand=shop?.title??branchAt(id)?.name;
+  const name = brand ? brand + ' · ' + candidate.name : (publicOffices[id]?.name ?? civicNames[civic] ?? candidate.name);
   return {
     ...candidate,
     id, civic, name, h, tower, beacon,
@@ -666,6 +670,7 @@ export function propsFor(cx, cz) {
   if (cx < -5 || cz < -TILE || cx > TILE || cz > TILE) {
     if (Math.max(Math.abs(cx), Math.abs(cz)) > WORLD_LIMIT / BLOCK) return [];
     const props = hillsideProps(cx, cz).filter(outsideGardens);
+    if(cx>=8&&cx<=10&&cz>=4&&cz<=7)addPines(props,cx,cz);
     blockProps.set(key, props);
     return props;
   }

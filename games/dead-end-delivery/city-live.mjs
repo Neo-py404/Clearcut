@@ -1,7 +1,10 @@
+import { nordCalls,nextOrder } from './nordglas.mjs';
+import { pendingShift,shiftCall } from './career-calls.mjs';
+import { branchCalls,branchRing,branchRinging } from './bank-branches.mjs';
 import { buildingFor, cityAttractions, HOME_ID } from './map.mjs';
 import { cut } from './moments.mjs';
 import { board, homeGarage, homeCar, findParkingSpace, usesFuel } from './fleet.mjs';
-import { pumpAt } from './city-atlas.mjs';
+import { pumpAt, pumps } from './city-atlas.mjs';
 import { isAcross } from './licht-routes.mjs';
 import {sponsoredPickup} from './transit.mjs';
 import {deferRentGuide} from './campaign.mjs';
@@ -62,7 +65,8 @@ export const recoveryCalls=[
   {id:'last-ride',who:'Kira',name:'Taxi zum Kanal',text:'Eine Fahrt geht auf mich. Öffne die Taxi-App und wähle den Kanalhof. Im Lager an der Nummer zehn sieht dich keiner.'}
 ];
 const storyCalls = [
-  ...recoveryCalls,
+  ...branchCalls,
+  ...recoveryCalls,...nordCalls,
   {id:'hideout',who:'Kira',name:'Kanalhof',text:'Tor zehn am Kanalhof. Komm an den grünen Tisch. Die Tasche muss weg.'},
   {id:'dealer',who:'Nela',name:'Unter den Gleisen',text:'Unter der Bahn. Hinter dem Vorhang. Waffen und Munition gegen Bares.'},
   {id:'pay',who:'Vera',name:'Wohnung 101',text:'Noch ist der Schlüssel deiner. Geh an deinen Küchentisch und überweis die Miete. Ich warte.'},
@@ -75,10 +79,15 @@ function storyFor(s){
   if(f.scene==='hideout'&&f.lostBag)return storyMessage('no-bag');
   if(f.scene==='shelter'&&f.handed&&sponsoredPickup(s))
     return storyMessage('last-ride');
+  const order=nextOrder(s);
+  if(f.scene==='free'&&!order){
+    const offer=branchRinging(s);
+    if(offer)return storyMessage(offer);
+  }
   if(f.scene==='home'&&f.canalClosed)return storyMessage(f.entrusted?'canal-paid':'canal-empty');
-  return storyMessage(f.lesson?'home':f.scene);
+  return storyMessage(order||(f.lesson?'home':f.scene));
 }
-const caller=id=>lookup(id)??storyCalls.find(j=>j.id===id);
+const caller=id=>lookup(id)??storyMessage(id)??shiftCall(id);
 export const incomingCall=s=>caller(s.city.queued);
 export const storyMessage=id=>storyCalls.find(j=>j.id===id)??null;
 export function loadCity(raw={},time=0) {
@@ -87,8 +96,11 @@ export function loadCity(raw={},time=0) {
   return {job:job?.id??'',leg:d.leg===1?1:0,completed:integer(d.completed),
     express:job?.seconds&&d.leg===1&&Number.isFinite(d.express)?Math.max(0,Math.min(time+job.seconds,d.express)):0,
     calls:integer(d.calls),queued:caller(d.queued)?.id??'',ringUntil:integer(d.ringUntil,time+25),
+    offered:shiftCall(d.offered)?.id??'',
+    workAt:Number.isFinite(d.workAt)?Math.max(0,Math.min(time+90,d.workAt)):time+7,
     next:Number.isFinite(d.next)?Math.min(time+180,Math.max(0,d.next)):time+38,
     last:caller(d.last)?.id??'',story:storyMessage(d.story)?.id??'',silent:!!d.silent,filmTime:integer(d.filmTime,146),
+    screened:d.screened===true,
     cinemaFilm:d.cinemaFilm==='spring'?'spring':'caminandes',springTime:integer(d.springTime,464),
     hoops:integer(d.hoops),best:integer(d.best,5),moneyMark:integer(d.moneyMark),
     owned:Array.isArray(d.owned)?[...new Set(d.owned.filter(k=>/^car-\d{1,2}$/.test(k)))].slice(0,100):[],
@@ -113,26 +125,36 @@ export function cityStep(s){
   const mark=Math.floor(s.money/500);
   if(mark>d.moneyMark){d.moneyMark=mark;news(s,'Kontostand · $'+s.money+' erreicht');}
   if(d.queued && s.time>d.ringUntil) {d.queued='';s.saveDue=true;}
+  if(shiftCall(d.queued)&&d.queued!==pendingShift(s)?.id)d.queued='';
   const story=storyFor(s);
   if(d.queued && storyMessage(d.queued) && d.queued!==story?.id)d.queued='';
-  if(story && !s.interior && !s.stars && !s.jail && !s.onTrain && !d.silent && d.story!==story.id) {
+  if(story && !s.interior && !s.stars && !s.jail && !s.onTrain && !d.silent && (d.story!==story.id||story.branch&&!d.queued)) {
     d.queued=d.story=d.last=story.id;
     d.ringUntil=Math.floor(s.time)+19;d.next=s.time+48;s.saveDue=true;
+    if(story.branch)branchRing(s);
+    d.workAt=s.time+39;
     d.log.unshift(story.who+' · '+story.name);
     d.log.length=Math.min(18,d.log.length);
   }
   if(!freeCity(s) || s.onTrain || s.customCast || s.stars) return;
-  if(!d.silent && !d.job && !d.queued && s.time>=d.next && !s.interior && !s.talkTarget && canTakeShift(s)){
-    const local=jobsFor(s),j=local[d.calls%local.length];
-    d.calls++;d.queued=d.last=j.id;d.ringUntil=Math.floor(s.time)+19;d.next=s.time+145;
-    d.log.unshift(j.who+' · '+j.name);d.log.length=Math.min(18,d.log.length);s.saveDue=true;
+  if(!story&&!d.silent&&!d.job&&!d.queued&&!s.interior&&!s.talkTarget&&!s.aiming&&!s.handsetOpen&&
+     !s.storyClip&&!s.busRide&&!s.emergency&&!(s.stationCallUntil>s.time)&&canTakeShift(s)){
+    const work=s.time>=d.workAt?pendingShift(s):null;
+    const offer=work&&work.id!==d.offered;
+    if(offer||s.time>=d.next){
+      const local=offer?null:jobsFor(s),j=offer?work:local[d.calls%local.length];
+      if(offer)d.offered=j.id;
+      else {d.calls++;d.workAt=s.time+39;}
+      d.queued=d.last=j.id;d.ringUntil=Math.floor(s.time)+19;d.next=s.time+(offer?82:145);
+      d.log.unshift(j.who+' · '+j.name);d.log.length=Math.min(18,d.log.length);s.saveDue=true;
+    }else if(s.time>=d.workAt)d.workAt=s.time+2;
   }
   if(s.inCar && near(s,homeGarage,5.5) && Math.abs(s.speed)<1 && s.vehicleId?.startsWith('car-') && !d.owned.includes(s.vehicleId)){
     d.owned.push(s.vehicleId);news(s,'Heimgarage · Dieses Auto gehört jetzt dir.');s.saveDue=true;
   }
 }
 export function canTakeShift(s){
-  return freeCity(s)&&!s.stars&&!s.activities.active&&!s.journeys.active&&!s.coast.active&&!s.careers.active&&
+  return freeCity(s)&&!(s.rating==='brutal'&&s.branches?.phase)&&!s.stars&&!s.activities.active&&!s.journeys.active&&!s.coast.active&&!s.careers.active&&
     !s.voyage?.active&&!s.voyage?.slalom?.selected&&!s.swing&&!s.crossing&&!s.ferry&&!s.onRoof&&!s.parkRound&&!s.downhill&&!s.profession?.active&&
     s.trialIndex===null&&!s.pizzaTarget&&!s.courierTarget&&s.cameraJob!==1&&s.cameraJob!==2&&s.photoJob!==1&&!(s.wheelUntil>s.time);
 }
@@ -203,6 +225,15 @@ export function useCity(s,id){
 export function openPump(v,s){
   const place=pumpAt(v);
   return place&&s?.siteDamage?.closed[place.id]?null:place;
+}
+export function closestPump(v,s) {
+  let best=null, d=Infinity;
+  for (const place of pumps) {
+    if (s.siteDamage?.closed?.[place.id]) continue;
+    const dist=(place.x-v.x)**2 + (place.z-v.z)**2;
+    if (dist<d) {d=dist;best=place;}
+  }
+  return best;
 }
 export function fuelPrice(v,s){return Math.ceil((100-(v.fuel??100))/(openPump(v,s)?8:5));}
 export function refuel(s){

@@ -13,11 +13,25 @@ function lineBadge(g,x,y,z,id,side,cell){
   sign(g,x,y-2.5*cell,z+side*.026,id,cell,navy,side);
 }
 
+// Top-down aircraft mark, built in the same pixel grid as the route badges.
+function flights(g,x,y,z,scale,color){
+  [1,1,3,5,9,1,1,3,1].forEach((w,i)=>g.box(x,y+(3.5-i)*scale,z,w*scale,scale,.029,color));
+}
+
 function kiosk(g,p){
   const color=metroLine(p).color;
   g.box(0,-.19,0,2.95,.31,2.41,steel);
   g.box(0,.12,0,2.88,.09,2.36,black);
-  for(let i=0;i<8;i++)g.floor(0,.22,-1.08+.284*i,2.58,.107,i<2?gold:i<4?edge:shade);
+  for(let i=0;i<8;i++){
+    const tread=1.19-.062*i;
+    const z=-1.08+.284*i;
+    g.floor(0,.22,z,tread*2,.107,i<2?gold:i<4?edge:shade);
+    if(i%2===0)for(const d of [-1,1])g.floor(tread*d,.225,z,.081,.143,ice);
+  }
+  // Outside the ticket pad, two bright approach chevrons lead to the stairs.
+  for(const z of [-1.61,-2.12])for(let i=0;i<3;i++){
+    for(const side of [-1,1])g.floor(side*(.067+.141*i),.138,z-.093*i,.139,.14,i===2?gold:ice);
+  }
   for(const side of [-1,1]){
     g.box(side*1.35,.08,0,.22,1,2.39,navy);
     g.box(side*1.35,1.08,0,.22,.05,2.39,color);
@@ -30,6 +44,13 @@ function kiosk(g,p){
   g.box(0,2.33,0,2.89,.08,2.36,ice);
   g.box(0,2.39,0,3.02,.59,2.55,navy);
   g.box(0,2.98,0,3.08,.076,2.63,color);
+  const secondary=metroLines.find(line=>line.id===p.lines[1]);
+  if(secondary)g.box(.767,2.976,0,1.565,.092,2.638,secondary.color);
+  if(p.id==='metro:air'){
+    g.box(0,3.053,0,1.51,1.08,.22,navy);
+    g.box(0,4.13,0,1.53,.05,.25,gold);
+    for(const side of [-1,1])flights(g,0,3.553,side*.127,.094,ice);
+  }
   for(const side of [-1,1]){
     const junction=p.lines.length>1;
     sign(g,junction?0:.257*side,junction?2.51:2.486,1.282*side,'METRO',junction?.068:.078,white,side);
@@ -108,7 +129,10 @@ function stairs(g,color,p){
     const x=6.76*side;
     g.box(x,2.2,-1.263,7.78,1.28,.13,navy);
     g.box(x,2.2,-1.186,7.78,.107,.04,color);
-    sign(g,x,2.62,-1.169,p.x< -440?'LICHTBRUECK':'WESTKAI',.11,white,1);
+    if(p.id==='metro:air'){
+      sign(g,x+.67,2.62,-1.169,'CHECK IN',.11,white,1);
+      flights(g,x-2,2.88,-1.166,.11,gold);
+    }else sign(g,x,2.62,-1.169,p.x< -440?'LICHTBRUECK':'WESTKAI',.11,white,1);
     g.box(x,4.6,-1.31,8.88,.34,.16,color);
     g.box(2.37*side,0,-1.27,.32,6.76,.34,steel);
     g.box(2.37*side,.21,-1.064,.19,5.77,.054,ice);

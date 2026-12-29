@@ -1,4 +1,4 @@
-import { damageTrust } from './district-life.mjs';
+import { damageTrust, hasGrudge } from './district-life.mjs';
 import { cut, cycle } from './moments.mjs';
 import { hostAction, loadStreetRecord, shiftChoice } from './licht-people.mjs';
 
@@ -82,6 +82,7 @@ const trades = {
   Werkstatt: ['Was reparierst du am liebsten?', 'Alte Motoren. Die sagen einem mit ihrem Klappern genau, was sie brauchen.', 'Lack prüfen', 'Im Tageslicht erkennt man die zweite Farbe. Den Kratzer nennen wir jetzt Zierstreifen.'],
   Empfang: ['Was wird am häufigsten abgegeben?', 'Einzelne Handschuhe. Wir könnten einen Laden für einhändige Menschen eröffnen.', 'Fundsachen', 'Schau mal nach dem Schlüssel mit dem kleinen Schuh. Den sucht seit gestern jemand.'],
   Rezeption: ['Wie findest du bei so vielen Paketen den Überblick?', 'Jede Lieferung bekommt eine Nummer. Nur der Paketbote hat seinen eigenen Stapel noch nie gefunden.', 'Hausplan lesen', 'Die erste Zahl ist die Etage, die letzte die Tür. 203 ist also im zweiten Stock die dritte Tür.'],
+  Bankschalter: ['Was kostet eine Auskunft?', 'Die erste ist gratis. Für die zweite musst du schon einen Kredit aufnehmen.', 'Hausplan lesen', 'Hier ist die Filiale. Oben liegen die Büros. Am Lift kannst du die Etage wählen.'],
   Bodencrew: ['Wer gibt das Zeichen zum Start?', 'Wir melden die Piste frei. Der Tower hat das letzte Wort.', 'Windsack', 'Er zeigt zur Halle. Von der anderen Seite kommt heute der Wind.'],
   Reiseauskunft: ['Wie komme ich ans Meer?', 'Mit dem Stadtbus bis Muschelstrand. Die Möwen sagen dir, wann du aussteigen musst.', 'Fahrplan lesen', 'Das kleine H bezeichnet einen Halt. Die Fahrt kostet dich nur ein bisschen Zeit.'],
   Automatentechnik: ['Warum blinkt der Automat?', 'Er meldet einen neuen Rekord. Manchmal ist der Rekord auch nur meine letzte Reparaturzeit.', 'Knöpfe testen', 'Rot und Grün funktionieren. Der gelbe Knopf hat sich einen freien Nachmittag genommen.'],
@@ -161,8 +162,7 @@ export function witnessReply(a, state) {
 export function roleAction(actor, state = {}) {
   if (!actor || actor.animal) return null;
   if (actor.crew && crewWary(state)) return { choice: 'Abstand halten', text: 'Heute nicht. Lass uns in Ruhe.', emotion: 'angry' };
-  if (actor.fleeUntil > state.time || actor.intruder && !actor.welcomes || remembersRobbery(state, actor) ||
-      state.districtLife?.friends.some(f => f.id === actor.id && f.hurt)) {
+  if (actor.fleeUntil > state.time || actor.intruder && !actor.welcomes || keepsDistance(state,actor)) {
     return { choice: 'Entschuldigen', text: 'Gut. Bitte lass uns jetzt etwas Platz.', emotion: 'confused' };
   }
   const concern = witnessReply(actor, state);
@@ -190,7 +190,8 @@ export function loadNeighbours(saved) {
   }
   const stage = saved?.canal;
   const peace=saved?.peace;
-  return { incidents, canal: Number.isInteger(stage) && stage >= 0 && stage <= 4 ? stage : 0,
+  const topics=Array.isArray(saved?.topics)?saved.topics.slice(-14).filter(id=>typeof id==='string' && /^[a-z]{1,24}$/.test(id)):[];
+  return { incidents, ...(topics.length?{topics}:{}), canal: Number.isInteger(stage) && stage >= 0 && stage <= 4 ? stage : 0,
     ...(Number.isSafeInteger(peace?.day) && peace.day>0 && Number.isInteger(peace.mask) && peace.mask>0 && peace.mask<=7?
       {peace:{day:peace.day,mask:peace.mask}} : {}),
     ...([-2,-1,1,2].includes(saved?.resistance) ? {resistance:saved.resistance} : {}),
@@ -216,8 +217,7 @@ const handoffs = [
   ['dil', 'Deine Aufnahme vom Werftfest', 'Die zweite Stimme ist meine Mutter. Ich hatte ganz vergessen, wie wir zusammen klingen. Hier, für deinen Weg. +$18 · +2 Ansehen'],
 ];
 export function crewWary(s) {
-  return canalCrew.some(([id]) => remembersRobbery(s, { id }) ||
-    s.districtLife?.friends.some(f => f.id === id && f.hurt));
+  return canalCrew.some(([id]) => keepsDistance(s,{id}));
 }
 export function canalQuestion(s, a) {
   if (!a.crew && a.id !== 'dil') return null;
@@ -261,7 +261,7 @@ export const officer = a => a.kind==='police' || a.role==='Polizist' || a.role==
 
 export function walkAway(s,a) {
   if (!a?.adult || !a.visible || a.family || a.storyActor || a.animal || a.responder || a.intruder ||
-      a.seat || officer(a) || a.chaseAgain>s.time || a.fleeUntil>s.time || a.resistUntil>s.time ||
+      a.seat || officer(a) || keepsDistance(s,a) || a.chaseAgain>s.time || a.fleeUntil>s.time || a.resistUntil>s.time ||
       s.inCar || a.pose==='down' || !sameSpace(s,a) || Math.hypot(a.x-s.x,a.z-s.z)>6) return;
   const mood=personalityOf(a);
   const line={
@@ -286,8 +286,9 @@ function victimId(actor) {
 
 export function remembersRobbery(state, actor) {
   const id = victimId(actor), day = dayOf(state);
-  return !!state.neighbours?.incidents?.some(it => it.id === id && it.day >= day - 1 && it.day <= day);
+  return !!state.neighbours?.incidents?.some(it => (it.id === id || it.id === actor.id) && it.day >= day - 1 && it.day <= day);
 }
+export const keepsDistance=(s,a)=>remembersRobbery(s,a)||hasGrudge(s,a);
 
 export const atSchool = state => state.interior==='b:-1:0:3';
 
@@ -453,12 +454,13 @@ export function bumpPerson(state, actor) {
       actor.fleeUntil > time || actor.resistUntil > time || actor.talkUntil > time || actor.bumpAgainAt > time ||
       !sameSpace(state, actor) || Math.hypot(actor.x - state.x, actor.z - state.z) > 1.15) return false;
   const mood = personalityOf(actor), lines = bumpLines[mood] ?? bumpLines.vorsichtig;
-  const text = actor.kind === 'child' ? 'Hoppla! Ich bleib lieber bei ' + (actor.relative || 'meiner Familie') + '.' :
+  const wary=keepsDistance(state,actor);
+  const text = wary?'Lass mich in Ruhe.':actor.kind === 'child' ? 'Hoppla! Ich bleib lieber bei ' + (actor.relative || 'meiner Familie') + '.' :
     lines[(seed(actor.id) + Math.floor(time / 12)) % lines.length];
   actor.bumpUntil = time + (mood === 'eilig' ? 0.42 : 1.05);
   actor.bumpAgainAt = time + 7;
   actor.heading = Math.atan2(state.x - actor.x, state.z - actor.z);
-  const rude = mood === 'mürrisch' || mood === 'eilig';
+  const rude = wary || mood === 'mürrisch' || mood === 'eilig';
   express(actor, actor.kind === 'child' ? 'confused' : rude ? 'angry' : mood === 'herzlich' ? 'happy' : 'confused', time + 1.8);
   actor.remark = text;
   if (!actor.seat) actor.pose = 'talk';

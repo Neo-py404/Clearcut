@@ -1,16 +1,21 @@
 import { BLOCK, TILE, APARTMENT_IDS, buildingFor, buildingsFor, cityRoadWidth, districtFor, militaryZone, publicSpaceFor, greenLink, greenWalk, greenJunction, civicSites,
   isLand, isMilitary, isRoad, isRunway, places, propsFor, waterways, gardenWalk, berths, entranceFor } from './map.mjs';
-import { countryRoads, trails, railLine, trainStops, trainAt, outline, summits, bridges, lookouts as naturePins } from './island.mjs';
+import { countryRoads, trails, railLine, trainStops, trainAt, outline, summits, bridges, lookouts } from './island.mjs';
+import { forestPins } from './pinewood-sites.mjs';
 import { portals } from './premises.mjs';
 import { walkingRoute } from './trail.mjs';
+import {outerPins,outerShores,islandPort,south,haven,lot,lookout,trolley} from './outer-islands.mjs';
+import {flightConnection,flightPose} from './island-flights.mjs';
 import { mergeRoute } from './fleet.mjs';
 import { sideGames } from './side-games.mjs';
 import { isCityFringe, cityAttractions } from './map.mjs';
 import { countryHomes, hamlets, countryBlock } from './outskirts.mjs';
 import { lichtBlocks } from './licht.mjs';
 import { crossingPoint, travelPins, scheduledTram, railChoice, channelRoute, cableStops, ferryStops, isAcross, tramDistance, trackAt } from './licht-routes.mjs';
-import {sandEdge} from './strand.mjs';
-import {metroLines,metroStops,metroLine,metroTransfer,metroRoute,metroDestination,metroLink} from './metro.mjs';
+import {sandEdge,surfGates} from './strand.mjs';
+import {wrecks} from './dive.mjs';
+import {metroLines,metroStops,metroLine,metroTransfer,metroRoute,metroDestination,metroLink,busConnection} from './metro.mjs';
+import {railDelay} from './rail-incident.mjs';
 import {travelBlock} from './crossing.mjs';
 import { drawLichtChart, mountainRoute, westMapLabels } from './licht-map.mjs';
 
@@ -26,8 +31,9 @@ const civicPins = Object.entries(civicSites).map(([kind,id]) => {
 }).concat(cityAttractions,bridges.map(({name,x,z},i)=>({id:'bridge:'+i,name,x,z,kind:'bridge'})));
 const passagePins = portals.map(p => ({...p, kind:'passage'}));
 const gamePins = sideGames.map(({id,title,x,z,place}) => ({id:'game:'+id,kind:'game',name:title+' · '+place,title,x,z}));
+const naturePins=[...lookouts,...forestPins];
 export const islandSites = [
-  ...civicPins,...passagePins,...gamePins,...naturePins,
+  ...civicPins,...passagePins,...gamePins,...naturePins,...outerPins,
   ...trainStops.map(({id,kind,name,title,x,z}) => ({id,kind,name,title,x,z}))
 ];
 
@@ -201,6 +207,19 @@ export function streetRoute(state, goal) {
 export function navigationRoute(state,goal,ground=false) {
   if (!finitePoint(state) || !finitePoint(goal) || state.interior) return null;
   if(state.swing||state.crossing)return null;
+  // Never draw a walking trail from a moving bus across the city. For a
+  // pinned interchange, the bus panel, radar and arrows follow the same leg.
+  if(state.busRide&&goal.id&&state.journal?.waypoint?.id===goal.id){
+    const link=busConnection(state);
+    if(link){
+      const {stop,station,service,to,path,walk}=link,b=state.busRide;
+      const onward={metro:station,metroEnd:to,metroPath:path,flight:flightConnection(state,goal)};
+      if(b.atStop)return {...onward,points:[stop,station],next:station,distance:walk,hint:service.id+' · Ab Haltestelle'};
+      const nav=streetRoute({x:b.x,z:b.z,inCar:true,rideType:'bus'},stop);
+      return {...onward,points:nav?.points||[stop],next:nav?.next||stop,distance:nav?.distance??gap(b,stop),
+        hint:stop.title+' · '+service.id};
+    }
+  }
   if(state.inCar&&(state.rideType==='boat'||state.rideType==='jetski'))return channelRoute(state,goal);
   if(state.inCar&&goal.id==='inver'){
     const departure=mergeRoute(state,goal);
@@ -212,6 +231,19 @@ export function navigationRoute(state,goal,ground=false) {
       const fallback={points:[{x:state.x,z:state.z},via],next:via,distance:gap(state,via)};
       return {...(nav||fallback),hint,via};
     };
+    const flight=flightConnection(state,goal);
+    if(flight){
+      // A through train to the airport also works from Lichtbrück. Keep
+      // the original island pin so the last leg leads to the check-in.
+      const gate=flight.from===south&&metroTransfer(state,goal);
+      if(gate&&state.film&&!travelBlock(state)){
+        const end=metroDestination(goal),metroPath=metroRoute(gate.id,end.id);
+        return {...toward(gate,metroLink(metroPath).id+' · Flughafen'),metro:gate,metroEnd:end,metroPath,flight};
+      }
+      if(flight.from===south&&isAcross(state))return navigationRoute(state,south.desk,ground);
+      return {...toward(flight.via,flight.hint),flight};
+    }
+    if(islandPort(state.x,state.z)!==south)return walkingRoute(state,goal);
     // This is a view from the opposite ridge. A walking trail to the balcony
     // would lead players right out of the 100 m assignment area.
     if(goal.balcony&&goal.lookout){
@@ -302,6 +334,25 @@ function dot(ctx, x, y, r, color) {
   ctx.fill();
 }
 
+function drawMetro(ctx,toPixel){
+  const paint=line=>'#'+line.color.toString(16).padStart(6,'0');
+  for(const line of metroLines){
+    const points=line.stations.map(stop=>{const p=toPixel(stop.x,stop.z);return [p.x,p.y];});
+    path(ctx,points,ink,6);
+    path(ctx,points,paint(line),3);
+  }
+  // The Park / Höhenweg link serves two routes. Give both colours equal
+  // width, including at the smallest overview scale.
+  const [north,ridge]=['M2','M4'].map(id=>metroLines.find(line=>line.id===id));
+  const [a,b]=ridge.stations.filter(stop=>stop.lines.includes(north.id)).map(stop=>toPixel(stop.x,stop.z));
+  if(!a||!b)return;
+  const scale=2/Math.max(.01,Math.hypot(b.x-a.x,b.y-a.y));
+  const dx=(b.y-a.y)*scale,dy=(a.x-b.x)*scale;
+  path(ctx,[[a.x,a.y],[b.x,b.y]],ink,10);
+  path(ctx,[[a.x+dx,a.y+dy],[b.x+dx,b.y+dy]],paint(north),3);
+  path(ctx,[[a.x-dx,a.y-dy],[b.x-dx,b.y-dy]],paint(ridge),3);
+}
+
 function chart(ctx, view, compact) {
   const { width, height, scale, toPoint, toPixel } = view;
   const from = toPoint(0, height), to = toPoint(width, 0);
@@ -343,6 +394,19 @@ function chart(ctx, view, compact) {
   path(ctx,coastLine,shallow,scale*42,true);
   path(ctx,coastLine,'#e3be81',scale*13,true);
   path(ctx,coastLine,'#37775d',0,true);
+  for(const {stop:a,points} of outerShores){
+    if(a.x+234<from.x||a.x-234>to.x||a.z+153<from.z||a.z-153>to.z)continue;
+    const strip=points.map(([x,z])=>pixel(x,z));
+    path(ctx,strip,shallow,scale*39,true);
+    path(ctx,strip,'#ebc98e',scale*17,true);
+    path(ctx,strip,a===haven?'#48845e':'#5c8059',0,true);
+    const half=a===haven?7:12;
+    rect(a.x-a.halfWidth,a.runZ-half,2*a.halfWidth,half*2,'#3b4452');
+    rect(a.x-a.halfWidth+3,a.runZ-1,2*a.halfWidth-6,2,'#dec796');
+    rect(a.x-29,a.runZ+half,42,a.z-a.runZ-half+4,'#788678');
+    rect(a.desk.x-6,a.z-8,12,7,'#39697b');
+    if(a===haven)rect(lot.x-6,lot.z+6,12,9,'#df9463');
+  }
   if(from.x< -270&&to.x> -310&&from.z<386&&to.z>50){
     const edge=sandEdge.map(p=>pixel(p.x,p.z));
     path(ctx,edge,'#71c9bf',6*scale);
@@ -517,7 +581,15 @@ function marker(ctx, point, type, color, radius) {
   ctx.translate(x, y);
   ctx.scale(radius / 9, radius / 9);
   ctx.fillStyle = ink;
-  if (type === 'home' || type==='quarter') {
+  if(type==='wreck'){
+    ctx.fillRect(-4,-5,1.6,11);
+    path(ctx,[[-2.4,-5],[5,-5],[5,1],[-2.4,1]],ink);
+    path(ctx,[[-2.4,-5],[-.48,-5],[5,-.7],[5,1],[3,1],[-2.4,-3.4]],color);
+  } else if(type==='beach'){
+    path(ctx,[[-6,1],[-4,-3],[0,-5],[4,-3],[6,1]],ink);
+    ctx.fillRect(-1,0,2,5);
+    ctx.fillRect(-5,4,10,1.6);
+  } else if (type === 'home' || type==='quarter') {
     path(ctx, [[-6, 0], [0, -6], [6, 0], [4, 0], [4, 5], [1, 5], [1, 1], [-1, 1], [-1, 5], [-4, 5], [-4, 0]], ink);
   } else if (type === 'game') {
     ctx.fillRect(-6,-1,6,2);
@@ -624,7 +696,8 @@ export function drawDistrictMap(canvas, state, target, {
   if (!ctx) return;
   const { width, height } = canvas;
   const level = Math.max(0.5, validZoom(zoom));
-  const span = 2080;
+  const marine=state.swimming||state.inCar&&(state.rideType==='boat'||state.rideType==='jetski');
+  const span = marine?Math.max(2080,2*(Math.max(Math.abs(state.x-30),Math.abs(state.z-30))+58)):2080;
   const scale = (compact ? width / 160 : Math.max(1, Math.min(width, height) - 36) / span) * level;
   const focus = finitePoint(center) ? center : compact || level > 1 ? state : { x: 30, z: 30 };
   // Snapshot the camera so a later simulation tick cannot move the previous tap transform.
@@ -639,11 +712,7 @@ export function drawDistrictMap(canvas, state, target, {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   chart(ctx, view, compact);
-  if(layer==='metro')for(const line of metroLines){
-    const points=line.stations.map(stop=>{const p=toPixel(stop.x,stop.z);return [p.x,p.y];});
-    path(ctx,points,ink,6);
-    path(ctx,points,'#'+line.color.toString(16).padStart(6,'0'),3);
-  }
+  if(layer==='metro')drawMetro(ctx,toPixel);
   const player = toPixel(state.x, state.z);
   const placesInUse = new Set();
   const reserved = [{ x: player.x - 12, y: player.y - 12, w: 24, h: 24 },
@@ -708,10 +777,15 @@ export function drawDistrictMap(canvas, state, target, {
     ctx.setLineDash(line || i ? [2, 6] : [6, 6]);
     if (line) path(ctx, [[player.x, player.y], [line[0].x, line[0].y]], color, 2);
     let last = line?.at(-1) ?? player;
-    if(nav?.rail||nav?.transfer||nav?.metro){
+    if(nav?.rail||nav?.transfer||nav?.metro||nav?.flight){
       const part=[[last.x,last.y]];
       const add=q=>{last=toPixel(q.x,q.z);part.push([last.x,last.y]);};
-      if(nav.metro){
+      if(nav.flight){
+        if(nav.metro)for(const p of nav.metroPath)add(p);
+        add(nav.flight.via);
+        for(let i=0;i<=24;i++)add(flightPose({...nav.flight,phase:i/24}));
+        add(nav.flight.to);
+      }else if(nav.metro){
         for(const p of nav.metroPath)add(p);
       }else if(nav.rail){
         const {from,to}=nav.rail,ds=tramDistance(from,to),segments=Math.ceil(Math.abs(ds)/14);
@@ -745,6 +819,9 @@ export function drawDistrictMap(canvas, state, target, {
       label(Math.round(nav?.distance ?? gap(state, goal)) + ' m', edge, color, 11);
     }
   }
+  if(!compact && layer!=='metro' && state.nordglas?.stage>=6){
+    pin({x:-702.33,z:-108.5,name:'Nordglas · Ruine'},'target','#f9b66b','Nordglas · Ruine',9);
+  }
   // A close unit can otherwise disappear entirely below the player arrow at
   // island scale. Keep the real tap target and lead the badge back to it.
   function responsePin(a,kind,color,name,radius){
@@ -766,6 +843,8 @@ export function drawDistrictMap(canvas, state, target, {
   }
   const unit=state.police;
   if(state.stars && unit && !unit.released && !(unit.graceUntil>state.time)){
+    if(unit.air && !unit.air.crash && unit.air.age>1)
+      responsePin(unit.air,'helicopter','#9fd4ff','Polizeihelikopter',compact?9:12);
     if(unit.armour?.active&&unit.armour.emergency)
       responsePin(unit.armour,'car','#ff946c','Kettenpanzer',compact?9:12);
     if(unit.rapid?.active&&unit.rapid.emergency)
@@ -773,7 +852,12 @@ export function drawDistrictMap(canvas, state, target, {
   }
   if(layer==='metro')for(const p of metroStops){
     const {x,y}=toPixel(p.x,p.z);
-    reserved.push({x:x-10,y:y-10,w:20,h:20});
+    if(p.lines.length>1){
+      const other=metroLines.find(line=>line.id===p.lines[1]);
+      dot(ctx,x,y,15.3,ink);
+      dot(ctx,x,y,14,'#'+other.color.toString(16).padStart(6,'0'));
+    }
+    reserved.push({x:x-13,y:y-13,w:26,h:26});
   }
   if(compact||layer==='metro'||!layer&&!overview)for(const p of metroStops){
     if(placesInUse.has(p.id))continue;
@@ -811,7 +895,23 @@ export function drawDistrictMap(canvas, state, target, {
       placesInUse.add(site.id);
     }
   }
-  const layers = {civic:civicPins,game:gamePins,train:trainStops,passage:passagePins,nature:naturePins,quarter:quarterPins};
+  if(!layer)for(const p of outerPins){
+    if(placesInUse.has(p.id)||overview&&(p===south.desk||p===haven.desk||p===lookout||p===trolley))continue;
+    const kind=p===lot?'home':p===lookout?'peak':p===trolley?'game':'plane';
+    pin(p,kind,p===lot?gold:cyan,compact?'':p===lot?'Möwenholm':p.name.split(' · ')[0],compact?6:9);
+    placesInUse.add(p.id);
+  }
+  if(!layer&&marine){
+    for(const p of wrecks)if(!placesInUse.has(p.id)&&!state.collectedCash?.includes(p.id)){
+      pin(p,'wreck','#ff9c64',compact?'':'Wrack · '+p.name,compact?6:8);
+      placesInUse.add(p.id);
+    }
+    for(const p of surfGates)if(!placesInUse.has(p.id)){
+      pin(p,'beach',cream,compact?'':p.name,compact?6:8);
+      placesInUse.add(p.id);
+    }
+  }
+  const layers = {civic:[...civicPins,...outerPins],game:gamePins,train:trainStops,passage:passagePins,nature:[...naturePins,lookout],quarter:quarterPins};
   if(!showcase&&(!overview||layer==='licht')){
     for(const p of travelPins)if(!placesInUse.has(p.id)){
       pin(p,p.kind,p.kind==='train'?'#ffb388':p.kind==='peak'?cream:cyan,compact?'':p.name,compact?6:8);
@@ -843,7 +943,8 @@ export function drawDistrictMap(canvas, state, target, {
     if(overview && !['Kanalhof','Adlerhöhe','Schiefergrat','Waldheim','Südhof','Innenstadt · Marktgasse'].includes(site.name)) continue;
     if(!placesInUse.has(site.id)) pin(site,site.kind,site.name==='Kanalhof'?'#ff9074':'#ffdc96',overview && site.id==='b:0:0:store'?'Marktgasse':site.name,7);
   }
-  if(layer!=='metro')pin(train,'train',gold,'',8);
+  const delay=Math.ceil(railDelay(state));
+  if(layer!=='metro')pin(train,'train',delay?'#ff966e':gold,delay?'Reparatur · '+delay+' s':'',8);
   if(!focused){
     sites(trainStops);
     if (!overview) sites(civicPins);
@@ -870,9 +971,10 @@ export function drawDistrictMap(canvas, state, target, {
     if(!focused)sites(naturePins);
     const meters = [200, 100, 50, 25, 10, 5].find(length => length * scale <= width * 0.15) ?? 1;
     const line = meters * scale;
-    if (free({ x: 10, y: height - 43, w: line + 18, h: 34 })) {
+    const barWidth=Math.max(70, line + 18);
+    if (free({ x: 10, y: height - 43, w: barWidth, h: 34 })) {
       ctx.fillStyle = '#101c32cf';
-      ctx.fillRect(10, height - 43, Math.max(70, line + 18), 34);
+      ctx.fillRect(10, height - 43, barWidth, 34);
       ctx.font = '700 12px system-ui, sans-serif';
       ctx.fillStyle = cream;
       ctx.textAlign = 'left';

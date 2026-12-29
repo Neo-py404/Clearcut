@@ -1,73 +1,75 @@
-// A7 uses the bridge's world coordinates. The last lane runs all the way
-// to z = 0. Bend the static mesh once, sample that same curve for vehicles.
+import {shirtColor} from './first-person.mjs';
+import {profile,stop,hazards,obstacleZ,tunnel} from './operation-route.mjs';
+import {viaduct} from './operation-viaduct.mjs';
+
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
-const path=z=>z>=-64?0:17*(Math.cos((z+64)*.016)-1);
-const slope=z=>z>=-64?0:-.272*Math.sin((z+64)*.016);
-const ink=0x191e35,steel=0x50586c,white=0xffefda,red=0xff493d,gold=0xffb02d,green=0x116664;
-const closures=[[-351,-6],[-232,-2],[-125,-6]];
-const stop=-5;
-export function motorway(){
-  return {z:-465,lane:-6,speed:16,steer:0,braking:false,age:0,closed:0,hitAt:[],bonus:0,stopped:false,notice:'',until:0};
-}
-export function drivingHint(d,touch){
-  if(d.stopped)return 'Kiras Jacke liegt auf der Rückbank';
-  if(d.z>-95)return d.braking?'Bremsen · Bis zur Haltelinie':touch?'Schranke! Zieh den Stick zurück':'Schranke! Mit S bremsen';
-  if(d.age<d.until)return d.notice;
-  const block=closures[d.closed];
-  if(block&&block[0]-d.z<85)return block[1]===-6?'Baustelle · Links vorbeifahren':'Baustelle · Rechts vorbeifahren';
-  return touch?'Stick vor · Seitlich lenken':'W Gas · A / D lenken · S bremsen';
-}
-export function stepMotorway(r,input,dt){
-  const d=r.drive;
-  d.age+=dt;
-  const dismount=!!input.use&&!d.used;
-  d.used=!!input.use;
-  if(d.stopped)return dismount;
-  const throttle=clamp(input.forward||0,-1,1);
-  const brake=throttle<-.25||input.brake;
-  const steer=clamp((input.strafe||0)-(input.turn||0),-1,1);
-  d.steer+=(steer-d.steer)*(1-Math.exp(-12*dt));
-  d.lane=clamp(d.lane-6.6*d.steer*dt,-7,-1);
-  const target=brake?10:19+Math.max(0,throttle)*21;
-  d.speed+=clamp(target-d.speed,-dt*(brake?17:6),dt*10);
-  const distance=stop-d.z;
-  if(distance<89&&brake)d.manual=true;
-  if((brake||distance<49)&&!d.braking)r.events.push({type:'brake'});
-  d.braking=brake||distance<49;
-  // Progressive assistance prevents a head-on collision on every difficulty.
-  d.speed=Math.min(d.speed,Math.sqrt(Math.max(0,distance)*32));
-  d.z=Math.min(stop,d.z+d.speed*dt);
-  const block=closures[d.closed];
-  if(block&&d.z>=block[0]-2.4){
-    const clean=Math.abs(block[1]-d.lane)>=2.32;
-    d.closed++;d.until=d.age+1.24;
-    if(clean){d.bonus+=4;d.notice='Sauber vorbei · Schutz +4';}
-    else {d.hitAt[d.closed-1]=d.age;d.speed*=.6;d.notice='Pylonen erwischt';}
-    r.events.push({type:clean?'pass':'slam'});
-  }
-  if(d.z>=stop-.05){
-    d.speed=0;d.z=stop;d.stopped=true;d.stoppedAt=d.age;
-    if(d.manual)d.bonus+=8;
-    r.armor=Math.min(65,r.armor+d.bonus);
-    r.events.push({type:'siren'});
-  }
-  return false;
+const ink=0x191e35,steel=0x50586c,white=0xffefda,red=0xff493d,gold=0xffb02d;
+const degree=180/Math.PI;
+const paintFor={taxi:0xffb326,truck:0xeb903e,police:0x325086,van:0xdee0da};
+
+// The city clock pauses on the motorway, so use the light at the slip road
+// for the whole drive, the checkpoint, replays and the helicopter pickup.
+export function motorwayLight(city,sunset){
+  if(!Number.isFinite(city?.hour))return sunset;
+  const night=city.hour>=20||city.hour<6;
+  const rain=city.weather==='rain',overcast=rain||city.weather==='cloud';
+  if(night)return {...sunset,night,rain,overcast,sky:0x09132f,near:0x131b35,
+    fog:rain?0x354766:0x282e52,tower:0x212e49,band:rain?0x3b5072:0x463853,
+    cloud:0x23324f,road:0x22273c,base:0x141b2d,glint:0x4b6580};
+  if(overcast)return {...sunset,day:true,rain,overcast,sky:0x445d79,near:0x344460,
+    fog:0x849aae,tower:0x536e8b,band:0x9cb3c2,cloud:0x688297,glint:0x627989,road:0x33394d};
+  if(city.hour<7||city.hour>=17)return sunset;
+  return {...sunset,day:true,sky:0x246699,near:0x435573,tower:0x637b95,
+    fog:0xb5cbd4,band:0xb8e1ed,cloud:0xf3ebdb,road:0x434557,glint:0x716875};
 }
 
-export function roadView(d,still){
-  const x=path(d.z)+d.lane,t=slope(d.z),v=still?0:d.speed/40;
-  const pull=d.stopped?0:Math.min(1,(stop-d.z)/20);
-  const bump=roadImpact(d,still);
-  return {eye:[x-9*t,3.6+.35*pull+.09*bump,d.z-9.55+.53*bump],look:[x*(.29+.71*pull)+14*t,3.8-2.57*pull,d.z+10],
-    fov:51+6*v+1.6*bump,roll:d.steer*v*1.6+1.8*bump};
+// Rain lives in a small world-space volume around the moving camera. Wrap
+// at its edges so steering or ducking behind cover does not drag the drops.
+const wrap=(v,n)=>v-Math.floor(v/n)*n;
+export function motorwayRain(batch,camera,r,now){
+  const d=r.drive,t=d?.age??now;
+  if(d&&tunnel(d.z))return;
+  const eye=camera.getPosition(),f=camera.forward;
+  const cx=eye.x+f.x*8,cz=eye.z+f.z*8;
+  const speed=d?.speed||0;
+  const cap=Math.min(batch.limit-batch.count,r.stillCuts?40:120);
+  for(let i=0;i<cap;i++){
+    const x=wrap(i*9.6743+t*1.67-cx+10,20)-10;
+    const z=wrap(i*7.1922-cz+10,20)-10;
+    if((x+f.x*8)*f.x+(z+f.z*8)*f.z<1.8)continue;
+    const y=eye.y+wrap(i*5.736-t*(10.1+i%3),10)-5;
+    const worldX=cx+x,worldZ=cz+z;
+    if(d&&(tunnel(worldZ)||y<eye.y-(r.first?.68:3.93)))continue;
+    if(!d&&y<.2)continue;
+    const streak=r.stillCuts?.088:.134+i%3*.033;
+    batch.beam(worldX,y,worldZ,worldX-.021,y+streak,worldZ+streak*speed*.067,.014,i%5?0x81a1bd:0xc8dbe7);
+  }
 }
 
+export function roadView(d,still,first=false){
+  const road=profile(d.z),x=road.x+d.lane;
+  const bump=roadImpact(d,still),v=still?0:d.speed/40;
+  if(first){
+    const t=road.dx-.037*d.steer;
+    return {eye:[x+seat,road.y+1.54+.027*bump,d.z],look:[x+seat+16*t,road.y+.22+16*road.dy,d.z+16],
+      fov:64+2*v,roll:d.steer*v+1.35*bump,first:true};
+  }
+  // Keep both bumpers inside the frame as the car slows down. A small
+  // lateral dolly prepares the player's side of the rear-seat cut.
+  const turn=still?0:clamp(1-(stop-d.z)/38,0,1);
+  const pan=turn*turn*(3-2*turn);
+  const eyeZ=d.z-9.9+.29*bump;
+  const lookZ=d.z+11;
+  return {eye:[profile(eyeZ).x+d.lane+2.65*pan,road.y+3.86-9.9*road.dy+.073*bump,eyeZ],
+    look:[profile(lookZ).x+d.lane-1.17*pan,road.y+.62+11*road.dy,lookZ],
+    fov:52+5.6*v+1.7*bump,roll:d.steer*v*1.67+1.72*bump};
+}
 function roadImpact(d,still){
   const age=d.age-(d.stoppedAt??d.hitAt.at(-1)??-100);
   return still||age>.64||age<0?0:Math.sin(26*age)*Math.exp(-6*age)*(d.stopped?.38:1);
 }
 
-function car(Mesh,paint,truck=false,player=false){
+function car(Mesh,paint,truck=false,player=false,ride=null){
   const g=new Mesh();
   g.floor(0,.036,-.1,2.52,5,ink);
   g.box(0,.31,0,2.04,.66,4.41,paint,.55);
@@ -93,6 +95,35 @@ function car(Mesh,paint,truck=false,player=false){
     }
     g.box(0,.932,-1.664,1.936,.114,.995,paint);
     g.box(0,.972,1.693,1.914,.096,.886,paint);
+    g.box(0,.957,-2.106,1.98,.096,.22,ink);
+    g.box(0,1.049,-2.115,1.94,.043,.19,paint);
+    g.box(0,.788,-2.24,.34,.07,.049,steel);
+    g.box(0,.393,-2.309,1.12,.051,.027,steel);
+    for(const s of [-1,1]){
+      g.box(s*.64,.244,-2.275,.22,.102,.124,steel);
+      g.box(s*.64,.258,-2.345,.18,.075,.03,ink);
+      g.box(s*.18,.653,-2.278,.032,.052,.025,ink);
+      g.box(s*.081,.653,-2.278,.071,.052,.025,ink);
+    }
+    if(ride==='van'){
+      g.box(0,.932,-.899,2.02,1.299,2.606,paint);
+      for(const s of [-1,1]){
+        g.box(s*.49,1.433,-2.216,.754,.531,.056,0x23364d);
+        g.box(s*.12,1.112,-2.22,.12,.063,.036,steel);
+      }
+      g.box(0,.967,-2.212,.045,1.241,.033,ink);
+    }else if(ride==='truck'){
+      for(const s of [-1,1])g.beam(s*.92,.886,-.97,s*.18,2.45,-1.51,.112,gold);
+      g.box(0,2.43,-1.52,.59,.14,1.38,steel);
+      g.box(0,1.49,-2.21,.051,1,.05,ink);
+      g.box(0,1.34,-2.21,.35,.19,.16,gold);
+    }else if(ride==='police'){
+      g.box(.36,1.71,.12,.71,.187,.24,0x59afff);
+      g.box(-.36,1.71,.12,.71,.187,.24,red);
+    }else if(ride==='taxi'){
+      g.box(0,1.71,.13,.94,.314,.38,gold);
+      g.label('TAXI',0,1.86,-.07,.048,ink);
+    }
   }else{
     g.box(0,.96,.12,1.84,.74,2.38,paint);
     g.box(0,1.02,.12,1.886,.54,2.05,0x25364e);
@@ -101,7 +132,14 @@ function car(Mesh,paint,truck=false,player=false){
   }
   g.box(0,.386,-2.219,1.979,.172,.169,player?ink:steel);
   g.box(0,.59,-2.224,.57,.186,.09,white);
-  if(truck)g.box(0,.8,-.76,2.29,2.71,4.21,white,.47);
+  if(truck){
+    g.box(0,.8,-1.21,2.29,2.71,3.36,0xbfc8cf,.47);
+    g.box(0,.43,1.41,2.13,2.05,1.76,paint,.58);
+    g.box(0,1.43,2.31,1.93,.78,.081,0x203149);
+    g.box(0,1.49,2.37,.076,.72,.072,steel);
+    g.box(0,.75,2.31,1.34,.41,.14,ink);
+    for(const s of [-1,1])g.box(s*.861,.64,2.27,.386,.19,.238,white);
+  }
   for(const s of [-1,1]){
     if(!player)g.box(s*.77,.73,-2.21,.41,.13,.08,red);
     g.box(s*.706,.66,2.21,.49,.2,.092,white);
@@ -114,143 +152,203 @@ function car(Mesh,paint,truck=false,player=false){
   return g;
 }
 
-function roadworks(Mesh,show,lane,z){
+// The instruments and wheel share the car transform. A change of view,
+// incline or suspension travel never moves the driver relative to the dash.
+const seat=.27;
+function dashboard(Mesh,paint){
   const g=new Mesh();
-  for(let j=0;j<3;j++){
-    const x=(j-1)*1.08;
-    g.box(x,0,0,.85,1.24,.83,red);
-    g.box(x,.61,0,.87,.33,.86,white);
+  g.box(0,.672,1.48,2.05,.253,1.13,paint);
+  g.box(0,.914,2.021,2.011,.022,.06,0x304152);
+  for(const s of [-1,1]){
+    g.box(s*.691,.916,1.486,.14,.038,1.08,paint,.74);
+    g.box(s*.604,.923,1.494,.019,.014,1.009,0x405969);
+    g.beam(s*.973,.872,1.15,s*.872,2.115,.664,.071,ink);
+    g.box(s*1.135,1.084,1.09,.324,.199,.167,ink);
+    g.box(s*1.135,1.11,.996,.277,.142,.029,steel);
+    g.box(s*1.13,1.179,.979,.271,.061,.035,0x8494ac);
   }
-  g.box(0,1.28,0,3.01,1.68,.34,ink);
-  g.label(lane===-6?'<<':'>>',0,2.13,-.18,.244,gold);
-  const entity=show(g,'A7 · Baustelle');
-  entity.setPosition(path(z)+lane,0,z);
-  entity.setEulerAngles(0,Math.atan(slope(z))*57.296,0);
-  return entity;
+  // Two recessed clocks, a row of vents and the lower windscreen seal.
+  g.box(0,.49,.901,2.15,.53,.36,ink);
+  g.box(0,1.011,1.084,2.144,.032,.09,0x3b4055);
+  g.box(0,1.038,1.118,2.144,.025,.034,ink);
+  g.box(0,.941,.709,2.08,.018,.06,steel);
+  g.box(seat,.79,.927,.602,.388,.24,0x23283f);
+  g.box(seat,1.166,.924,.49,.043,.236,0x363d53);
+  g.box(seat,.93,.799,.55,.244,.041,0x11162a);
+  for(let i=0;i<4;i++){
+    g.box(seat-.538,.911+i*.026,.711,.232,.014,.055,steel);
+    g.box(seat+.456,.911+i*.026,.711,.149,.014,.055,steel);
+  }
+  for(const side of [-1,1]){
+    const x=seat+.077*side;
+    for(let n=0;n<19;n++){
+      const a=Math.PI*(n/12-.75);
+      g.box(x+Math.sin(a)*.063,1.084+Math.cos(a)*.06,.775,.009,n%3?.007:.014,.008,
+        n>=15?red:n%3?0x668698:0x7ce6cf);
+    }
+    g.box(x,1.082,.75,.019,.019,.018,steel);
+  }
+  return g;
+}
+function steeringWheel(Mesh,shirt){
+  const g=new Mesh();
+  const pt=(a,r,z)=>[Math.sin(a)*r,Math.cos(a)*r,z];
+  for(let i=0;i<32;i++){
+    const a=(i-.5)*Math.PI/16,b=(i+.5)*Math.PI/16;
+    const c=i===0?gold:ink;
+    g.quad(pt(a,.228,-.023),pt(b,.228,-.023),pt(b,.188,-.023),pt(a,.188,-.023),c);
+    g.quad(pt(a,.228,.021),pt(b,.228,.021),pt(b,.228,-.023),pt(a,.228,-.023),i===0?gold:0x454e62);
+    g.quad(pt(a,.188,-.023),pt(b,.188,-.023),pt(b,.188,.021),pt(a,.188,.021),0x101326);
+  }
+  g.box(0,-.064,0,.416,.048,.037,ink);
+  g.box(0,-.086,-.006,.123,.091,.052,0x2e334c);
+  g.box(0,-.026,-.038,.042,.023,.012,gold);
+  // Thumb inside the rim, knuckles on top, cuff ending behind the wrist.
+  for(const s of [-1,1]){
+    g.box(s*.242,-.233,-.057,.115,.25,.115,shirt);
+    g.box(s*.242,-.026,-.055,.117,.018,.122,0x404558);
+    g.box(s*.222,-.006,-.044,.101,.042,.116,0x252c46);
+    g.box(s*.21,.023,-.029,.087,.073,.091,0xd98c61);
+    g.box(s*.192,.068,-.018,.087,.062,.098,0xf4ad72);
+    for(let j=0;j<3;j++)g.box(s*(.160+.026*j),.112-j*.006,-.013,.023,.04,.103,0xffc782);
+    g.box(s*.144,.066,-.048,.045,.044,.061,0xf4ad72);
+    g.box(s*.139,.092,-.067,.026,.019,.024,0xffcf93);
+  }
+  return g;
+}
+function instruments(Mesh,show,dash,r,p){
+  const wheel=show(steeringWheel(Mesh,shirtColor(r.outfit)),'A7 · Lenkrad',undefined,dash);
+  wheel.setLocalPosition(seat,1.102,.652);
+  const needles=[-1,1].map(side=>{
+    const g=new Mesh();
+    g.box(0,0,0,.008,.059,.006,side<0?gold:0xfa614d);
+    const hand=show(g,'A7 · Zeiger',undefined,dash);
+    hand.setLocalPosition(seat+side*.077,1.092,.758);
+    return hand;
+  });
+  let wiper;
+  if(p.rain&&!r.stillCuts){
+    const g=new Mesh();
+    g.box(.168,0,0,.351,.012,.014,steel);
+    g.box(.478,.007,.009,.499,.016,.027,ink);
+    wiper=show(g,'A7 · Wischer',undefined,dash);
+    wiper.setLocalPosition(seat-.421,1.059,1.136);
+  }
+  return d=>{
+    wheel.setLocalEulerAngles(0,0,32*d.steer);
+    const speed=clamp(d.speed/46,0,1);
+    needles[0].setLocalEulerAngles(0,0,270*speed-135);
+    needles[1].setLocalEulerAngles(0,0,215*speed+(d.braking?0:22)-115);
+    if(wiper){
+      const phase=tunnel(d.z)?0:Math.min(1,(d.age%2.45)/1.08);
+      wiper.setLocalEulerAngles(0,0,34-34*Math.cos(phase*2*Math.PI));
+    }
+  };
 }
 
-function carriageway(g,p){
-  for(let z=-488;z<0;z+=4){
-    const m=z+2;
-    g.floor(0,0,m,20,4,p.road);
-    if(z<-28){
-      g.box(0,0,m,.56,.86,4,steel);
-      g.box(0,.86,m,.61,.08,4,white);
+function obstacle(Mesh,b){
+  const g=new Mesh(),arrow=b.lane===-6?'<<':'>>';
+  if(b.kind==='work'){
+    for(let j=-1;j<2;j++){
+      g.box(j*1.08,0,0,.87,1,.83,red);
+      g.box(j*1.08,.51,0,.91,.28,.86,white);
     }
+    g.box(0,1.03,0,3.1,1.87,.31,ink);
+    g.label(arrow,0,1.97,-.177,.264,gold);
+  }else if(b.kind==='freight'){
+    g.box(0,.35,.12,2.34,.61,6.39,ink);
+    g.box(0,.91,.45,2.35,1.71,5.76,0x316286);
+    g.box(0,.934,-.76,2.56,2.84,4.98,0xd1dbe0);
+    g.box(0,1.38,-3.257,2.47,1.75,.081,0x205268);
+    g.label(arrow,0,2.28,-3.311,.229,white);
     for(const s of [-1,1]){
-      if(z<-28)g.floor(s*.7,.014,m,.12,4,gold);
-      g.floor(s*4,.012,m,.135,2.05,white);
-      g.floor(s*8,.012,m,.17,4,white);
-      g.box(s*9.85,-1,m,.42,1.76,4,steel);
-      g.box(s*9.85,.76,m,.44,.16,4,white);
-      g.box(s*9.85,.911,m,.14,.36,.14,steel);
-      g.box(s*9.85,1.26,m,.17,.17,.16,s>0?gold:red);
-      if(z%24===0){
-        g.box(s*9.86,.84,m,.21,6.68,.21,steel);
-        g.beam(s*9.86,7.39,m,s*7.21,8.4,m,.19,steel);
-        g.box(s*7,8.18,m,1.25,.19,.38,white);
-      }
+      for(const k of [-2.02,-1.12,2.4])g.box(s*1.009,.013,k,.415,.86,.762,ink);
+      g.box(s*.96,.7,-3.228,.51,.27,.19,red);
+      g.box(s*.95,3.59,-3.29,.27,.126,.13,gold);
     }
-  }
-  for(const z of [-426,-306,-184,-79]){
-    for(const s of [-1,1])g.box(s*9.12,0,z,.38,8,.43,green);
-    g.box(0,7.65,z,18.4,.43,.48,steel);
-    g.box(-4.6,5.38,z,8.65,3.12,.4,white);
-    g.box(-4.6,5.48,z-.16,8.45,2.92,.28,z===-79?0x862b33:green);
-    g.label(z===-79?'STOP':'A7 INVER',-4.6,7.45,z-.324,.227,white);
-    for(const x of [-2.35,-6.85]){
-      const c=z===-79?red:0x8affde;
-      for(const side of [-1,1])g.beam(x+.34*side,6.28,z-.34,x,5.92,z-.34,.14,c);
-      g.box(x,6,z-.34,.132,.53,.07,c);
+  }else{
+    g.floor(0,.022,0,2.8,1.8,ink);
+    for(let i=0;i<3;i++){
+      const x=i===2?0:i===1?.7:-.75,y=i===2?1.29:.07;
+      g.box(x,y,0,1.34,1.22,1.42,i===2?0xd88736:0xc25536);
+      for(const s of [-1,1])g.box(x+s*.38,y,.01,.097,1.24,1.46,0xffd78f);
     }
+    g.label(arrow,0,1.93,-.745,.139,ink);
   }
-  // The western arch frames the final run. Coloured markers continue
-  // into the matching towers on the far side of the stop line.
-  for(const z of [-278,-246]){
-    for(const s of [-1,1]){
-      g.box(11*s,-11,z,2.4,31,2.32,green);
-      g.box(11*s,20,z,.55,.59,.55,red);
-      for(let n=1;n<6;n++)for(const sign of [-1,1])
-        g.beam(11*s,19-n*.56,z,11*s,.72,z+sign*n*3,.13,0xedbd9a);
-    }
-    g.box(0,14,z,22,1.2,1.2,green);
-    g.box(0,14.07,z-.633,22,.12,.19,0x5affda);
-  }
-  for(const [z,lane] of closures){
-    for(let j=0;j<6;j++){
-      const x=lane+(lane===-6?-1:1)*(1.6-j*.62),a=z-15+j*2;
-      g.box(x,0,a,.47,.16,.47,ink);
-      g.box(x,.16,a,.32,.45,.32,0xff7536);
-      g.box(x,.56,a,.33,.18,.33,white);
-      g.box(x,.74,a,.26,.22,.26,red);
-    }
-    for(let i=0;i<3;i++)g.floor(lane,.023,z-20-i*2,3.43,.45,gold);
-  }
-  for(let i=0;i<g.positions.length;i+=3)g.positions[i]+=path(g.positions[i+2]);
-  g.floor(-16,-11,-265,322,460,0x234d68);
-  for(let i=0;i<200;i++){
-    const x=27+Math.sin(i*2.1)*17;
-    const z=-50-(i*19)%418;
-    if(i%7===0)g.box(x+15,-11,z,8,12+(i%20),12,p.tower);
-    g.floor(i%2?x:-x-39,-10.9,z,3+i%7,.42,i%3?p.glint:0xe29789);
-  }
-  g.floor(-4,.031,-1.6,8,.44,white);
-  for(let i=0;i<5;i++)g.floor(-4,.027,-14-i*2,8,.27,gold);
-  for(const x of [-9,1.74,9]){
-    g.box(x,0,-.39,.71,2.31,.82,ink);
-    g.box(x,1.92,-.39,.75,.23,.86,white);
-    g.box(x,2.34,-.39,.51,.36,.54,red);
-  }
+  return g;
 }
 
 export function motorwayArt(Mesh,show,r,p){
-  const road=new Mesh();
-  carriageway(road,p);
-  show(road,'A7 · Küstenautobahn');
-  const coupe=show(car(Mesh,r.inver.paint,false,true),'A7 · Westkai');
+  const road=viaduct(Mesh,show,p);
+  const paint=r.inver.paint??paintFor[r.inver.ride]??0xe35549;
+  const coupe=show(car(Mesh,paint,false,true,r.inver.ride),'A7 · Westkai');
   coupe.setLocalScale(.92,.9,.91);
-  coupe.setPosition(-6,0,stop);
-  const traffic=r.drive?[gold,white,0x3d90be,red].map((paint,i)=>show(car(Mesh,paint,i===1),'A7 · Gegenverkehr')):[];
-  const works=r.drive?closures.map(([z,x])=>roadworks(Mesh,show,x,z)):[];
+  const dash=r.drive&&show(dashboard(Mesh,paint),'A7 · Armaturen');
+  const controls=dash&&instruments(Mesh,show,dash,r,p);
+  const traffic=r.drive?[gold,white,0x3d90be,red,0x54b1a4,white].map((paint,i)=>show(car(Mesh,paint,i%3===1),'A7 · Gegenverkehr')):[];
+  const works=new Map();
   let active=!!r.drive;
   return (d,loose,now)=>{
-    if(active&&!d){active=false;for(const v of [...traffic,...works])v.destroy();}
-    if(d){
-      const x=path(d.z)+d.lane;
-      const jolt=roadImpact(d,r.stillCuts), yaw=Math.atan(slope(d.z)-.125*d.steer);
-      coupe.setPosition(x,.035*Math.abs(jolt),d.z);
-      coupe.setEulerAngles((d.braking&&d.speed>3?.85:0)+3.6*jolt,yaw*57.296,-1.94*d.steer+1.86*jolt);
-      // Occupants belong to the driving sequence only. They leave the car
-      // before the playable bridge section, even on checkpoint reloads.
-      const detail=(side,h,z,w,a,b,color)=>loose.box(x+side*Math.cos(yaw)+z*Math.sin(yaw),h,d.z+z*Math.cos(yaw)-side*Math.sin(yaw),w,a,b,color);
-      detail(.42,1.18,.26,.386,.204,.359,ink);
-      detail(.42,1.34,.26,.396,.128,.383,red);
-      detail(.42,1.408,.26,.322,.055,.29,red);
-      detail(.42,1.331,.042,.155,.028,.017,gold);
-      detail(-.09,1.088,-.744,.631,.13,.29,0xe86f3a);
-      detail(-.16,1.146,-.733,.44,.078,.21,0xff9151);
-      for(const [i,sign] of works.entries()){
-        const [z,offset]=closures[i];
-        sign.enabled=d.z<z+13&&z-d.z<155;
-        if(!sign.enabled||d.hitAt[i]==null)continue;
-        const t=clamp((d.age-d.hitAt[i])/.21,0,1);
-        sign.setPosition(path(z)+offset+(offset===-6?-1:1)*2*t,.45*t,z+3.1*t);
-        sign.setEulerAngles(86*t,0,0);
+    road(d);
+    if(!d){
+      if(active){
+        active=false;
+        for(const v of [...traffic,...works.values(),dash])v.destroy();
+        works.clear();
       }
-      for(const [i,v] of traffic.entries()){
-        const z=-42-((d.age*27+i*124)%490);
-        v.enabled=Math.abs(z-d.z)<147;
-        if(v.enabled){
-          v.setPosition(path(z)+(i%2?2:6),0,z);
-          v.setEulerAngles(0,180+Math.atan(slope(z))*57.296,0);
+      // The parked vehicle remains where it actually stopped, also after
+      // coming out of the cockpit instead of the chase camera.
+      coupe.enabled=true;
+      coupe.setPosition(r.inver.parked,0,stop);
+      coupe.setEulerAngles(0,0,0);
+    }else{
+      const {x:mid,y,dx,dy}=profile(d.z),x=mid+d.lane;
+      const jolt=roadImpact(d,r.stillCuts),yaw=Math.atan(dx-.124*d.steer),pitch=-Math.atan(dy);
+      coupe.enabled=!r.first;dash.enabled=r.first;
+      const vehicle=r.first?dash:coupe;
+      vehicle.setPosition(x,y+.035*Math.abs(jolt),d.z);
+      vehicle.setEulerAngles(pitch*degree+(d.braking&&d.speed>3?.85:0)+3.6*jolt,(r.first?Math.atan(dx-.037*d.steer):yaw)*degree,-1.94*d.steer+1.86*jolt);
+      if(r.first)controls(d);
+      else{
+        const detail=(side,h,z,w,a,b,color)=>loose.box(x+side*Math.cos(yaw)+z*Math.sin(yaw),y+h+z*dy,d.z+z*Math.cos(yaw)-side*Math.sin(yaw),w,a,b,color);
+        detail(.42,1.13,.14,.375,.218,.355,ink);
+        detail(.42,1.252,.14,.384,.122,.359,red);
+        detail(.42,1.331,.14,.324,.055,.292,red);
+        detail(.42,1.25,-.053,.155,.028,.017,gold);
+        detail(-.09,1.088,-.744,.631,.13,.29,0xe86f3a);
+        detail(-.16,1.146,-.733,.44,.078,.21,0xff9151);
+        if(d.braking){
+          for(const side of [-1,1])detail(side*.68,.717,-2.091,.339,.096,.079,0xff9981);
+          detail(0,1.405,-1.006,.404,.053,.063,0xff9981);
         }
       }
-      if(d.braking){
-        for(const side of [-1,1])detail(side*.68,.717,-2.091,.339,.096,.079,0xff9981);
-        detail(0,1.405,-1.006,.404,.053,.063,0xff9981);
+      for(const [i,b] of hazards.entries()){
+        if(!b.lane)continue;
+        const z=obstacleZ(b,d),age=d.age-d.hitAt[i];
+        if(z<d.z-23||z>d.z+184||age>1.53){
+          if(works.has(i)){works.get(i).destroy();works.delete(i);}
+          continue;
+        }
+        if(!works.has(i))works.set(i,show(obstacle(Mesh,b),'A7 · '+b.kind));
+        const prop=works.get(i),road=profile(z);
+        const t=clamp((age||0)/.31,0,1),heavy=b.kind==='freight';
+        const side=b.lane===-6?-1:1;
+        prop.setPosition(road.x+b.lane+side*t*(heavy?1.84:2.4),road.y+.42*t,z+(heavy?7:3.1)*t);
+        prop.setEulerAngles(-degree*Math.atan(road.dy)+(heavy?0:73*t),degree*Math.atan(road.dx)+(heavy?-8:42)*side*t,0);
+      }
+      for(const [i,v] of traffic.entries()){
+        // Wrap only beyond both ends of the visible road, never in the
+        // driver's near field. A 510 m window covers six staggered cars.
+        const z=d.z+242-((d.age*27+i*85+(d.z+2048))%510);
+        v.enabled=z<-34&&z>d.z-18&&z<d.z+188;
+        if(v.enabled){
+          const q=profile(z);
+          v.setPosition(q.x+(i%2?2:6),q.y,z);
+          v.setEulerAngles(degree*Math.atan(q.dy),180+degree*Math.atan(q.dx),0);
+        }
       }
     }
-    for(const x of [-9,1.74,9]){
+    if(!d||d.z>-140)for(const x of [-9,1.74,9]){
       const flash=r.stillCuts||Math.sin((d?.age??now)*7+x)>0;
       loose.box(x,2.6,-.76,.41,.27,.13,flash?gold:red);
     }

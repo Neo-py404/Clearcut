@@ -45,7 +45,13 @@ export function focusReady(s){
   return canLeap(s)&&!doorCleared(s)&&!s.jumpAge&&!(s.focusUntil>s.time);
 }
 export function cityStepTime(s,input,dt){
-  if(s.leap&&(!s.jumpAge||!canLeap(s)))s.leap=null;
+  // Eligibility is a takeoff check. Passing within conversation range,
+  // a fresh movement gesture or an empty magazine must not cut the arc.
+  // Still respect death, an explicit holster and real scene changes.
+  if(s.leap&&(!s.jumpAge||!s.aiming||s.rating!=='brutal'||s.defeat||s.detained||s.arrest||
+    s.emergency||s.knockedAt!=null||s.swimming||s.inCar||s.jail||s.plunge||s.onTrain||
+    s.busRide||s.climb||s.crossing||s.swing||s.scoped||s.seat||s.ferry||
+    !['raid','free'].includes(s.film?.scene)))s.leap=null;
   if(input.jump&&!s.jumpHeld&&focusReady(s)){
     launchFocus(s,input.strafe);
     s.focusUntil=s.time+(s.film?.scene==='raid'?1.42:4.9);
@@ -82,3 +88,4 @@ export function aimHeight(s,d,base){
   return base+1.61+jumpLift(s)-((.48+s.aimPitch*9)/13.89+sightDrop(s))*(d-.11);
 }
 export const focusStrength=s=>s.leap?Math.sin(Math.PI*clamp(s.leap.elapsed/focusSpan)):0;
+export const dodgingShot=s=>!!s.leap&&s.jumpY>.69&&s.leap.elapsed<=focusSpan;

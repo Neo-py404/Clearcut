@@ -225,6 +225,37 @@ function counterView(r,frame){
   }
   return null;
 }
+// A bridge dodge stays with the player until their feet touch down. Following
+// a fast tracer to its target used to cut the flip off halfway through.
+function bridgeDodge(r,frame){
+  const pose=counterPose(r),live=playView(r,frame);
+  const settle=smooth((pose.progress-.68)/.32);
+  const weight=smooth(r.reflex.elapsed/.24)*(1-settle);
+  if(weight<.001)return live;
+  const arc=pose.acting?sin(PI*pose.progress):0;
+  const arm=3.91+arc*.72+clamp(1.05-(frame.aspect??1.6))*1.23;
+  const h=eyeHeight(r);
+  const dx=live.eye[0]-r.x,dz=live.eye[2]-r.z;
+  const initial=Math.atan2(dx,dz);
+  const base=live.first?r.heading+PI:initial;
+  const bearing=base+pose.side*(.68+.77*arc)*weight;
+  const u=sin(bearing),v=cos(bearing);
+  const height=1.92+arc*(pose.flip?.53:-.69)-.22*pose.duck;
+  const desired=Math.hypot(dx,dz)*(1-weight)+arm*weight;
+  const rise=live.eye[1]*(1-weight)+height*weight-h;
+  let reach=blockRay(r,r.x,h,r.z,u,rise/desired,v,desired).d;
+  for(const [p,a,lo,hi] of [[r.x,u,-r.site.width/2,r.site.width/2],[r.z,v,.06,r.site.length]]){
+    if(p+a*reach<lo||p+a*reach>hi)reach=Math.min(reach,((a<0?lo:hi)-p)/a);
+  }
+  if(reach<desired)reach=Math.max(0,reach-.19);
+  if(reach<.41)return live;
+  const aim=[r.x+sin(pose.h)*.81,1.28+arc*(pose.flip?.91:.02)+.76*pose.hurdle-.42*pose.slide,r.z+cos(pose.h)*.81];
+  const eye=[r.x+u*reach,h+rise*reach/desired,r.z+v*reach];
+  const look=aim.map((n,i)=>n*weight+live.look[i]*(1-weight));
+  const fov=live.fov*(1-weight)+(55+8*arc+23*(1-reach/desired))*weight;
+  return {...shot(eye,look,fov,pose.side*weight*(1.5-4*arc)),first:reach<1.03};
+}
+
 // Both camera and model use this flight path, including the reduced-motion shot.
 export function inverFlight(r){
   if(r.cine?.kind==='lift'){
@@ -232,16 +263,22 @@ export function inverFlight(r){
     const lift=clamp((t-.29)/.71)**2;
     return {x:1.22+lift*3.9,y:3.37+lift*6.9,z:50+lift*2.7,yaw:0};
   }
-  const t=r.cine?.kind==='pickup'?r.stillCuts?.58:clamp(r.cine.elapsed/r.cine.duration):1;
-  const a=1-smooth(t), bob=r.stillCuts?0:sin(Math.max(0,r.clock-r.inver.arrival)*2.2)*.09;
-  return {x:1.22+7.6*a,y:3.37+10.6*a+bob,z:50+7.4*a,yaw:-23*a};
+  // Start outside the far skyline during Brandt's wave. Continue from
+  // that exact point when the last guard drops, even on a very fast clear.
+  const arriving=r.inver.arrival===null,pickup=r.cine?.kind==='pickup';
+  const t=arriving?0:pickup?r.stillCuts?.58:clamp(r.cine.elapsed/r.cine.duration):1;
+  const lead=r.clock-r.inver.approachAt+(pickup?r.cine.elapsed:0);
+  const approach=1-smooth(lead/7.6),a=1-smooth(t);
+  const bob=r.stillCuts||arriving?0:sin((r.clock-r.inver.arrival)*2.2)*.09;
+  return {x:1.22+(7.6+approach*14)*a,y:3.37+(10.6+approach*24)*a+bob,z:50+(7.4+approach*91)*a,yaw:-23*a};
 }
 
 export function viewShot(r,frame){
   frame.outro=null;
-  if(r.drive)return roadView(r.drive,r.stillCuts);
+  if(r.drive)return roadView(r.drive,r.stillCuts,r.first);
   if(frame.preview)return preview(r,r.stillCuts?0:frame.time);
   if(r.reflex&&!r.stillCuts&&r.cutMode!=='off'){
+    if(r.inver&&!['kick','follow'].includes(r.reflex.kind))return bridgeDodge(r,frame);
     const take=counterView(r,frame);
     if(take)return take;
   }
@@ -288,9 +325,23 @@ export function viewShot(r,frame){
       const c={...r.cine,elapsed:r.cine.duration*.58};
       return scene({...r,cine:c});
     }
+    if(r.inver&&r.cine.elapsed>r.cine.duration*.76){
+      // Match cut to the current shoulder/eye and ease out on the same
+      // bearing. Use the live, cover-tested arm instead of a canned angle.
+      const live=playView(r,frame),actor=[r.x,eyeHeight(r),r.z];
+      const close=1-smooth((r.cine.elapsed/r.cine.duration-.76)/.24);
+      const f=close*(live.first?0:.36);
+      live.eye=live.eye.map((v,i)=>v+(actor[i]-v)*f);
+      live.fov-=close*(live.first?13:7);
+      return live;
+    }
     return scene(r);
   }
-  const u=sin(r.reflex?.heading??r.heading),v=cos(r.reflex?.heading??r.heading),h=eyeHeight(r),s=r.reflex?-.04:aimSlope(r);
+  return playView(r,frame);
+}
+function playView(r,frame){
+  const facing=r.inver?null:r.reflex;
+  const u=sin(facing?.heading??r.heading),v=cos(facing?.heading??r.heading),h=eyeHeight(r),s=facing?-.04:aimSlope(r);
   const f=r.stillCuts?0:focusStrength(r);
   const roll=r.stillCuts?0:sin(PI*clamp((r.rollUntil-r.clock)/.423));
   const kick=r.stillCuts?0:Math.sin(PI*clamp((r.time-r.lastShot)/(r.life.item==='mg'?.087:.18)));
@@ -299,7 +350,7 @@ export function viewShot(r,frame){
   const spin=r.stillCuts?0:sin(PI*spinProgress(r));
   const stumble=r.inver&&!r.stillCuts?sin(PI*clamp((r.clock-r.inver.closeAt)/1.7)):0;
   const bank=roll*8*(r.rollDir||0)+f*(r.leap?.side||0)*4.6+shock*1.4+spin*3*(r.leap?.spin?.side||0)-stumble*5;
-  if(r.first&&(!r.leap||r.stillCuts)&&!r.reflex){
+  if(r.first&&(!r.leap||r.stillCuts)&&!facing){
     return {...shot([r.x,h,r.z],target,(frame.precise?46:67)-kick*.96,bank),first:true};
   }
   // Pull the view in along the actual shoulder-to-eye ray. The avatar can
@@ -329,6 +380,10 @@ export function operationCamera(pc,camera){
   function update(r,frame){
     frame.aspect=camera.camera.aspectRatio||1.6;
     const {eye,look,fov,roll,first}=viewShot(r,frame);
+    // Preserve depth precision for signs and road markings almost 2 km
+    // from origin. Restore the close-up plane for first-person combat.
+    const near=r.drive?(first?.26:.72):.071;
+    if(camera.camera.nearClip!==near)camera.camera.nearClip=near;
     camera.setPosition(...eye);
     camera.lookAt(...look);
     if(roll&&!r.stillCuts)camera.rotateLocal(0,0,roll);

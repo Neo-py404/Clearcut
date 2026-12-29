@@ -1,6 +1,7 @@
 import { surfaceHeight, trainAt } from './island.mjs';
 import { carriage } from './island-art.mjs';
 import { passengerBus } from './fleet-art.mjs';
+import { riderAct } from './passenger-life.mjs';
 
 const degrees=180/Math.PI;
 const ramp=x=>Math.max(0,Math.min(x,1));
@@ -93,9 +94,11 @@ export function transitFigures(s,first=false) {
   const add=(id,variant,x,z,heading,pose,hero=false)=>{
     if(hero && first)return;
     const [wx,y,wz]=point(x,.014,z);
-    figures.push({id:'transit-'+id,x:wx,y,z:wz,heading:s.heading+heading,
+    const actor={id:'transit-'+id,x:wx,y,z:wz,heading:s.heading+heading,
       kind:hero?'player':'person',variant,pose,emotion:'neutral',emotionAge:0,
-      outfit:hero?outfit:undefined,speed:pose==='walk'?1.85:0});
+      outfit:hero?outfit:undefined,speed:pose==='walk'?1.85:0};
+    const arriving=train?train.remaining<2.5||!!train.stop:s.busRide.atStop||s.busRide.requested;
+    figures.push(riderAct(s,actor,train?Math.sign(z*x):-Math.sign(x),variant,id==='guest',arriving));
   };
   add('driver',4,train ? -.34 : .39,train?2.95:2.66,0,'helm',s.cab);
   const age=s.time-(s.transitAt??-5);
@@ -115,13 +118,13 @@ export function transitFigures(s,first=false) {
     board('hero',0,side*(train?1:.714),heroZ,walk,true);
   }
   // A passenger walks to the opposite end at each new stop.
-  const dwell=train?train.stop?10-train.remaining:20:s.busRide.atStop?5-(s.busRide.leaveAt-s.time):20;
+  const dwell=train?train.stop?10-train.remaining:20:s.busRide.atStop?(s.busRide.dwell||5)-(s.busRide.leaveAt-s.time):20;
   const walk=age<5?age:dwell>=5?5:Math.abs(dwell-1.82);
-  board('reader',7,train?-1:.714,train?1.99:1.7,walk);
+  board('reader',7,train?-1:.714,train?-1.74:1.7,walk);
   if(train) {
     add('tourist',6,-1,-2.92,Math.PI/2,'sit');
     add('local',2,1,2.93,-Math.PI/2,'sit');
-    add('guest',5,-1,-1.72,Math.PI/2,'sit');
+    add('guest',5,-1,1.96,Math.PI/2,'sit');
   } else {
     add('tourist',6,.714,-2.94,0,'sit');
     add('local',2,-.714,.54,0,'sit');
@@ -161,7 +164,7 @@ export function createTransitArt(pc,app,root,material,Geometry) {
     model.setEulerAngles(-pitch*degrees,s.heading*degrees,0);
     ceiling.enabled=first;
     const dwell=shift?shift.held:train?train.stop && train.remaining:s.busRide.atStop && s.busRide.leaveAt-s.time;
-    const duration=shift?4:train?10:5;
+    const duration=shift?4:train?10:s.busRide?.dwell||5;
     const opening=dwell?ease(Math.min(dwell,duration-dwell)*(shift?5:1.85)):0;
     const pad=shift?shift.steps[shift.index].platform:train?.stop;
     for(const {side,node} of doors){

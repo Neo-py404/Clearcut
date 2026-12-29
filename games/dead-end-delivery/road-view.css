@@ -4,6 +4,11 @@
 #rear-view.in-cabin::before { content:''; position:absolute; bottom:calc(100% + 6px); left:calc(50% - 23px); width:46px; height:165px; clip-path:polygon(30% 0,70% 0,70% 88%,100% 94%,100% 100%,0 100%,0 94%,30% 88%); background:linear-gradient(90deg,#24233a 35%,#495365 35% 43%,#171727 43% 65%,#24233a 65%); }
 @media(min-width:1000px) and (min-height:491px) {
   #rear-view { left:min(50%,calc(100% - 667px)); top:max(31px,calc(env(safe-area-inset-top) + 20px)); width:clamp(235px,25vw,322px); }
+  .hud:has(#mouse-view:not([hidden])) #rear-view {
+    --mirror-size:clamp(120px,calc(100vw - 905px),322px);
+    left:min(50%,calc(100% - 648px - var(--mirror-size) / 2));
+    width:var(--mirror-size);
+  }
 }
 #car-target { position:absolute; top:calc(50% + 37px); left:50%; transform:translateX(-50%); padding:6px 10px 9px; background:#0f1729e8; color:#f6faff; min-width:126px; border-radius:7px; text-align:center; font-size:.83rem; pointer-events:none; z-index:1; }
 #car-target span { display:block; margin-top:5px; background:linear-gradient(to right,var(--vehicle-tint,#66e2ba) var(--health),#475069 var(--health)); height:5px; border-radius:2px; }
@@ -51,6 +56,18 @@
   background:linear-gradient(to right,var(--colour,#70e3bb) var(--remaining),#43526c var(--remaining));
 }
 #travel-fuel { --colour:#ffcc63; }
+#fuel-guide {
+  pointer-events:auto; touch-action:manipulation; display:flex; align-items:center; gap:7px;
+  min-height:44px; min-width:44px; padding:6px 11px; margin-top:5px; border-radius:10px;
+  border:1px solid #ffde87; color:#251a23; background:#ffcb63;
+  box-shadow:0 2px 0 #7f432c; font-weight:850; font-size:.8rem; font-variant-numeric:tabular-nums;
+}
+#fuel-guide[aria-pressed=true] { background:#182638; border-color:#70e3bb; color:#84f3cf; box-shadow:0 2px 0 #0c1429; }
+#fuel-guide svg { width:19px; height:19px; flex:none; }
+#fuel-guide:focus-visible { outline:3px solid white; outline-offset:2px; }
+@media(max-height:490px) {
+  #fuel-guide { position:absolute; top:0; left:calc(100% + 4px); padding:5px 7px; min-width:96px; font-size:.71rem; }
+}
 #travel .travel-gauge.critical { --colour:#ff6a4c; color:#ffac96; }
 @media(max-width:950px),(max-height:540px) {
   #travel { gap:3px 8px; padding:5px 7px; font-size:.74rem; }

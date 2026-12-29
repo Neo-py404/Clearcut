@@ -135,6 +135,7 @@ slate('Unterwegs',[
   ['taxi','Letzte Meter nach der Taxifahrt','pull',1.1,69,136,'wave'],
   ['coach','Der Bus hält','wide',1.29,53,125,'stretch'],
   ['platform','Ankunft am Bahnsteig','rise',1.38,-146,-79,'glance'],
+  ['train-brake','Funken auf den Schienen','wide',1.48,31,89],
   ['cable-car','Bergstation erreicht','vista',2.12,128,192,'survey'],
   ['ferry','Am anderen Ufer','reveal',1.86,64,24,'wave','','spray']
 ]);

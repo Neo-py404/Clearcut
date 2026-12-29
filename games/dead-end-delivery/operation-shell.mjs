@@ -20,7 +20,8 @@ export function mountOperations(ctx,id){
   const guard=new AbortController();
   const on=(target,type,fn,flags={})=>target.addEventListener(type,fn,{...(flags===true?{capture:true}:flags),signal:guard.signal});
   const config={touch:ctx.touch,details:prefs.graphicHits!==false,cuts:prefs.cuts,mode:'action',sound:ctx.enabled&&sound.supported,
-    difficulty:prefs.difficulty,paint:profile?.parked?.paint,
+    difficulty:prefs.difficulty,paint:profile?.parked?.paint,ride:profile?.parked?.rideType,
+    first:ctx.first,entrySpeed:ctx.entrySpeed,
     supported:sound.supported,voice:ctx.voice&&ctx.voiceAvailable,voiceAvailable:ctx.voiceAvailable,
     autoFocus:prefs.autoFocus!==false,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
     outfit:profile?.outfit};
@@ -89,7 +90,7 @@ export function mountOperations(ctx,id){
     lastLine=null;
     r=createOperation(site,{...config,intro:false,practice,variation:visits.get(site)||0,
       motorway:story&&profile.film.inver.bridge===false,cleared:story?profile.film.inver.cleared:0});
-    art=createStageArt(pc,app,r);
+    art=createStageArt(pc,app,r,profile);
     result=null;playingReel=false;activeScene=null;
     elapsed=0;readout='';sprint=false;
     ui.buttons.sprint.setAttribute('aria-pressed','false');
@@ -145,6 +146,12 @@ export function mountOperations(ctx,id){
     if(screen==='highlight'){endHighlight();return;}
     if(screen==='play'||screen==='film')mode('pause');
     release();
+  }
+  function rememberView(){
+    // Read the player's camera toggle from the simulation, never the temporary
+    // close-up used for a roll, shot, replay, or a wall behind the vehicle.
+    config.first=r.first;
+    ctx.setViewPreference?.(r.first);
   }
   function exit(won=false){
     if(closed)return;
@@ -215,8 +222,10 @@ export function mountOperations(ctx,id){
     if(screen!=='play'&&screen!=='film')return;
     elapsed+=dt;
     const input=keys();pending={};
+    const wasFirst=r.first;
     if(story){
       stepOperation(r,input,dt);
+      if(input.view&&r.first!==wasFirst)rememberView();
       for(const event of r.events){
         if(event.type==='checkpoint')ctx.checkpoint(event.cleared);
         if(event.type==='bridge'){
@@ -234,7 +243,10 @@ export function mountOperations(ctx,id){
         }
       }
       if(r.phase==='won'){exit(true);return;}
-    }else recorder.step(r,input,dt);
+    }else {
+      recorder.step(r,input,dt);
+      if(input.view&&r.first!==wasFirst)rememberView();
+    }
     if(!playingReel&&r.phase==='won'&&!result){
       result=settleOperation(r.practice?null:profile,r);
       if(profile&&result&&!r.practice)ctx.save();

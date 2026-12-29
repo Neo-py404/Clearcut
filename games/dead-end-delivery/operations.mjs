@@ -2,7 +2,7 @@
 // this instance. 'clock' is unscaled input time, 'time' is local physics time.
 import {operationFor,layout,modes,unitCount,inverSite} from './operation-sites.mjs';
 import {inverMilestones} from './inver.mjs';
-import {motorway,stepMotorway} from './operation-motorway.mjs';
+import {motorway,stepMotorway} from './operation-route.mjs';
 import {flightSpan,focusStep,focusSpan,launchFocus} from './focus.mjs';
 import {openCounter,advanceCounter,advanceSalvo,salvoRounds,followCounter,crossCounter,quip,dispatch,terminals} from './operation-reflex.mjs';
 
@@ -178,8 +178,8 @@ export function createOperation(id,options={}){
     const groups=Math.max(0,inverMilestones.indexOf(options.cleared));
     const difficulty=options.difficulty==='hard'?1:options.difficulty==='easy'?-1:0;
     r.inver={counterTeam:-1,secondAt:Infinity,clearAt:null,arrival:null,closeAt:-10,escapes:0,difficulty,
-      paint:options.paint??0xe35549,parked:-6};
-    if(!groups&&options.motorway)r.drive=motorway();
+      paint:options.paint,ride:options.ride||'car',parked:-6,approachAt:groups===4?-8:groups===3?0:null};
+    if(!groups&&options.motorway)r.drive=motorway(options.entrySpeed);
     r.stats.groups=groups;r.stats.kills=inverMilestones[groups];
     r.team=Math.min(groups,site.roster.length-1);
     r.z+=10*groups;r.reserve=200;
@@ -810,6 +810,7 @@ function setTeam(r,index){
   if(r.site.id==='posten'&&index===4)twist(r);
   else message(r,r.site.waves[index]+' · Gruppe '+(index+1));
   if(r.inver){
+    if(index===3)r.inver.approachAt=r.clock;
     const tips=['','Schildwall · Über die Schilde zielen','Zwei Flanken · Suche das Kreuzfeuer',
       'Brandt · Bei den roten Linien ausweichen oder kontern'];
     message(r,tips[index],3.2);

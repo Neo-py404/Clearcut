@@ -6,7 +6,7 @@
 .rail-ticket strong { color:#fff2d2; font-size:1.14rem; }
 .rail-ticket strong::before { content:'M'; background:#2adfc1; color:#141d30; border-radius:6px; margin-right:.64em; padding:.1em .39em; }
 .rail-ticket span { color:var(--mint); font-weight:700; }
-.rail-tabs { position:sticky; top:0; z-index:1; padding-bottom:12px; background:#20223d; grid-template-columns:repeat(5,minmax(0,1fr)); }
+.rail-tabs { position:sticky; top:0; z-index:1; padding-bottom:12px; background:#20223d; grid-template-columns:repeat(6,minmax(0,1fr)); }
 #menu .rail-tabs button { min-height:44px; color:var(--rail); justify-content:center; padding:6px; }
 #menu .rail-tabs button[aria-pressed="true"] { color:#101c32; background:var(--rail); }
 .rail-stops { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -23,5 +23,6 @@
 @media(min-width:561px){ .rail-note { display:inline; margin-inline-start:.9em; } }
 #metro-route { position:relative; font-weight:740; padding:.45em .67em .6em; background:#142036ed; border-radius:.46em; color:#fff1d3; overflow:hidden; }
 #metro-route i { position:absolute; left:0; right:0; bottom:0; height:.24em; background:var(--rail); transform-origin:left; }
+#metro-route span { white-space:pre-line; line-height:1.32; font-variant-numeric:tabular-nums; }
 @media(max-width:640px){ .rail-stops { grid-template-columns:1fr; } }
 @media(max-height:480px){ #menu[data-kind="metro"] { max-height:96dvh; } .rail-ticket { padding:8px 2px; } .rail-tabs { padding-bottom:6px; } }

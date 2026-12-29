@@ -1,4 +1,7 @@
-import { activeInjury } from './injuries.mjs';
+import {underCabinRoof} from './outer-islands.mjs';
+import { stumbleMix } from './on-foot.mjs';
+import { activeInjury, legInjury } from './injuries.mjs';
+import { drawShower, moveShower } from './weather-art.mjs';
 import { digBeat } from './underworks.mjs';
 import {metroRiders} from './metro.mjs';
 import { BLOCK, buildingFor, buildingsFor, doorsFor, propsFor } from './map.mjs';
@@ -196,7 +199,11 @@ export function playerFigure(state) {
         : Math.abs(speed) > 5 ? 'run' : Math.abs(speed) > 0.1 ? 'walk' : 'idle');
   const mounted = inCar && isRider(rideType);
   const injury=activeInjury(state);
+  const surfacing=state.swimming&&state.dive?.bed>0&&state.dive.depth<.86;
+  const waterline=state.swimming?(surfacing?.164:.085):0;
   const figure = { id: 'hero', kind: 'player', pose, variant: 0, outfit: state.outfit, heading: seat?.heading ?? state.heading,
+    tread:state.swimming?state.dive?.tread:0,
+    footwork:state.footwork, stumble:stumbleMix(state),
     loot:!inCar&&!seat&&!komet&&!state.arrest&&!state.emergency&&carryingTake(state),
     cover:!komet&&(pose==='idle'||pose==='walk'||pose==='run')?state.coverMix||0:0,
     mask:state.rating==='brutal'&&['bank','vault','service'].includes(state.unit)&&
@@ -210,12 +217,12 @@ export function playerFigure(state) {
     aimDrop:armed?Math.atan((.48+(state.aimPitch||0)*9)/13.89+sightDrop(state)):undefined,
     recoil:Math.max(0,1-(time-state.lastShot)/.135)||0,
     injuredAt:state.defeat?.at??state.emergency?.began??state.knockedAt, phoneMix:state.handsetMix,phonePress:state.handsetPress,
-    injuryCrawl:critical&&Math.abs(speed)>.02,limping:state.recoverUntil>time,carrying:!!state.carrying,
+    injuryCrawl:critical&&Math.abs(speed)>.02,limping:legInjury(state),carrying:!!state.carrying,
     tossAge:time-(state.tossAt??-10),
     injury:state.graphicHits===false?undefined:critical||injury==='leg'?'leg+':injury==='arm'?'shoulder+':injury||undefined,
     speed, bank: mounted ? state.bank : 0, tilt: mounted ? state.tilt : 0, jumpAge: state.plunge ? .41 : state.jumpAge, jumpY: state.jumpY,
     landingAge: time - (state.landedAt ?? -Infinity), seated: !!seat,
-    x: seat?.x ?? state.x, z: seat?.z ?? state.z, y: worldHeight(state) - (state.swimming?.085:0) + (state.jail?.climbY||state.shaftMove?.climbY||0) + state.jumpY + (inCar ? rideType === 'skate' ? 0.247 : 0.117 : 0),
+    x: seat?.x ?? state.x, z: seat?.z ?? state.z, y: worldHeight(state) - waterline + (state.jail?.climbY||state.shaftMove?.climbY||0) + state.jumpY + (inCar ? rideType === 'skate' ? 0.247 : 0.117 : 0),
     emotion: emotion && time - emotion.since < 1.9 ? emotion.name : 'neutral', emotionAge: time - (emotion?.since ?? 0) };
   if(pose==='dig')figure.digPhase=digBeat(state.jail);
   if(state.rating==='brutal'&&!state.pizzaTarget&&!state.outfit?.accessory&&state.life?.outfitName!=='custom')figure.outfit={...state.outfit,accessory:1};
@@ -254,6 +261,14 @@ export function playerFigure(state) {
     const duration = Number.isFinite(gesture.duration) && gesture.duration > 0 ? gesture.duration : GESTURE_DURATION[gesture.pose];
     const age = time - gesture.at;
     if (age >= 0 && age < duration) Object.assign(figure, { pose: gesture.pose, gestureAt: gesture.at, gestureDuration: duration });
+  }
+  const spill=state.riderSpill;
+  if (spill && state.knockedAt===spill.at && !state.stillCuts && time-spill.at<.57) {
+    const t=clamp((time-spill.at)/.57,0,1), carry=(1-t)**2;
+    figure.x+=(spill.x-figure.x)*carry;
+    figure.z+=(spill.z-figure.z)*carry;
+    figure.y+=Math.sin(Math.PI*t)*.39+carry*(spill.lift+terrainHeight(spill.x,spill.z)-terrainHeight(state.x,state.z));
+    figure.heading+=spill.side*.71*Math.sin(Math.PI*t);
   }
   if (mounted) {
     // The player's root is in world space. Match the vehicle mount itself,
@@ -658,10 +673,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
   }
 
   const drops = new Geometry();
-  for (let i = 0; i < 300; i++) {
-    const x = (i * 17.73 % 21) - 10, y = i * 7.69 % 17, z = (i * 4.11 % 20) - 10;
-    drops.quad([x, y, z], [x + 0.021, y, z], [x + 0.101, y + 0.44, z], [x + 0.08, y + 0.44, z], 0x839bac, 0xc3d4e5);
-  }
+  drawShower(drops);
   const rain = drops.render(pc, app, outdoors, 'Passing shower', brightMaterial);
   const spark = new Geometry();
   for (let i = -2; i <= 2; i++) spark.box(i * 0.045, 0.038 * (i % 2), i * 0.055, 0.071, 0.094, 0.102, i % 2 ? 0xffefac : 0xff9b41);
@@ -750,17 +762,27 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     if(m.piece)m.piece.enabled=false;
     m.broken=kind;
     if(!kind)return;
-    if(m.kind!==kind){
-      m.piece?.destroy();
+    m.library??=Object.create(null);
+    m.piece=m.library[kind];
+    if(!m.piece){
       const g=new Geometry(),leg=kind==='boot';
-      g.box(0,-.157,0,.168,.327,.175,leg?0x303653:0x384d79);
-      g.box(0,.16,0,.127,.047,.133,0x941130);
-      g.box(0,-.201,.028,leg?.203:.157,.112,leg?.331:.168,0x161928);
-      g.floor(0,-.201,.028,leg?.203:.157,leg?.331:.168,0x111428);
-      g.box(0,-.128,0,.182,.037,.186,leg?0x566481:0xe9b651);
-      m.piece=g.render(pc,app,root,'Impact · '+kind,subjects);
-      m.kind=kind;
+      if(kind==='head'){
+        for(let i=0;i<11;i++){
+          const r=.03+(i%4)*.046,size=.028+(i%3)*.023;
+          const x=Math.sin(i*2.4)*r,z=Math.cos(i*2.4)*r;
+          g.box(x,-.036+.082*(i%3),z,size,size*.81,size*1.21,
+            [0x82152e,0xcd2739,0x331e36,0xe43e43][i%4]);
+        }
+      }else{
+        g.box(0,-.157,0,.168,.327,.175,leg?0x303653:0x384d79);
+        g.box(0,.16,0,.127,.047,.133,0x941130);
+        g.box(0,-.201,.028,leg?.203:.157,.112,leg?.331:.168,0x161928);
+        g.floor(0,-.201,.028,leg?.203:.157,leg?.331:.168,0x111428);
+        g.box(0,-.128,0,.182,.037,.186,leg?0x566481:0xe9b651);
+      }
+      m.piece=m.library[kind]=g.render(pc,app,root,'Impact · '+kind,subjects);
     }
+    m.kind=kind;
     m.spin=side;
   }
   // Exactly one loose radio, dropped by the last Kanalhof responder.
@@ -831,8 +853,8 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
         lostRadio(state,radioFrom);
       }
     }
-    rain.enabled = state.weather === 'rain' && !state.interior && !alpineSnow(state);
-    if (rain.enabled) rain.setLocalPosition(state.x, worldHeight(state) - (state.time * 15 % 5.7), state.z);
+    rain.enabled = state.weather === 'rain' && !state.interior && !underCabinRoof(state) && !alpineSnow(state) && !(state.swimming&&state.dive?.depth>=.86);
+    if (rain.enabled) moveShower(rain, state.x, worldHeight(state), state.z, state.time);
     const shot = state.shot, age = shot && shot.interior === state.interior &&
       (shot.unit??'')===(state.unit??'') ? state.time - shot.at : 10;
     drawWinches(state);
@@ -843,10 +865,12 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
       const y = shot.hitBase != null ? shot.hitBase + .018 : state.interior ? .038 : terrainHeight(x,z) + .11;
       const angle=Math.atan2(x-shot.x,z-shot.z);
       const side=atWarehouse(state)&&shot.hitId?.startsWith('kanal-')?Math.sign(x):0;
-      combatDebris(mark,shot.fragment,side||shot.fragmentSide);
-      Object.assign(mark,{at:shot.at,interior:state.interior,unit:state.unit,x,y,z,side,
+      const ox=shot.offsetX||0,oz=shot.offsetZ||0;
+      const spin=Math.sign(ox*Math.cos(angle)-oz*Math.sin(angle));
+      combatDebris(mark,shot.fragment,side||spin||shot.fragmentSide||1);
+      Object.assign(mark,{at:shot.at,interior:state.interior,unit:state.unit,x:x+ox,y,z:z+oz,side,
         angle,dx:Math.sin(angle),dz:Math.cos(angle),height:shot.hitHeight??1.15,hero:shot.hitId==='hero'});
-      mark.mesh.setLocalPosition(x+side*.431,y,z+(side?.398:0));
+      mark.mesh.setLocalPosition(mark.x+side*.431,y,mark.z+(side?.398:0));
       mark.mesh.setLocalEulerAngles(0,markIndex*107,0);
     }
     lastShotRef=shot;
@@ -857,14 +881,16 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
         const part=m.piece;
         part.enabled=!!m.broken&&state.graphicHits!==false&&!state.stillCuts&&m.at!=null&&t>=0&&t<10.99;
         if(part.enabled){
-          const start=m.kind==='arm'?1.11:.44;
+          const start=m.height;
           const end=(3.08+Math.sqrt(3.08**2+28*start))/14;
           const age=Math.min(t,end+.38),flight=Math.min(t,end);
           const bounce=clamp((age-end)/.38,0,1);
           const h=start+flight*(3.08-7*flight)+bounce*(1-bounce)*.73;
-          const drift=m.spin*(.279+flight*1.6+bounce*.207);
+          const drift=m.spin*(flight*1.6+bounce*.207);
           const across=age*.69;
-          part.setLocalPosition(m.x+drift*m.dz-m.dx*across,m.y+.121+h,m.z-drift*m.dx-m.dz*across);
+          const scale=m.kind==='head'?Math.min(1.48,.47+flight*1.46):1;
+          part.setLocalScale(scale,scale,scale);
+          part.setLocalPosition(m.x+drift*m.dz-m.dx*across,m.y+.104+h,m.z-drift*m.dx-m.dz*across);
           part.setLocalEulerAngles(183*flight*(1-bounce),age*209*m.spin,m.spin*(flight/end*450+Math.sin(Math.PI*bounce)*67));
         }
       }
@@ -934,7 +960,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
       const k=Math.sin(age/.235*Math.PI)**.6;
       part.setLocalScale((.22+age*2.4)*k,(.36+age)*k,(.27+age*2.1)*k);
       const hitGround=shot.hitBase??(state.interior?0:terrainHeight(shot.hit.x,shot.hit.z));
-      part.setLocalPosition(shot.hit.x, hitGround + (shot.hitHeight??1.25) - age * age * 2.3, shot.hit.z);
+      part.setLocalPosition(shot.hit.x+(shot.offsetX||0),hitGround+(shot.hitHeight??1.25)-age*age*2.3,shot.hit.z+(shot.offsetZ||0));
     }else if(shot?.surface&&age>=0&&age<.42&&!state.stillCuts){
       const {x,z}=shot.surface;
       const k=Math.sin(age/.42*Math.PI)**.6;
@@ -946,7 +972,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
   }
 
   const accents=createAccents(pc,app,root,brightMaterial,Geometry);
-  const searchBeam=createSearchBeam(pc,app,outdoors,brightMaterial,Geometry);
+  const searchBeam=createSearchBeam(pc,app,outdoors,brightMaterial,Geometry,{fireball,soot,material,shards});
   function update(state, dt, camera, first, quality,frameView,lens) {
     frame++;
     showShelf(state);
@@ -1013,16 +1039,20 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
         const id = vehicle.vehicleId ?? 'starter';
         if(id==='starter')starterType=vehicle.rideType;
         const groundY = surfaceHeight(vehicle.x, vehicle.z);
+        const spill=own && !moving && state.riderSpill?.vehicle===vehicle ? state.riderSpill : null;
+        const fall=spill && vehicle.rideType!=='skate' ?
+          spill.side*easeInOut(clamp((state.time-spill.at)/.38,0,1)) : 0;
         const y = isVessel(vehicle.rideType) ? boatDrawHeight(vehicle.x, vehicle.z, state.time, .035)
-          : groundY + 0.117 + (moving ? state.altitude + (state.rideBounce || 0) : 0);
+          : groundY + 0.117 + (moving ? state.altitude + (state.rideBounce || 0) : .19*Math.abs(fall));
         vehicles.push({ ...vehicle, id, y, speed: moving ? state.speed : 0, damaged: vehicle.damage > 26,
-          altitude: moving ? state.altitude : 0, groundY: groundY + 0.115,
+          altitude: moving ? state.altitude + (state.rideLift || 0) : 0, groundY: groundY + 0.115,
+          drifting: moving && state.drift > .15 && Math.abs(state.slip) > .21,
           lights: own && vehicle.damage < 100 && (state.lights || state.night), driver: moving && !takeover,
           towing: own && !!state.towId, towed: id === state.towId, braking: moving && state.braking,
           emergency: moving && isEmergency(vehicle.rideType) && state.lights,
           animateWheels: moving, steering: moving ? state.steering : 0, driverOutfit: moving ? state.outfit : null,
           jacket:moving && state.film?.scene==='inver' && !state.film.inver?.bridge,
-          bank: moving ? state.bank : 0, tilt: moving ? state.tilt : 0,
+          bank: moving ? state.bank : 78*fall, tilt: moving ? state.tilt : 0,
           doorSide:own&&transfer?transfer.side:1,
           door:own?(transfer?.angle??clamp(1-(state.time-state.vehicleDoorAt)*1.4,0,1)):0 });
       }
@@ -1066,7 +1096,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     if(state.unit==='metro'&&state.metro)figures.push(...metroRiders(state));
     if(takeover)figures.push(takeover);
     const inSurgery=state.emergency?.phase==='surgery'||state.emergency?.phase==='sleep';
-    if (!inSurgery && state.jail?.transition?.kind!=='pursuit' && !state.arrest?.hidden && !state.onTrain && !state.busRide && !state.ferry && (!first || state.handsetOpen) && (!state.inCar || isRider(state.rideType))) {
+    if (!inSurgery && state.crossing?.mode!=='flight' && state.jail?.transition?.kind!=='pursuit' && !state.arrest?.hidden && !state.onTrain && !state.busRide && !state.ferry && (!first || state.handsetOpen) && (!state.inCar || isRider(state.rideType))) {
       player=playerFigure(state);
       if(ejected&&frameView.m.shot.id!=='evicted'){
         const {m,t}=frameView;

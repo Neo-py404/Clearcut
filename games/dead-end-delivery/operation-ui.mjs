@@ -5,7 +5,7 @@ import {focusSpan} from './focus.mjs';
 import {sceneTitle,reels,reelKinds} from './operation-camera.mjs';
 import {icon} from './ui-art.mjs';
 import {gearArt} from './gear-art.mjs';
-import {drivingHint} from './operation-motorway.mjs';
+import {drivingHint,start,stop,stretches,hazards} from './operation-route.mjs';
 
 const put=(el,value)=>{if(el.textContent!==String(value))el.textContent=value;};
 const visible=(el,on)=>{if(el.hidden===!!on)el.hidden=!on;};
@@ -84,6 +84,7 @@ function structure(){
       <div class="op-alert"></div>
       <div class="op-head">
         <div id="op-task"><strong></strong><span></span></div>
+        <div id="op-route" aria-hidden="true"><i></i></div>
         <div id="op-track" hidden><b></b></div>
       </div>
       <div class="op-tools">
@@ -334,20 +335,25 @@ export function createOpsUI(root,profile,prefs){
   }
   function live(r,frame,art,fps){
     root.classList.toggle('op-driving',!!r.drive);
+    root.classList.toggle('op-cockpit',!!r.drive&&r.first);
     root.classList.toggle('op-stopped',!!r.drive?.stopped);
     if(r.drive){
       const d=r.drive;
-      put(ids.task.firstElementChild,'A7 · Inver');
-      put(ids.task.lastElementChild,d.stopped?'Sperre · Aussteigen':Math.ceil(-5-d.z)+' m bis zur Brücke');
+      put(ids.task.firstElementChild,'A7 · '+stretches[d.section].name);
+      put(ids.task.lastElementChild,Math.ceil(stop-d.z)+' m bis Inver');
+      scale(ids.route.firstElementChild,(d.z-start)/(stop-start));
       put(ids.team,'Schutz +'+d.bonus);
       put(ids.tally,Math.round(d.speed*3.6)+' km/h');
       put(ids.fps,fps||'');
       visible(ids.track,false);
       visible(ids.hint,true);
       put(ids.hint,drivingHint(d,r.touch));
-      ids.hint.classList.toggle('op-braking',d.z>-95&&!d.stopped);
-      visible(buttons.use,d.stopped);
-      put(buttons.use.lastElementChild,(r.touch?'':'E · ')+'Aussteigen');
+      const next=hazards[d.closed];
+      ids.hint.classList.toggle('op-braking',!d.stopped&&(d.z>-100||next?.kind==='speed'&&next.z-d.z<101&&d.speed*3.6>95));
+      ids.hint.classList.toggle('op-turn',!!next?.lane&&next.z-d.z<Math.max(66,d.speed*2.25));
+      const camera=r.first?'Zum Verfolgermodus wechseln':'Ins Cockpit wechseln';
+      if(buttons.view.getAttribute('aria-label')!==camera)buttons.view.setAttribute('aria-label',camera);
+      visible(buttons.use,false);
       return;
     }
     const task=objective(r),near=nearTask(r);
@@ -437,6 +443,7 @@ export function createOpsUI(root,profile,prefs){
     buttons.roll.classList.toggle('op-cool',!!r.jumpAge&&!spin||r.rollReady>r.clock);
     buttons.toss.classList.toggle('op-cool',!r.grenades||r.grenadeReady>r.clock);
     put(buttons.view.lastElementChild,r.first?'1. Person':'3. Person');
+    if(r.inver&&buttons.view.hasAttribute('aria-label'))buttons.view.removeAttribute('aria-label');
     visible(buttons.use,near);
     if(near)put(buttons.use.lastElementChild,(r.touch?'':'E  ')+near.label);
     const target=!near&&!r.reflex&&reflexTarget(r);

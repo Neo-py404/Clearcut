@@ -1,6 +1,9 @@
 // The projector is loaded only in the auditorium. A separate, user-initiated
 // screening can take over the same playhead with sound and transport controls.
 import { showing,keepPlace,cuePlace } from './screenings.mjs';
+// Match the physical matte and the video quad. The cinema has a taller
+// ceiling than other rooms. Sprites, doors and camera collision keep their scale.
+const printWidth=w=>Math.min(14.8,w*.86);
 export function projector(pc,app,parent,room){
   const wall=room.fixtures.find(f=>f.kind==='screen');
   if(!wall)return null;
@@ -11,7 +14,7 @@ export function projector(pc,app,parent,room){
   video.setAttribute('playsinline','');
   let texture,material,screen,disposed=false,ready=false;
   let last=-1,held=true,blocked=false,loaded=null,cued=false;
-  const width=Math.min(7.7,wall.w*.9),height=width*9/16,half=width/2;
+  const width=printWidth(wall.w),height=width*9/16,half=width/2;
   function build(){
     const device=app.graphicsDevice;
     texture=new pc.Texture(device,{
@@ -37,7 +40,7 @@ export function projector(pc,app,parent,room){
     screen=new pc.Entity('Lichtspielhaus',app);
     screen.addComponent('render',{meshInstances:[new pc.MeshInstance(mesh,material,screen)],castShadows:false,receiveShadows:false});
     parent.addChild(screen);
-    screen.setLocalPosition(wall.x,.54+(height-visible)/2,wall.z-wall.d/2-.14);
+    screen.setLocalPosition(wall.x,.69+(height-visible)/2,wall.z-wall.d/2-.14);
   }
   function clearPrint(){
     video.onerror=video.onloadedmetadata=null;
@@ -54,7 +57,13 @@ export function projector(pc,app,parent,room){
     if(!loaded){
       const film=loaded=showing(city);
       video.onloadedmetadata=()=>{
-        if(!disposed&&film===loaded){cuePlace(city,film,video);cued=true;}
+        if(!disposed&&film===loaded){
+          // A walk-in joins a show already in progress. Preserve deliberate
+          // rewinds and exact bookmarks; a menu screening always has transport.
+          const time=city[film.bookmark]||0;
+          cuePlace(city,film,video,!time&&!city.screened?film.walkIn:time);
+          cued=true;
+        }
       };
       video.onerror=()=>{if(film===loaded)blocked=true;};
       video.src='./assets/'+film.file;
@@ -70,6 +79,7 @@ export function projector(pc,app,parent,room){
       else texture.upload();
       last=sample;
       keepPlace(city,loaded,video);
+      city.screened=true;
     } catch {
       // Keep the illustrated curtain and the explicit watch button available
       // when a codec, texture format or browser policy prevents in-world video.
@@ -101,8 +111,11 @@ export function projector(pc,app,parent,room){
       disposed=true;
       stop();
       clearPrint();
+      // The detached element is muted and has no listeners, live texture,
+      // parent or future user. A synchronous load() here makes WebKit wait
+      // for decoder teardown while the street should already be playable.
       video.removeAttribute('src');
-      if(loaded)video.load();
+      loaded=null;
     }
   };
 }
@@ -117,18 +130,20 @@ function facing(g,x,y,z,w,h,bottom,top=bottom){
 
 export function auditorium(g,x,z,w){
   const red=0xb6314c,shade=0x5a1b3a,deep=0x270f2e,light=0xde525c,brass=0xedac5c;
-  const width=Math.min(7.7,w*.9),height=width*9/16,clear=width/2;
+  const width=printWidth(w),height=width*9/16,clear=width/2;
   facing(g,x,0,z,w,.53,deep);
-  facing(g,x,.335,z-.08,width+.42,height+.378,0x0c172c);
-  facing(g,x,.212,z-.114,width+.31,.055,brass);
+  facing(g,x,.47,z-.08,width+.42,height+.45,0x0c172c);
+  facing(g,x,.32,z-.114,width+.31,.073,brass);
+  facing(g,x,height+1.02,z-.114,width+.33,.048,brass);
+  facing(g,x,height+1.13,z-.015,w,.44,shade,deep);
   for(const side of [-1,1]){
     const drape=Math.max(.21,(w-width-.33)/2);
     const n=Math.ceil(drape/.44);
     const step=drape/n;
     const edge=(k,h)=>[x+side*(clear+.165+k*step),h,z-.011-(k%2)*.124];
-    for(let k=0;k<n;k++)g.quad(edge(k,.1),edge(k+1,.1),edge(k+1,5.16),edge(k,5.16),k%2?shade:deep,k%2?light:red);
+    for(let k=0;k<n;k++)g.quad(edge(k,.1),edge(k+1,.1),edge(k+1,height+1.28),edge(k,height+1.28),k%2?shade:deep,k%2?light:red);
     facing(g,x+side*(clear+.165+drape/2),.115,z-.156,drape,.067,brass);
-    for(let k=0;k<4;k++)facing(g,x+side*(clear+.11),1.15+k*.92,z-.113,.048,.091,0xffdb8c);
+    for(let k=0;k<9;k++)facing(g,x+side*(clear+.11),1.15+k*.92,z-.113,.048,.091,0xffdb8c);
     g.box(x+side*(w/2-.614),.114,z-.261,.846,1.31,.52,0x161627);
   }
 }
@@ -144,10 +159,19 @@ export function aisle(g,w,d){
         const x=side-edge*depth,a=z-width/2,b=z+width/2;
         g.quad([x,y,a],[x,y,b],[x,y+h,b],[x,y+h,a],c,t);
       };
-      trim(0,0,5.27,.6,0x211a34);
+      trim(0,0,9.74,.6,0x211a34);
+      trim(.05,6.71,1.83,.44,0x492642);
+      trim(.064,6.84,1.57,.24,0xcf7540,0xffd7a4);
+
       trim(.05,1.46,1.44,.44,0x55304d);
       trim(.064,1.58,1.21,.31,0xffa959,0xffeaba);
     }
+    // One uninterrupted brass rail per wall, independent of the sconces.
+    const rail=(height,thickness,color)=>g.quad(
+      [side-edge*.069,height,-d/2],[side-edge*.069,height,d/2],
+      [side-edge*.069,height+thickness,d/2],[side-edge*.069,height+thickness,-d/2],color);
+    rail(4.81,.075,brass);
+    rail(4.57,.12,0x20172f);
     for(const x of [.907,.966])g.floor(edge*x,.024,0,.027,d-.55,brass);
     for(let i=0;i<4;i++) {
       const z=-5.97+i*3.2;

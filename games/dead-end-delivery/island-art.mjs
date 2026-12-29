@@ -1,5 +1,7 @@
-import { countryRoads, groundLevel, basinHeight, bridges, liftFor, onCountryRoute, railLine, SEA_LEVEL, STEP, terrainHeight,
+import { looseStones } from './on-foot.mjs';
+import { countryRoads, groundLevel, basinHeight, bridges, roadSection as section, railOffset, liftFor, onCountryRoute, railLine, SEA_LEVEL, STEP, terrainHeight,
   parkways, trails, trainAt, trainStops, waterways, WORLD_LIMIT, sandPatch, growsGrass } from './island.mjs';
+import { createRailEffects, trainCars } from './rail-incident.mjs';
 import { propsFor } from './map.mjs';
 import { countryBlock, outsideGardens } from './outskirts.mjs';
 import { countrysideHouse } from './outskirts-art.mjs';
@@ -10,8 +12,13 @@ import { sign } from './city-art.mjs';
 import { canopy } from './canopy.mjs';
 import { lichtBlock } from './licht.mjs';
 import { inAlps } from './alpen.mjs';
-import {drawBeach} from './strand-art.mjs';
+import {drawBeach,drawFurniture} from './strand-art.mjs';
+import {reservedOuter} from './outer-islands.mjs';
+import {drawOuter} from './outer-art.mjs';
+import {waterDepth} from './dive.mjs';
 import { drawAlps } from './alpen-art.mjs';
+import { pineTree,createForest } from './pinewood-art.mjs';
+import { inWoods } from './pinewood-sites.mjs';
 
 const CHUNK = 120, DEG = 180 / Math.PI;
 const ink = 0x32344c, cream = 0xffebbd, teal = 0x1b686e, gold = 0xffbe43, rust = 0xcd5742;
@@ -34,6 +41,31 @@ function shadedQuad(g,a,b,c,d,ca,cb,cc,cd) {
   }
 }
 
+// Intersect shoreline triangles with the sea plane rather than painting
+// straight strips on a tile grid. The retreating foam points toward water.
+function breaker(g,a,b,c){
+  const line=[];
+  const cut=(u,v)=>{
+    if((u[1]<SEA_LEVEL)===(v[1]<SEA_LEVEL))return;
+    const t=(SEA_LEVEL-u[1])/(v[1]-u[1]);
+    line.push([u[0]+(v[0]-u[0])*t,u[2]+(v[2]-u[2])*t]);
+  };
+  cut(a,b);cut(b,c);cut(c,a);
+  if(line.length!==2)return;
+  const [m,n]=line,dx=n[0]-m[0],dz=n[1]-m[1],d=Math.hypot(dx,dz);
+  if(d<.22)return;
+  const low=a[1]<SEA_LEVEL?a:b[1]<SEA_LEVEL?b:c;
+  const sign=Math.sign(dz*(low[0]-m[0])-dx*(low[2]-m[1]));
+  const pt=(t,w,h)=>[m[0]+dx*t+sign*w*dz/d,SEA_LEVEL+h,m[1]+dz*t-sign*w*dx/d];
+  const width=.4+.17*Math.sin(m[0]*.63+m[1]*.53);
+  g.quad(pt(0,0,.029),pt(1,0,.029),pt(1,width,.019),pt(0,width,.019),0xfff6ce,0x99e5cd);
+  for(let i=0;i<d/1.26;i++){
+    if(i%3===2)continue;
+    const t=(i+.11)*1.26/d,t1=Math.min(1,t+.83/d),w=.8+.6*Math.sin(i*m[1]+m[0])**2;
+    if(t1>t)g.quad(pt(t,w,.047),pt(t1,w,.047),pt(t1,w+.13,.044),pt(t,w+.13,.044),0xc8f3e3);
+  }
+}
+
 // The terrain uses the very same triangle diagonal and samples as groundLevel.
 // Interpolate a separate tint at each corner so neighbouring chunks share
 // their contours. Depth bands fade from foam to teal to open ocean.
@@ -45,13 +77,15 @@ function terrain(g, x, z, rich) {
       .18*Math.sin(u*.219+v*.287));
     const dry=sandPatch(u,v);
     const forest=mix(0x326454,0x799850,.48+.39*Math.sin(u*.136+v*.067));
-    const leaf = mix(mix(meadow, forest, (y - 8) / 28),0xba905c,dry);
+    const grove=inWoods(u,v);
+    const undergrowth=grove?mix(0x22433f,0x65734b,.42+Math.sin(u*.22+v*.19)*.43):forest;
+    const leaf = mix(mix(meadow, undergrowth, grove?.92:(y - 8) / 28),0xba905c,dry);
     const step = basinHeight(u - 5, v + 5) - basinHeight(u + 5, v - 5);
     const scree = mix(0x716971,0xac8b72,.5+.47*Math.sin(u*.13-v*.1));
     const stone = mix(scree, 0xffedce, (y - 70) / 48);
-    const shore=mix(0xb28a69,0xf4d69c,(y-SEA_LEVEL)*.68);
+    const shore=mix(0xb88758,0xf9da93,(y-SEA_LEVEL)*.91);
     const exposed=Math.max((y-40)/31, (Math.abs(step)-3.7)*.19);
-    const land = mix(mix(shore, leaf, (y - .7) / 3), stone, exposed);
+    const land = mix(mix(shore, leaf, (y - 1.08) / 2.92), stone, exposed);
     const lit = step * .022;
     const sea = mix(mix(0x255579, 0x168699, (y + 12) / 9), 0x9de3bf, (y + 3) / 2.5);
     return { p: [u, y, v], wave: [u, SEA_LEVEL, v], sea, color: mix(land, lit < 0 ? ink : cream, Math.abs(lit)) };
@@ -71,13 +105,19 @@ function terrain(g, x, z, rich) {
       const high = Math.max(a.p[1], b.p[1], c.p[1], d.p[1]);
       if (high <= -12) continue;
       if (high > SEA_LEVEL && !(u < -270 && v >= -420 && v < 480)) quad(a,b,c,d,'p','color');
-      if (Math.min(a.p[1], b.p[1], c.p[1], d.p[1]) <= SEA_LEVEL) quad(a,b,c,d,'wave','sea');
+      if (Math.min(a.p[1], b.p[1], c.p[1], d.p[1]) <= SEA_LEVEL) {
+        quad(a,b,c,d,'wave','sea');
+        if(high>SEA_LEVEL && !(u < -270 && v >= -420 && v < 480)){
+          breaker(g,a.p,b.p,c.p);
+          breaker(g,c.p,d.p,a.p);
+        }
+      }
       if (high > SEA_LEVEL && high < 97 && !(u < -270 && v >= -420 && v < 480)) {
         tints.set(u*4096+v,[a.color,b.color,c.color,d.color]);
         const k = Math.abs((u * 7919 ^ v * 13981) >> 3);
         const tx = u + 1.4 + (k % 73) * .1, tz = v + 1.4 + (k % 61) * .12;
         const ty = basinHeight(tx,tz);
-        if(ty<SEA_LEVEL+.05||onCountryRoute(tx,tz,1.45,true)||!outsideGardens({id:'hill:grass',x:tx,z:tz,w:0}))continue;
+        if(ty<SEA_LEVEL+.05||reservedOuter(tx,tz)||onCountryRoute(tx,tz,1.45,true)||!outsideGardens({id:'hill:grass',x:tx,z:tz,w:0}))continue;
         const slope=high-Math.min(a.p[1],b.p[1],c.p[1],d.p[1]);
         if(!growsGrass(tx,tz,ty,slope)) {
           if(k%3)gravel(g,tx,ty,tz,k);
@@ -266,15 +306,13 @@ function drape(g, corners, offset, color) {
   }
 }
 
-function section(line, i) {
-  const p = line[i], a = line[i - 1] ?? p, b = line[i + 1] ?? p;
-  const angle = Math.atan2(b.x - a.x, b.z - a.z);
-  return (side, ahead = 0) => ({ x: p.x + Math.cos(angle) * side + Math.sin(angle) * ahead,
-    z: p.z - Math.sin(angle) * side + Math.cos(angle) * ahead });
-}
 // A spline knot may also be the start or end of an access road.
 const roadKnots = new Set(countryRoads.slice(1).flatMap(road => road.points.map(p=>p.x+'/'+p.z)));
 const junctions = countryRoads[0].points.filter(p=>roadKnots.has(p.x+'/'+p.z));
+// Heights above grade at each road knot. The four old diagonal bars per
+// bay pay for the cables. The suspension stays double as railing posts.
+const viaduct={height:[4.52,8.7,4.85,2.42,1.2],base:0x8f3531,steel:0xce5039,trim:0xffb55b,light:0xffdf83};
+const alpineSpan={height:[1.26,5.12,3.8,2.5,1.2],base:0x173d58,steel:0x226285,trim:0x72d4d1,light:0xcafff3};
 function drawWay(g, line, i) {
   const { width, points } = line;
   const l = section(points, i), r = section(points, i+1);
@@ -293,16 +331,56 @@ function drawWay(g, line, i) {
   }
   const bridge=bridges.find(b=>b.line===line && i>=b.index-4 && i<b.index+4);
   if(bridge) {
+    const at=(p,h)=>[p.x,groundLevel(p.x,p.z)+h,p.z];
+    const width=railOffset(line),k=i-bridge.index;
+    const alpine=line.name==='Schiefergrat',mast=Math.abs(k)===1;
+    const {height,base,steel,trim,light}=alpine?alpineSpan:viaduct;
+    const rise=height[Math.abs(k)],end=height[Math.abs(k+1)];
+    // Close the exposed deck from below. The edge spines, bearing plates
+    // and rail posts all share the same end points across chunk seams.
+    g.quad(at(l(-width),-.86),at(l(width),-.86),at(r(width),-.86),at(r(-width),-.86),0x3c4552);
     for(const side of [-1,1]) {
-      const a=l((w+.32)*side), b=r((w+.32)*side);
-      const at=(p,h)=>[p.x,groundLevel(p.x,p.z)+h,p.z];
-      g.quad(at(a,-.85),at(b,-.85),at(b,.18),at(a,.18),ink,cream);
-      for(const h of [.54,.99]) g.quad(at(a,h),at(b,h),at(b,h+.14),at(a,h+.14),rust,gold);
-      for(const p of [a,b]) g.box(p.x,groundLevel(p.x,p.z),p.z,.31,1.16,.31,ink);
-      if(i===bridge.index-1||i===bridge.index+1) {
+      const d=width*side,a=l(d),b=r(d);
+      g.quad(at(a,-.86),at(b,-.86),at(b,.18),at(a,.18),ink,cream);
+      const ay=groundLevel(a.x,a.z),by=groundLevel(b.x,b.z);
+      const span=(t,h,offset=0)=>{
+        const p=offset?l(d+offset):a,q=offset?r(d+offset):b;
+        return [p.x+(q.x-p.x)*t,ay+(by-ay)*t+h,p.z+(q.z-p.z)*t];
+      };
+      // Offset the two bands from the stay planes to avoid distant shimmer.
+      for(const h of [.54,.99]) {
+        const inner=-.075*side;
+        g.quad(span(0,h,inner),span(1,h,inner),span(1,h+.14,inner),span(0,h+.14,inner),steel,trim);
+      }
+      const sag=alpine?0:(k===-1||k===0)?1.045:.16;
+      const crown=t=>rise+(end-rise)*t-sag*(1-Math.abs(2*t-1));
+      const step=alpine?1:.5;
+      for(let start=0;start<1;start+=step){
+        const stop=start+step,lo=crown(start),hi=crown(stop);
+        g.quad(span(start,lo),span(stop,hi),span(stop,hi+.18),span(start,lo+.18),base,steel);
+        g.quad(span(start,lo+.18,-.094),span(stop,hi+.18,-.094),
+          span(stop,hi+.18,.094),span(start,lo+.18,.094),trim);
+      }
+      for(const t of [.25,.75]){
+        const u=alpine?.5:t,bottom=alpine?1.07:.18;
+        g.quad(span(u-.009,bottom),span(u+.009,bottom),
+          span(t+.009,crown(t+.009)),span(t-.009,crown(t-.009)),steel,trim);
+      }
+      const baseWidth=mast?.74:.31;
+      g.box(a.x,ay,a.z,baseWidth,1.16,baseWidth,ink);
+      g.box(a.x,ay+1.08,a.z,baseWidth+.04,.13,baseWidth+.04,light);
+      for(const t of alpine?[.25,.5,.75]:[.5]){
+        g.quad(span(t-.007,.18),span(t+.007,.18),span(t+.007,1.08),span(t-.007,1.08),ink);
+      }
+      if(i===bridge.index+3)g.box(b.x,groundLevel(b.x,b.z),b.z,.31,1.16,.31,ink);
+      if(mast) {
         const foot=basinHeight(a.x,a.z),top=groundLevel(a.x,a.z);
-        g.box(a.x,foot-2,a.z,1.51,top-foot+2,1.51,0xa4735f,.57);
+        g.box(a.x,foot-2,a.z,1.51,top-foot+2,1.51,alpine?0x688499:0xa4735f,.57);
         g.box(a.x,top-1.37,a.z,1.97,.66,1.97,cream);
+        g.box(a.x,foot-.73,a.z,2.15,1.08,2.15,ink);
+        g.box(a.x,top+1.2,a.z,.54,rise-.86,.54,steel,.66);
+        g.box(a.x,top+rise+.34,a.z,.59,.65,.59,light,.76);
+        g.box(a.x,top+rise+.99,a.z,.74,.17,.74,base);
       }
     }
   } else if (!path && i % 4 === 0) {
@@ -378,6 +456,20 @@ function station(g, stop) {
   const lift = liftFor(stop), dx = lift.x-x, dz = lift.z-z;
   g.box(x+dx,y-.25,z+dz,2.58,deck-y+2.9,2.58,0x387683,.56);
   for (const s of [-1,1]) g.box(x+dx+s*1.25,y,z+dz, .24,deck-y+2.71,2.76,teal);
+  // Face the actual platform mark, even where the station runs north–south.
+  const door=(along,base,depth,width,height,c)=>{
+    const ix=dx ? lift.x-Math.sign(dx)*depth : x+along;
+    const iz=dz ? lift.z-Math.sign(dz)*depth : z+along;
+    g.box(ix,y+base,iz,dx ? .05 : width,height,dz ? .05 : width,c);
+  };
+  door(0,0,1.391,2.16,3.21,ink);
+  for(const s of [-1,1]){
+    door(s*.48,.115,1.417,.904,2.42,teal);
+    door(s*.48,1.31,1.448,.72,.91,0x83ccca);
+    door(s*.14,2.84,1.431,.14,.1,gold);
+  }
+  door(0,2.96,1.431,.14,.105,gold);
+  door(0,.1,1.466,1.88,.093,gold);
   g.box(x+dx,deck+2.65,z+dz,2.88,.27,2.88,gold);
   g.box(x,y+.09,z,3.1,.09,3.1,teal);
   g.floor(x,y+.2,z,2.6,2.6,gold);
@@ -396,7 +488,8 @@ export function woodland(g, { x,y=0,z,h,kind,w },detail=false) {
     ring(g,x,y+h*.53,z,w*.45,0,h*.47,0xa39683,0xd1b599,5,.26);
     return;
   }
-  canopy(g,{x,y,z,h,kind,w},'',detail);
+  const stand=x>=480&&x<720&&z>=240&&z<480;
+  canopy(g,{x,y,z,h,kind,w},stand?'stand':'',detail);
 }
 
 function portal(g,p) {
@@ -454,7 +547,17 @@ export function islandChunk(Geometry,x,z,construction,rich=false) {
   if(x< -440 && z+CHUNK>420)drawAlps(g,x,z,construction);
   const urbanChunk=x>=-270&&x+CHUNK<=480&&z>=-420&&z+CHUNK<=480;
   const tints=urbanChunk?null:terrain(g,x,z,rich);
+  for(const p of looseStones) if(inChunk(p,x,z)){
+    const base=terrainHeight(p.x,p.z)+(p.z>480||p.x>480||p.z< -420?.05:.137);
+    for(const [dx,dz,k] of [[0,0,1],[.22,.08,.57],[-.23,-.1,.41]]){
+      const u=p.x+dx*p.side,v=p.z+dz;
+      g.box(u,base-.06,v,.325*k,.163*k+.06,.258*k,0x6b5960,.65);
+      g.box(u+.024*k,base+.158*k,v-.032*k,.233*k,.064*k,.136*k,0xb59577,.68);
+    }
+  }
   drawBeach(g,x,z);
+  drawOuter(g,x,z,CHUNK);
+
   for (const road of [...countryRoads,...trails]) {
     for (let i=0;i<road.points.length-1;i++) if (inChunk(road.points[i],x,z)) drawWay(g,road,i);
   }
@@ -465,17 +568,29 @@ export function islandChunk(Geometry,x,z,construction,rich=false) {
     const urban = i>=-5 && i<=7 && j>=-7 && j<=7;
     for (const p of propsFor(i,j)) {
       if (p.kind === 'railPier') {
-        g.box(p.x,p.y-1,p.z,p.w,p.h+1,p.d,0x9f877e,.54);
+        const depth=p.y<=SEA_LEVEL?waterDepth(p.x,p.z):0;
+        g.box(p.x,p.y-depth-1,p.z,p.w,p.h+depth+1,p.d,0x9f877e,.54);
         g.box(p.x,p.y+p.h-.65,p.z,2.76,.58,2.76,cream);
+        if(depth>1){
+          g.box(p.x,p.y-depth-.58,p.z,2.37,1.57,2.37,0x324e5c);
+          g.box(p.x,p.y-.77,p.z,1.74,1.05,1.74,0x335e67);
+          g.box(p.x,p.y+.28,p.z,1.79,.14,1.79,0xffc04e);
+          for(const side of [-1,1]){
+            const x1=p.x+side*.64,x2=p.x+side*1.34,y=p.y+p.h;
+            g.quad([x1,y-2.5,p.z],[x2,y-.65,p.z],[x1,y-.65,p.z],[x1,y-2.5,p.z],0x524654,cream);
+          }
+        }
         continue;
       }
       if (urban || p.kind === 'railLift' || p.kind==='guardrail') continue;
       if (construction?.trees?.[p.id]?.fallen) continue;
-      if (p.kind==='flag') lookout(g,p);
+      if (p.surf) drawFurniture(g,p);
+      else if (p.kind==='flag') lookout(g,p);
       else if (p.kind === 'mine' || p.kind === 'cave') portal(g,p);
       else {
         roots(g,tints,p);
-        woodland(g,p,rich);
+        if(p.pine!==undefined)pineTree(g,p,rich);
+        else woodland(g,p,rich);
       }
     }
   }
@@ -614,11 +729,27 @@ function buildWheel(pc,app,root,material,Geometry) {
   };
 }
 
+// Kupferkopf straddles four stream tiles. From Tannenwald, two diagonally
+// opposite tiles can arrive first and leave a hole through the mountainside.
+// Match the real triangles just below the surface so the detailed tile hides
+// its own outline as soon as it arrives. No additional terrain is streamed.
+export function summitBackdrop(Geometry) {
+  const g=new Geometry();
+  const point=(x,z)=>[x,basinHeight(x,z)-.43,z];
+  for(let x=650;x<790;x+=STEP)for(let z=80;z<240;z+=STEP) {
+    const a=point(x,z),b=point(x+STEP,z),c=point(x+STEP,z+STEP),d=point(x,z+STEP);
+    if(Math.max(a[1],b[1],c[1],d[1])>26)g.quad(a,b,c,d,0x68697a);
+  }
+  return g;
+}
+
 // Cache adjacent terrain separately from the denser downtown street blocks.
 // A spawn or transfer loads only its immediate surroundings synchronously.
-export function createIsland(pc,app,root,material,Geometry) {
-  let wheel;
-  const cars = [0,-9.1,-18.2].map((offset,i) => ({
+export function createIsland(pc,app,root,material,Geometry,lights=material) {
+  const forest=createForest(pc,app,root,material,lights,Geometry);
+  let wheel,peak;
+  const railEffects=createRailEffects(pc,app,root,Geometry,material);
+  const cars = trainCars.map((offset,i) => ({
     offset, node: carriage(Geometry,!i).render(pc,app,root,'Inselbahn '+i,material)
   }));
   const chunks = new Map();
@@ -629,6 +760,7 @@ export function createIsland(pc,app,root,material,Geometry) {
   let lastX = Infinity, lastZ = Infinity, lastRadius, queue = [], lastRevision, lastTrees, lastDetail;
   return function updateIsland(state, radius, detailed=false) {
     const { x,z,time } = state;
+    forest(state,radius);
     const dist=Math.hypot(x-260,z-340);
     const riding=state.wheelUntil>time;
     state.rideView=riding?wheelEye(state.wheelUntil-time):null;
@@ -655,7 +787,8 @@ export function createIsland(pc,app,root,material,Geometry) {
     }
     const reach = radius + Math.min(100, Math.round(state.altitude/10)*30) + 30;
     const moved = Math.hypot(x-lastX,z-lastZ);
-    if (moved > 12 || reach !== lastRadius || detailed!==lastDetail) {
+    const shifted=moved>12||reach!==lastRadius||detailed!==lastDetail;
+    if (shifted) {
       lastDetail=detailed;
       lastX=x;
       lastZ=z;
@@ -682,6 +815,7 @@ export function createIsland(pc,app,root,material,Geometry) {
       }
       queue.sort((a,b) => b.distance-a.distance);
     }
+    const checkPeak=shifted||queue.length;
     let budget = moved > CHUNK/2 ? 4 : 1;
     while (queue.length && (budget-- > 0 || queue.at(-1).distance < 28)) {
       const {key,u,v,rich} = queue.pop();
@@ -695,6 +829,13 @@ export function createIsland(pc,app,root,material,Geometry) {
       chunks.get(key)?.node?.destroy();
       chunks.set(key,{u,v,node,ids,rich,fallen:new Set(ids.filter(id=>trees?.[id]?.fallen))});
     }
+    if(checkPeak){
+      const nearPeak=x>335&&Math.abs(z-160)<410;
+      const show=nearPeak&&!(chunks.has('600/0')&&chunks.has('720/0')&&
+        chunks.has('600/120')&&chunks.has('720/120'));
+      if(show&&!peak)peak=summitBackdrop(Geometry).render(pc,app,root,'Kupferkopf',material);
+      if(peak)peak.enabled=show;
+    }
     for (const { offset,node } of cars) {
       const pose=trainAt(time+(state.railOffset||0),offset);
       node.enabled=!(state.onTrain && offset===0) && Math.hypot(pose.x-x,pose.z-z)<reach;
@@ -703,6 +844,7 @@ export function createIsland(pc,app,root,material,Geometry) {
         node.setEulerAngles(-pose.pitch*DEG,pose.heading*DEG,0);
       }
     }
+    railEffects(state,reach);
   };
 }
 

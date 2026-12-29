@@ -22,6 +22,7 @@ const english={
   cancelled:['05  /  Outstanding rent','Sofia’s dead.','We’ve written off your rent.'],
   vanish:['Under Westkai  /  The trail','A hole!','He’s in the sewer!'],
   barred:['Under Westkai  /  The open cell','The grate’s open!','I’m going down.'],
+  nordglas:['07  /  Final notice','Tower clear. Everyone is out.','The signal is gone.'],
   tracker:['Felsenpass  /  The signal','Bigfoot.','What’s flashing on its neck?'],
   airstrip:['Airfield  /  H7','Crate secured.','Take H7!'],
   reprise:['05  /  The receipt','The rent’s paid.','Why am I still shaking?'],

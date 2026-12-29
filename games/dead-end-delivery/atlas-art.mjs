@@ -599,6 +599,23 @@ function fuelIsland(g,p,detail){
     sign(g,x,2.823,z-.79*d,'TANK',.061,ink,-d);
   }
 }
+// Snapshot only the parts of the neighbourhood baked into this mesh. The
+// clock, a shop payment or discovering a distant relic need no global rebuild.
+export function neighbourhoodKey(cx,cz,detail,s) {
+  let result='';
+  if (detail && cx===-5) {
+    for (const p of litter) if (Math.floor(p.z/60)===cz && s.walks?.cleared[p.id]===s.day) result+=p.id+'|';
+  }
+  for (const p of venuesInBlock(cx,cz)) {
+    if (p.kind==='workshop') {
+      if (p===fairSite(s)) result+=p.id+'-'+s.marketSeason+'|';
+    } else if (p.kind==='repair' ? s.atlas?.daily?.[p.id]===s.day : detail && s.atlas?.found?.includes(p.id)) {
+      result+=p.id+'|';
+    }
+  }
+  return result;
+}
+
 export function addNeighbourhood(g,cx,cz,detail,s){
   const pump=pumpByBlock(cx,cz);
   if(pump){

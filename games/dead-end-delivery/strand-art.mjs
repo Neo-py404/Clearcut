@@ -12,7 +12,7 @@ function shade(g,x,z,r,d,c,offset=.023){
   g.quad(point(-1,-1),point(1,-1),point(1,1),point(-1,1),c);
 }
 
-function drawFurniture(g,p){
+export function drawFurniture(g,p){
   const {x,y,z,kind,n}=p,paint=cloth[n%4];
   const b=(a,v,c,w,h,d,col)=>g.box(x+a,y+v,z+c,w,h,d,col,.81);
   if(kind==='redFlag'){
@@ -22,7 +22,7 @@ function drawFurniture(g,p){
     return;
   }
   if(kind==='seaPalm'){
-    shade(g,x+.11,z+.4,.38,.85,0xc58c61);
+    if(!p.surf)shade(g,x+.11,z+.4,.38,.85,0xc58c61);
     const height=3.2+Math.sin(n)*.56;
     for(let i=0;i<6;i++)b(i*.055,-.14+i*height/6,0,.42,height/6+.05,.4,i%2?0x8e5940:0xba8054);
     for(let i=0;i<11;i++){
@@ -37,7 +37,7 @@ function drawFurniture(g,p){
     return;
   }
   if(kind==='parasol'){
-    shade(g,x+.12,z+.35,1.03,.96,0xc59563);
+    if(!p.surf)shade(g,x+.12,z+.35,1.03,.96,0xc59563);
     b(0,-.04,0,.085,2.56,.085,cream);
     const tip=[x,y+2.53,z],point=(i,h)=>[x+1.43*Math.sin(i*Math.PI/6),y+h,z+1.43*Math.cos(i*Math.PI/6)];
     for(let i=0;i<12;i++){
@@ -56,8 +56,8 @@ function drawFurniture(g,p){
     g.quad([x+.58,y+.32,z-.35],[x+.58,y+.32,z+.35],[x+.98,y+.63,z+.35],[x+.98,y+.63,z-.35],cream);
     return;
   }
-  const hue=[teal,red,0x2b6aa5][n];
-  shade(g,x+.7,z+.43,1.98,1.86,0xbc895e);
+  const hue=[teal,red,0x2b6aa5][n%3];
+  if(!p.surf)shade(g,x+.7,z+.43,1.98,1.86,0xbc895e);
   for(const a of sides)for(const c of sides){
     b(a*1.18,-.21,c*1.15,.167,2.21,.167,0x84573d);
     b(a*1.19,1.28,c*1.18,.21,.39,.21,cream);
@@ -154,18 +154,19 @@ export function finDisplay(pc,app,outdoors,Geometry,material){
   const group=[];
   return s=>{
     const near=s.x< -219&&s.x> -460&&s.z>23&&s.z<432;
-    if(near&&!group.length){
+    const ocean=s.fin?.index===3;
+    if((near||ocean)&&!group.length){
       const mesh=new Geometry();reef(mesh);
-      for(let i=0;i<3;i++)group.push(mesh.render(pc,app,outdoors,'Riffhai '+i,material));
+      for(let i=0;i<4;i++)group.push(mesh.render(pc,app,outdoors,'Riffhai '+i,material));
     }
     for(const [i,item] of group.entries()){
-      if(!near){item.enabled=false;continue;}
+      if(i===3?!ocean:!near){item.enabled=false;continue;}
       const active=s.fin?.index===i;
       const fish=active?s.fin:patrolFish(i,s.time);
       item.enabled=active||Math.hypot(fish.x-s.x,fish.z-s.z)<66;
       if(!item.enabled)continue;
       const rise=fish.phase==='warn'?.15:fish.phase==='rush'?.39*Math.sin(Math.min(1,fish.age/1.3)*Math.PI):fish.phase==='dive'?-1.57*fish.age:0;
-      item.setPosition(fish.x,-.905+.031*Math.sin(s.time*3.8)+rise,fish.z);
+      item.setPosition(fish.x,-.905-(fish.depth||0)+.031*Math.sin(s.time*3.8)+rise,fish.z);
       item.setEulerAngles(-rise*21,fish.heading*180/Math.PI+Math.sin(s.time*6+i)*3,0);
     }
   };

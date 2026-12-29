@@ -1,13 +1,20 @@
+import { nextOrder,takeOrder,nordGoal } from './nordglas.mjs';
+import { offerBranch,showBranchCall } from './bank-broadcast.mjs';
 import {acceptJob,cityAction,cityGoal,canTakeShift,incomingCall,phoneJobs as jobs,jobsFor,storyMessage,useCity,bonusTime,finishHoops} from './city-live.mjs';
 import {callableFriends,favourRoute,friendshipHint,gathering,personalReply,socialOptions,socialAction} from './district-life.mjs';
 import {filmObjective} from './campaign.mjs';
+import {startContract,startStorm,professionGoal} from './profession.mjs';
+import {pendingShift,shiftCall} from './career-calls.mjs';
+import {travelStrip} from './shift-ui.mjs';
+import {homeLessons,plotPhone} from './first-steps.mjs';
 import {sponsoredPickup} from './transit.mjs';
 
 export function createCityUI({state:s,phone,done,sound,bindAction}){
   const call=document.getElementById('incoming'), action=document.getElementById('city-action');
-  const strip=document.getElementById('job-strip');
+  const strip=document.getElementById('job-strip'), fuel=document.getElementById('fuel-guide');
   let previous;
-  bindAction(call,()=>phone.open('calls',call,s.city.queued));
+  const updateCall=plotPhone(s,call,bindAction,phone,done);
+  const tour=homeLessons(s,bindAction,sound);
   bindAction(action,()=>{
     const id=cityAction(s)?.[0];
     if(!id || action.dataset.id!==id)return;
@@ -15,18 +22,22 @@ export function createCityUI({state:s,phone,done,sound,bindAction}){
     else if(useCity(s,id))done();
   });
   return ()=>{
-    const d=s.city, j=incomingCall(s);
-    const show=j && (storyMessage(j.id)||canTakeShift(s)&&jobsFor(s).includes(j)) && !s.stars && !s.talkTarget && !s.interior && !s.aiming && !s.customCast && !s.onTrain && !(s.wheelUntil>s.time);
+    tour();
+    const film=updateCall(), j=film??incomingCall(s);
+    const show=film||j && (storyMessage(j.id)||canTakeShift(s)&&(j.work||jobsFor(s).includes(j))) && !s.stars && !s.talkTarget && !s.interior && !s.aiming && !s.customCast && !s.onTrain && !(s.wheelUntil>s.time);
     call.hidden=!show;
     if(show && previous!==j.id) {
       previous=j.id;
+      call.querySelector('canvas')?.remove();
+      call.prepend(callerPortrait(j.who,'').querySelector('canvas'));
       call.querySelector('strong').textContent=j.who;
       call.querySelector('small').textContent=j.name+' · Annehmen';
+      call.setAttribute('aria-label',j.who+' · '+j.name+' · Anruf annehmen');
       sound.play('ring');
     }
     if(!j) previous=null;
     const offer=cityAction(s);
-    action.hidden=!offer;
+    action.hidden=!offer || offer[0]==='refuel' && !fuel?.hidden && fuel?.dataset.mode==='fill';
     if(offer && (action.dataset.id!==offer[0] || action.textContent!==offer[1])){
       action.dataset.id=offer[0];action.textContent=offer[1];
     }
@@ -34,7 +45,7 @@ export function createCityUI({state:s,phone,done,sound,bindAction}){
     strip.hidden=!goal||s.interior||!!s.talkTarget||!!s.stars||!!s.swing||!!s.crossing;
     if(!strip.hidden) {
       const left=bonusTime(s);
-      const text=jobs.find(entry=>entry.id===d.job).name+' · '+goal.progress+(left?' · +$20 in '+left+' s':'');
+      const text=jobs.find(entry=>entry.id===s.city.job).name+' · '+goal.progress+(left?' · +$20 in '+left+' s':'');
       if(strip.textContent!==text)strip.textContent=text;
     }
   };
@@ -129,12 +140,48 @@ export function mountCalls(ctx,t,requested) {
   const level=ctx.prefs.voice?ctx.voiceLevel:null;
   const {body,button,line,caption,changed,close,section,panel,routeButton,message}=t;
   const d=s.city;
+  const work=pendingShift(s);
+  if(work&&work.id===requested){
+    const {steps,pay}=work.mission;
+    if(d.queued===work.id)d.queued='';
+    d.offered=work.id;
+    ctx.save();
+    if(ctx.prefs.voice)ctx.speak(work.text,work.who);
+    const route=travelStrip(t,steps,0);
+    route.classList.add('offer-route');
+    const actions=t.node('div',null,'call-decision');
+    actions.append(button('Einsatz starten · $'+pay,()=>{
+        if(!canTakeShift(s)||pendingShift(s)!==work||!startContract(s)){
+          message('Beende zuerst die aktuelle Aufgabe oder Fahndung.');return;
+        }
+        close();ctx.done();
+      },'flag','gold'),button('Auflegen',close));
+    body.append(section(work.who+' · '+work.name),callerPortrait(work.who,work.text,level),route,actions);
+    return;
+  }
   const story=storyMessage(requested);
   if(story) {
     if(d.queued===story.id)d.queued='';
     ctx.save();
     if(ctx.prefs.voice)ctx.speak(story.text,story.who);
     body.append(section(story.who+' · am Telefon'),callerPortrait(story.who,story.text,level));
+    if(story.branch)return offerBranch(t,story);
+    if(story.id==='storm-order'||story.id==='nord-order'){
+      const first=story.id==='storm-order';
+      if(nextOrder(s)===story.id)body.append(button(first?'Zum Einsatz':'Ermittlung starten',()=>{
+        if(first?!startStorm(s):!takeOrder(s)){
+          message('Beende zuerst deinen aktuellen Auftrag.');return;
+        }
+        ctx.save();
+        close();
+      },'flag','gold'));
+      else {
+        const route=first?professionGoal(s):nordGoal(s);
+        if(route)body.append(routeButton(route,'Aktuelles Ziel'));
+      }
+      body.append(button('Auflegen',close));
+      return;
+    }
     const goal=filmObjective(s);
     if(sponsoredPickup(s)&&
       ['no-bag','canal-empty','canal-paid','last-ride'].includes(story.id))
@@ -172,7 +219,18 @@ export function mountCalls(ctx,t,requested) {
       return;
     }
   }
+  if(!requested&&work&&canTakeShift(s))body.append(line(work.who+' · '+work.name,
+    work.mission.steps[0].name,button('Zurückrufen',()=>panel('calls',work.id),'phone','gold')));
+  if(!requested&&(s.branches?.phase||!nextOrder(s)))showBranchCall(t);
   const prompt=jobs.find(j=>j.id===requested);
+  const order=!prompt&&nextOrder(s);
+  if(order){
+    const contract=storyMessage(order);
+    body.append(line('Kira · '+contract.name,'Hauptstory',button('Zurückrufen',()=>panel('calls',order),'phone','gold')));
+  }else if(!prompt&&s.nordglas?.stage<6){
+    const target=nordGoal(s);
+    if(target)body.append(line('Nordglas',target.label,routeButton(target,'Aktuelles Ziel')));
+  }
   if(prompt){
     d.queued='';ctx.save();
     if(ctx.prefs.voice) ctx.speak(prompt.text,prompt.who);
@@ -196,7 +254,7 @@ export function mountCalls(ctx,t,requested) {
     }
   }
   if(prompt)body.append(button('Auflegen',close));
-  if(!prompt && d.last)body.append(button('Letzter Anruf · '+(storyMessage(d.last)??jobs.find(j=>j.id===d.last)).who,()=>panel('calls',d.last),'phone'));
+  if(!prompt && d.last && d.last!==order&&!shiftCall(d.last))body.append(button('Letzter Anruf · '+(storyMessage(d.last)??jobs.find(j=>j.id===d.last)).who,()=>panel('calls',d.last),'phone'));
   const people=callableFriends(s);
   body.append(section('Freunde · '+people.length));
   const event=gathering(s);

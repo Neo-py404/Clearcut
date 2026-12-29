@@ -1,4 +1,5 @@
 import { trainAt, trainStops, trainPeriod } from './island.mjs';
+import { railDelay, railMotion } from './rail-incident.mjs';
 import { cut } from './moments.mjs';
 import { cabAction, driveTrain, enterCab, leaveTrain } from './transit.mjs';
 import { contractRailStop,arriveForWork } from './profession.mjs';
@@ -42,6 +43,8 @@ export function transitAction(s) {
   if (s.inCar || s.interior || s.onRoof || s.jumpAge || s.swimming || s.climb || s.seat) return null;
   const pad = nearest(s, trainStops);
   if (pad) {
+    const repair=Math.ceil(railDelay(s));
+    if(repair)return {id:'rail:repair',label:'Gleis gesperrt',detail:'Reparatur · '+repair+' s',disabled:true,x:pad.x,z:pad.z};
     const t = trainAt(s.time + (s.railOffset || 0));
     const wait = t.stop?.id !== pad.id;
     return { id: wait ? 'rail:wait' : 'rail:on', label: wait ? 'Zug rufen' : 'Zug nehmen',
@@ -118,9 +121,10 @@ export function trainStep(s, canExit,input={},duration=0) {
       return;
     }
   }
-  Object.assign(s,{x:t.x,z:t.z,heading:t.heading,speed:t.speed*(s.cab?s.cabRate:1),railY:t.y+0.58,swimming:false});
+  Object.assign(s,{x:t.x,z:t.z,heading:t.heading,speed:t.speed*railMotion(s)*(s.cab?s.cabRate:1),railY:t.y+0.58,swimming:false});
 }
 export function useTransit(s,a,canExit) {
+  if(!s.onTrain&&a.id.startsWith('rail:')&&railDelay(s))return;
   if (a.id.startsWith('passage:gallery:')) {
     const shaft=shaftForLid(a.id.slice('passage:gallery:'.length));
     if (!shaft || distance(s,shaft.street)>3.45) return;

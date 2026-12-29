@@ -1,4 +1,4 @@
-import { films, showing, keepPlace, cuePlace } from './screenings.mjs';
+import { films, showing, keepPlace, cuePlace, rewindPrint } from './screenings.mjs';
 import { places, buildingFor } from './map.mjs';
 import { activitySummary } from './activities.mjs';
 
@@ -225,10 +225,9 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
   function releaseFilm(){
     if(!projection)return;
     keepPlace(state.city,showing(state.city),projection);
-    projection.onerror=projection.onended=projection.ontimeupdate=projection.onloadedmetadata=null;
+    projection.onerror=projection.onended=projection.onseeked=projection.ontimeupdate=projection.onloadedmetadata=null;
     projection.pause();
     projection.removeAttribute('src');
-    projection.load();
   }
   let t, round, elapsed, points, lane, target, hazard, zone, width, flight, takeoff, metres, order, served;
   function dispose() {
@@ -420,7 +419,10 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
     }
     function screenFilm(f){
       if(disposed)return;
-      if(state.city)state.city.cinemaFilm=f.id;
+      if(state.city){
+        state.city.cinemaFilm=f.id;
+        state.city.screened=true;
+      }
       const video=projection=document.createElement('video');
       root.classList.add('projecting');
       video.controls=video.playsInline=true;
@@ -432,7 +434,12 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
       title.textContent=f.title;
       status.textContent=f.credit+' · Bild und Ton komprimiert';
       score.textContent=f.display;
-      actions(['Programm'],programmeList);
+      actions(['Programm','Von Anfang'],index=>{
+        if(index===0)return programmeList();
+        if(video!==projection||disposed)return;
+        rewindPrint(state.city,f,video);
+        video.play()?.catch(()=>{if(!disposed)score.textContent='▶ zum Abspielen';});
+      });
       const credit=add('a','credit','Lizenz',controls);
       credit.href='https://creativecommons.org/licenses/'+f.license+'/';
       const source=add('a','credit','Original',controls);
@@ -444,7 +451,7 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
       video.onloadedmetadata=()=>{
         if(video!==projection||disposed)return;
         cuePlace(state.city,f,video);
-        video.ontimeupdate=()=>{if(!video.seeking)keepPlace(state.city,f,video);};
+        video.onseeked=video.ontimeupdate=()=>keepPlace(state.city,f,video);
       };
       video.onended=()=>{
         if(disposed)return;

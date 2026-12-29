@@ -114,8 +114,8 @@
 .pocket > div > strong { color: var(--mint); }
 .game-menu canvas.floor-map { width: 100%; height: auto; margin: 16px 0 4px; border-radius: 13px; background: #0f142a; cursor: crosshair; touch-action: manipulation; }
 .atlas { display: grid; grid-template-columns: minmax(0,1.75fr) minmax(250px,1fr); gap: 15px; }
-.map-surface { align-self: center; }
-.game-menu canvas.district-map { width: 100%; height: auto; max-height: 61dvh; border-radius: 14px; cursor: crosshair; touch-action: none; image-rendering: auto; }
+.map-surface { align-self: center; min-width: 0; }
+.game-menu canvas.district-map { display: block; width: 100%; height: auto; aspect-ratio: 82 / 69; max-height: 61dvh; border-radius: 14px; cursor: crosshair; touch-action: none; image-rendering: auto; }
 .map-surface .map-tools { margin-top: 10px; justify-content: center; }
 .map-tools .game-button { min-width: 44px; }
 .map-tools strong { min-width: 2em; text-align: center; font-variant-numeric: tabular-nums; }
@@ -227,6 +227,31 @@
 }
 
 .travel-legend { display:block; text-align:center; margin-top:8px; color:#cedaea; line-height:1.4; }
+.travel-legend:empty { display:none; }
+@media (max-height:720px) and (min-width:550px) and (orientation:landscape) {
+  .game-menu[data-kind=map] { --atlas-height:calc(100dvh - 173px); }
+  .game-menu[data-kind=map] .phone-bar { padding:4px 10px; }
+  .map-surface .travel-legend { display:none; }
+  .game-menu[data-kind=map] #menu-body { padding:6px 10px; }
+  .atlas { display:grid; grid-template-columns:minmax(0,1fr) clamp(222px,34vw,310px); gap:10px; }
+  .game-menu canvas.district-map { height:calc(var(--atlas-height) - 50px); max-height:none; }
+  .map-surface .map-tools { flex-wrap:nowrap; gap:4px; margin-top:4px; }
+  .map-surface .map-tools .game-button { padding-inline:6px; }
+  .map-surface .map-tools .map-shortcut { width:44px; font-size:0; gap:0; }
+  .map-surface .map-tools .map-shortcut .icon { width:19px; height:19px; }
+  .map-surface .map-tools .show-scenes { font-size:.85rem; }
+  .map-list,.has-scenes .map-list { height:var(--atlas-height); min-height:0; margin:0; overflow-y:auto; }
+  .map-list > * { flex-shrink:0; }
+  .map-list .location-list { overflow:visible; }
+  .map-selection .game-button { padding-inline:6px; }
+}
+@media (max-height:520px) and (min-width:550px) and (orientation:landscape) {
+  .game-menu[data-kind=map] { --atlas-height:calc(100dvh - 132px); }
+}
+@media (max-width:660px) and (min-width:550px) and (orientation:landscape) {
+  .map-surface .map-tools .show-scenes { width:44px; font-size:0; gap:0; }
+  .map-surface .map-tools .show-scenes .icon { display:block; width:19px; height:19px; }
+}
 .bus-stops .list-row:has(.gold) { border-left:3px solid var(--game-accent); padding-left:10px; }
 #menu[data-kind=bus] .list-row p { overflow-wrap:anywhere; }
 #menu[data-kind=bus] .list-row button { min-height:44px; }

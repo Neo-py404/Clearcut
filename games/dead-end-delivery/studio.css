@@ -8,6 +8,16 @@
 #story-film video {width:100%;height:100%;object-fit:contain;min-height:0}
 #story-film canvas {width:100%;height:100%;object-fit:contain;min-height:0;image-rendering:pixelated}
 #story-film:focus {outline:0}
+#film-buffer:not([hidden]) {
+  position:absolute;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+  max-width:92%;padding:.7em .9em;gap:.6em;border-radius:12px;
+  background:#0b1023f2;color:#fff8e9;font-size:clamp(13px,1vw,16px);
+  text-align:center;box-shadow:0 4px 18px #080a1460;
+}
+#film-buffer span {flex-basis:100%;font-weight:700}
+#film-buffer button {min-height:44px}
+#film-buffer #film-retry {background:#ffc854;color:#171120}
+#film-buffer[hidden],#film-buffer button[hidden] {display:none}
 /* Keep the fall, impact and approach of the overhead camera unobstructed. */
 #hud #recovery:not([hidden]) {
   justify-content:flex-end;
@@ -109,13 +119,49 @@
 .pack-line {display:flex;align-items:center;justify-content:space-between;color:#c1d6ef;margin-bottom:9px}
 .pack-line b {text-transform:uppercase;font-size:.84rem;letter-spacing:.085em}
 .pack-line span {color:#81f9cd}
+.pack-belt {
+  grid-column:1/-1; display:grid; gap:5px;
+  grid-template-columns:minmax(0,1fr) repeat(4,minmax(44px,52px)) 44px;
+  align-items:center; padding:7px; border-radius:6px; background:#0e182c;
+}
+.pack-belt strong {font-size:13px;color:#80f6d6}
+.pack-belt-note {color:#e3e9f3;font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+.pack-belt button {
+  display:grid;place-items:center;position:relative;width:100%;min-height:44px;touch-action:manipulation;
+  border:1px solid #586f90;border-radius:4px;background:#263955;color:#fff8e4;cursor:pointer;padding:0;
+}
+#menu .pack-belt .gear-art {width:36px;height:auto;display:block}
+.pack-belt .pin-reset {background:none;border:0;color:#abc5ef;font-size:23px}
+.pack-belt button[aria-pressed=true] {border-color:#8affa8;background:#12604e;box-shadow:0 0 0 1px #6fffc1}
+.pack-belt button:disabled {opacity:.8;cursor:default}
+.pack-belt button:focus-visible {outline:2px solid #ffcc73;outline-offset:2px}
+.pack-belt b,.pack-slot[data-pin]::before {
+  position:absolute;top:2px;left:2px;padding:2px 3px;border-radius:3px;
+  font:800 11px/1 ui-monospace,monospace;color:#f7ffff;background:#0a122be6;
+}
+.pack-slot[data-pin]::before {content:attr(data-pin);color:#93ffe3}
+@media(max-width:540px){
+  .pack-belt {grid-template-columns:repeat(5,minmax(42px,1fr))}
+  .pack-belt>div {grid-column:1/-1;display:flex;align-items:baseline;gap:8px}
+  .pack-belt button {min-width:0}
+}
 .pack-grid {display:grid;grid-template-columns:repeat(6,1fr);gap:5px;padding:6px;background:#10192e;border-radius:4px}
 .pack-slot,#game .hud #belt .game-button {
   position:relative;display:grid;place-items:center;
   min-width:0;padding:0;border:0;
   border-radius:3px;aspect-ratio:1;
   color:#fff8e7;background:#3b5073;
-  box-shadow:inset 3px 3px #5e7793,inset -3px -3px #263551;
+}
+.pack-slot {box-shadow:inset 3px 3px #5e7793,inset -3px -3px #263551}
+/* Keep the bevel outside the icon layout and avoid compiling inset
+   shadows for all five permanently visible buttons on first paint. */
+#game .hud #belt .game-button {box-shadow:none}
+#game .hud #belt button[aria-keyshortcuts]::after {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  border:3px solid;border-color:#5e7793 #263551 #263551 #5e7793;
+}
+#game .hud #belt button[aria-pressed=true]::after {
+  border-color:#ffcb64;outline:2px solid #7d5724;outline-offset:-5px;
 }
 button.pack-slot {cursor:pointer;touch-action:manipulation}
 .pack-slot.empty {background:#202e49;box-shadow:inset 3px 3px #182139,inset -2px -2px #3a4c69}
@@ -131,7 +177,7 @@ button.pack-slot {cursor:pointer;touch-action:manipulation}
 }
 .pack-slot:hover {background:#4a658d}
 .pack-slot:focus-visible {outline:3px solid white;outline-offset:1px;z-index:1}
-.pack-slot[aria-pressed=true],#game .hud #belt button[aria-pressed=true] {
+.pack-slot[aria-pressed=true] {
   box-shadow:inset 0 0 0 3px #ffcb64,inset 0 0 0 5px #7d5724;
   background:#484457;
 }
@@ -144,6 +190,7 @@ button.pack-slot {cursor:pointer;touch-action:manipulation}
 #game .hud #belt {position:relative;flex-wrap:nowrap;gap:3px;width:max-content;max-width:unset;padding:4px;background:#0a1024ed;border:1px solid #607491;border-radius:5px}
 #game .hud #belt:not(:has(button:not([hidden]))) {display:none}
 #game .hud #belt .game-button {width:clamp(44px,5vw,52px);min-height:44px;touch-action:manipulation;background-color:#293951}
+#game .hud #belt button[aria-pressed=true] {background-color:#484457}
 #game .hud #belt .gear-art {width:84%;height:auto;pointer-events:none}
 #game .hud #belt .depleted .gear-art {opacity:.38}
 #game .hud #belt span {font-size:14px}
@@ -199,6 +246,16 @@ button.pack-slot {cursor:pointer;touch-action:manipulation}
 #walk-signal.red { color:#ffe1e4; background:#7e1932f7 }
 #walk-signal::before { content:""; display:inline-block; width:.65em; height:.65em; background:currentColor; border-radius:50%; margin-right:.45em }
 #chase { z-index:10; position:relative; pointer-events:none; font-variant-numeric:tabular-nums }
+#chase [data-icon] { display:none }
+#chase.concealed { color:#89ffdb; background:#102e35f5 }
+#interact.risky-exit { background:#1a2139; border:1px solid #acb7d1; box-shadow:none; color:#fff1d4 }
+#chase.reporting { color:#fff5de; background:#74243af5; padding-bottom:9px; overflow:hidden }
+#chase.reporting [data-icon] { display:inline-block; color:#ffdb79; margin-right:.38em; vertical-align:-.23em }
+#chase.reporting .icon { display:block; width:1.24em; height:1.24em }
+#chase.reporting::after {
+  content:""; position:absolute; bottom:0; left:0; width:100%; height:3px;
+  transform-origin:left; transform:scaleX(var(--report-time,1)); background:#ffcf63;
+}
 @media(max-width:580px) { #walk-signal {max-width:50vw; font-size:.74rem} }
 .story-reel {margin:8px 0 12px;padding:0 13px;border:1px solid #ffffff24;background:#10182b;border-radius:10px}
 .story-reel summary {font-weight:750;padding:13px 0;cursor:pointer;color:var(--mint)}

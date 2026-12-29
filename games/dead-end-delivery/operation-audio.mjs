@@ -2,6 +2,8 @@
 // clock, local music decks and limiter. No new context per encounter.
 import {createScore} from './score.mjs';
 import {focusStrength} from './focus.mjs';
+import {inverFlight} from './operation-camera.mjs';
+import {tunnel} from './operation-route.mjs';
 
 const range=(x,a,b)=>Math.min(b,Math.max(a,x));
 const themes={inver:'viaduct',posten:'lockstep',werft:'dockyard',linie:'current',express:'viaduct',dach:'downdraft',zentrale:'switchboard'};
@@ -60,12 +62,19 @@ export function createOperationMix(sound,profile){
       }
     }
     if(r.inver){
-      const q=at(r,{x:1.22,z:50});
+      const q=at(r,inverFlight(r));
       const lift=r.inver.arrival!==null;
-      stage.bed('op-air','rotor',lift?.17+.22*q.scale:r.team===3?.048:0,pitch*(lift?1:.87),q.pan);
+      const approach=r.inver.approachAt===null?0:range((r.clock-r.inver.approachAt)/7.6,0,1);
+      stage.bed('op-air','rotor',lift?.17+.22*q.scale:approach*.09,pitch*(lift?1:.87),q.pan);
       const rev=(r.drive?.speed??0)/40;
+      const covered=r.drive&&tunnel(r.drive.z);
       stage.bed('op-engine','diesel',r.drive?.15+.11*rev:0,.67+rev*1.14,.08);
-      stage.bed('op-bridge','wind',.075-.034*slow+rev*.13,pitch*.95,-.49);
+      stage.bed('op-bridge','wind',covered?.047:.075-.034*slow+rev*.13,pitch*.95,-.49);
+      if(profile?.weather==='rain'){
+        const wash=r.drive&&r.first;
+        stage.bed('op-rain','rain',covered?.007:wash?.052:.114,pitch*(wash?.76:1),-.24,'city',.19);
+        stage.bed('op-tires','wash',covered?.016:.041+rev*.098,pitch*(.77+rev*.29),.36,'city',.24);
+      }
     }
     if(id==='dach'){
       const q=at(r,{x:0,z:41});

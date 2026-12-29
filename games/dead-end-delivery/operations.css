@@ -211,7 +211,13 @@
 #op-hint.op-bark { background:#061b20ec; color:#ecfff6; border-left:3px solid #92f8c9; font-size:14px; }
 .op-counter #op-live { background:linear-gradient(0deg,#03110f 0 4%,#04171191 4%,transparent 39% 82%,#05191580 96%,#03110f 96%);
   box-shadow:inset 0 0 13vw #00563780; }
-.op-counter #op-live>:is(.op-head,.op-focus,.op-map,.op-pad,.op-pc,.op-alert,.op-ammo,.op-bottom,#op-reticle,#op-goal,#op-enemy,#op-threats),
+/* A thumb already on the stick must survive a reflex shot. Only the
+   performer moves until the roll has landed. The stick stays captured. */
+.op-counter #op-stick { opacity:.33; }
+.op-counter #op-stick:active { opacity:.68; }
+.op-counter #op-duel { z-index:2; }
+.op-counter #op-live .op-pad button,
+.op-counter #op-live>:is(.op-head,.op-focus,.op-map,.op-pc,.op-alert,.op-ammo,.op-bottom,#op-reticle,#op-goal,#op-enemy,#op-threats),
 .op-counter #op-live [data-act=view] { display:none; }
 #op-duel { position:absolute; bottom:max(6vh,var(--op-safe)); left:50%; transform:translateX(-50%); color:#eafff2;
   --pulse:#91ffbd; width:min(332px,90vw); justify-items:center; gap:8px; }
@@ -368,14 +374,32 @@
   #operations .op-ammo button { min-height:35px; padding:3px; }
 }
 
-/* The A7 reuses the movement stick, pause and interaction controls. */
+/* The same stick and C / camera control work on the road and the bridge. */
+#op-route { display:none; }
+#operations.op-driving #op-route { display:block; height:4px; margin:5px 4px; border-radius:4px; overflow:hidden; background:#0b1028d9; }
+#op-route i { display:block; width:100%; height:100%; transform-origin:0 0; background:#67f9d8; }
 #operations.op-stopped .op-head,
 #operations.op-driving #op-live>:not(.op-head,.op-bottom,.op-pad,.op-tools),
-#operations.op-driving #op-live :is(.op-pad button,[data-act=view],[data-act=reflex],#op-style) { display:none; }
+#operations.op-driving #op-live :is(.op-pad button,[data-act=reflex],#op-style) { display:none; }
 #operations.op-driving .op-bottom { bottom:calc(var(--op-safe) + 3vh); width:max-content; max-width:min(63%,calc(100% - 244px)); }
-#operations.op-driving #op-hint { border-left:4px solid #7afde0; }
+#operations.op-driving.op-cockpit .op-bottom {
+  left:50%; top:calc(var(--top) + 85px); bottom:auto; max-width:58%;
+}
+@media (min-aspect-ratio:6/5) {
+  #operations.op-driving.op-cockpit .op-bottom {
+    top:auto; bottom:calc(var(--op-safe) + 3vh); left:auto; right:var(--op-safe);
+    max-width:24%; transform:none;
+  }
+  #operations.op-driving.op-cockpit.op-mirror .op-bottom { left:var(--op-safe); right:auto; }
+}
+@media (max-aspect-ratio:6/5) and (max-width:620px) {
+  #operations.op-driving.op-cockpit .op-bottom { margin-top:52px; }
+}
+#operations.op-driving #op-hint { border-left:4px solid #7afde0; font-variant-numeric:tabular-nums; }
+#operations.op-driving #op-hint.op-turn { color:#88ffe4; font-size:clamp(16px,2.35vh,22px); }
 #operations.op-driving #op-hint.op-braking { background:#891e28; border-color:#ffb656; }
 @media(max-width:620px){
-  #operations.op-driving .op-bottom { max-width:64%; bottom:24%; }
-  #operations.op-driving .op-metric { display:none; }
+  #operations.op-driving .op-bottom { max-width:59%; bottom:4%; left:60%; }
+  #operations.op-driving .op-head { top:calc(var(--top) + 48px); }
+  #operations.op-driving .op-metric { position:absolute; right:0; top:51px; }
 }

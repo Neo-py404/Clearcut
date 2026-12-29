@@ -1,4 +1,5 @@
 import {metroStop,metroRoom,metroExit} from './metro.mjs';
+import { branchAt } from './bank-branches.mjs';
 import { buildingFor, interiorFor, APARTMENT_IDS, HOME_ID } from './map.mjs';
 import { drainMouths, drainWidth, drainDepth, fitDrains } from './underworks.mjs';
 
@@ -164,8 +165,15 @@ function setRoom(id, unit, kind, data) {
     item('desk', -1.4, 2.5, 9.8, 1.05, 1.1, 0x8195a1);
     for (const x of [-3, 3]) item('sofa', x, -2.85, 2.5, 1, 0.64, 0x907262);
   } else if (kind === 'lobby') {
+    const branch=branchAt(id);
+    if(branch){
+      room.branch=branch;
+      room.floorColor=branch.floor;
+      room.wallColor=branch.wall;
+      item('strongbox',-3.4,5.9,2.9,1.1,3.43,branch.trim,'branch');
+    }
     item('lift',0,6.03,2.8,.45,2.47,0x47616d,'lift');
-    item('desk', -3.4, 1.7, 4.75, 1.34, 1.02, 0x956847, 'reception');
+    item('desk', -3.4, 1.7, 4.75, 1.34, 1.02, branch?.floor??0x956847, 'reception');
     item('sofa', -5.2, -2.48, 3.08, 1.23, 0.72, 0x5a7b83);
     item('planter', 6.7, -3.5, 1, 1, 0.63, 0x4d7b66);
     item('steps', 4.62, 4.35, 3.9, 3.19, 1.95, 0x918477, 'steps');
@@ -212,7 +220,10 @@ function layout(id, unit) {
     const fixtures = ownable ? base.fixtures : base.fixtures.map((o, i) => ({
       ...o, x: flip * o.x, color: i % 2 ? o.color : [0xb48060,0x538386,0x7b708c,0xa0727f][(i + variation) % 4]
     }));
-    return { ...base, unit, version: unit, name: title, fixtures,
+    const furnishing=id===HOME_ID&&ownable ? fixtures.concat({
+      id:'flat:charger',kind:'charger',x:fixtures.find(f=>f.kind==='table').x-.88,z:2.26,w:.57,d:.57,h:.64,color:0xc68453
+    }) : fixtures;
+    return { ...base, unit, version: unit, name: title, fixtures:furnishing,
       seats: fixtures.filter(f => f.kind === 'sofa' || f.kind === 'chair'),
       wallColor: [0xa0b0aa, 0x96768a, 0xb79577, 0x83a5b2][variation % 4] };
   }

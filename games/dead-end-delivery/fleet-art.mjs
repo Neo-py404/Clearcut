@@ -28,7 +28,7 @@ const emergencyTypes = new Set(['police', 'fire', 'ambulance']);
 // Modelled around the first-person eye (+Z is forward). A single painted
 // mesh and one moving needle, independent of the optional rear camera.
 export const vehicleStage = damage => damage >= 100 ? 4 : damage >= 67 ? 3 : damage >= 38 ? 2 : damage >= 6 ? 1 : 0;
-export function buildDashboard(g, type, paint, stage=0, crush=1) {
+export function buildDashboard(g, type, paint, stage=0, crush=1, spokes=null) {
   const trim = paint ?? paints[type] ?? blue;
   const bars = type === 'bike' || type === 'motorcycle'|| type==='jetski';
   const air = type === 'plane' || type === 'helicopter';
@@ -118,10 +118,17 @@ export function buildDashboard(g, type, paint, stage=0, crush=1) {
       rim(0, -.488, .601, .241, .277, black);
       rim(0, -.488, .599, .241, .247, steel);
       rim(0, -.488, .598, .271, .276, rubber);
-      panel(0,-.23,.596,.02,.039,gold);
+      // The outer ring stays batched. Rotate only the spokes and centre
+      // stripe around their own pivot in the playable cockpit.
+      const part=spokes||g;
+      const point=(x,y,z)=>[x,spokes?y+.488:y,spokes?z-.601:z];
+      const stripe=(x,y,w,h,c)=>part.quad(point(x-w,y-h,.596),point(x+w,y-h,.596),
+        point(x+w,y+h,.596),point(x-w,y+h,.596),c);
+      stripe(0,-.23,.01,.0195,gold);
       for(const side of sides){
-        g.quad([side*.091,-.46,.598],[side*.212,-.33,.598],[side*.229,-.366,.598],[side*.105,-.51,.598],darkGlass);
-        panel(side*.221,-.363,.596,.051,.014,trim);
+        part.quad(point(side*.091,-.46,.598),point(side*.212,-.33,.598),
+          point(side*.229,-.366,.598),point(side*.105,-.51,.598),darkGlass);
+        stripe(side*.221,-.363,.0255,.007,trim);
       }
     } else if (!air) {
       rim(0, -.608, .601, .199, .234, rubber);
@@ -261,9 +268,9 @@ function vinyl(r, style, x, y, z, width, depth) {
   }
 }
 
-function tyre(r, x, y, z, w, style, center = y) {
+function tyre(r, x, y, z, w, style, center = y, s = Math.sign(x)) {
   const { wheel, box } = r;
-  const s = Math.sign(x), outer = x + s * w * .5;
+  const outer = x + s * w * .5;
   wheel(x, center, z, y, w, rubber);
   wheel(outer, center, z, y * .61, .027, rims[style] ?? steel, 0, 8);
   wheel(outer + s * .016, center, z, y * .39, .039, style ? tint(rims[style], .77) : chrome, 0, 8);
@@ -570,7 +577,7 @@ function road(r, v, c, opening) {
     fire = type === 'fire',
     tow = type === 'truck';
   const { len, w, h } = dimensions(type);
-  contact(r.g, w, len);
+  if(!v.freeShadow)contact(r.g, w, len);
   if (v.lights) {
     for (const s of sides) {
       const x = s * w * .331, z = len * .5 + .054;
@@ -810,8 +817,10 @@ function flash(r, spark) {
 
 function twoWheels(r, v, c) {
   const { box, hull, strut, wheel } = r;
-  if (v.rideType === 'skate') contact(r.g, .409, 1.119);
-  else contact(r.g, v.rideType === 'bike' ? .36 : .64, 2.03);
+  if(!v.freeShadow) {
+    if (v.rideType === 'skate') contact(r.g, .409, 1.119);
+    else contact(r.g, v.rideType === 'bike' ? .36 : .64, 2.03);
+  }
   if (v.rideType === 'skate') {
     hull(0, .081, 0, .306, .038, 1.003, c, .068);
     box(0, .12, 0, .269, .01, .764, ink);
@@ -1054,6 +1063,8 @@ export function createFleetArt(pc, app, root, material, Geometry) {
       const opening = door > .001 ? (v.doorSide===-1?-1:1) : 0;
       const occupied = stage < 4 && !!v.driver;
       const animateWheels = stage < 4 && !v.armoured && openTypes.has(type) && !!v.animateWheels;
+      const freeShadow = !v.armoured && (animateWheels || v.animateWheels &&
+        (type==='motorcycle'||type==='bike'||type==='skate'));
       const occupant = (Number(String(v.id).split('-').at(-1)) || 0) % 4;
       let entry = vehicles.get(v.id);
       if (!entry) {
@@ -1073,9 +1084,9 @@ export function createFleetArt(pc, app, root, material, Geometry) {
       const face = v.lastVehicleHit?.side || 0;
       entry.body.setLocalEulerAngles((v.tilt ?? 0) + (Math.abs(face) === 1 ? jolt * face : 0), 0,
         (v.bank ?? 0) + (Math.abs(face) === 2 ? jolt * Math.sign(face) : 0));
-      const key = [type, color, !!v.lights, occupied, stage, crush, opening, v.stripe || 0, v.wheels || 0, animateWheels,!!v.jacket,!!v.armoured].join('/');
+      const key = [type, color, !!v.lights, occupied, stage, crush, opening, v.stripe || 0, v.wheels || 0, animateWheels,!!v.jacket,!!v.armoured,freeShadow].join('/');
       part(entry, 'Body', key, (r) => {
-        const options = { ...v, rideType: type, stage, crush, lights: stage < 4 && v.lights, driver: occupied, animateWheels };
+        const options = { ...v, rideType: type, stage, crush, lights: stage < 4 && v.lights, driver: occupied, animateWheels,freeShadow };
         if (v.armoured) trackedBody(r, color, stage, options.lights);
         else if (openTypes.has(type)) road(r, options, color, opening);
         else if (type === 'plane' || type === 'helicopter') airframe(r, options, color);
@@ -1091,17 +1102,49 @@ export function createFleetArt(pc, app, root, material, Geometry) {
       } else if (v.id === 'rapid-car' && stage < 4) {
         part(entry, 'Agency kit', 'rapid/kit', agencyKit);
       }
+      if (freeShadow) {
+        const shade=part(entry,'Road contact',type+'/contact',({g})=>{
+          if(animateWheels) {
+            const {w,len}=dimensions(type);
+            contact(g,w,len);
+          } else if(type==='skate')contact(g,.409,1.119);
+          else contact(g,type==='bike'?.36:.64,2.03);
+        },entry.mount);
+        const fall=v.altitude||0;
+        const spread=Math.max(.69,1-fall*.092);
+        shade.setLocalPosition(0,(v.groundY??v.y??0)-(v.y||0),0);
+        shade.setLocalScale(spread,1,spread);
+      }
       if (animateWheels) {
         const { w, len } = dimensions(type);
         const { x, radius, width, positions } = axles(type, w, len);
         entry.wheelSpin = ((entry.wheelSpin || 0) + (v.speed || 0) *
           Math.min(.14, Math.max(0, time - (entry.roadTime ?? time))) / radius * 180 / PI) % 360;
         for (let i = 0; i < positions.length; i++) {
+          if(positions[i]>0) {
+            const turn=-(v.steering||0)*(v.drifting?28:23);
+            for(const side of sides) {
+              const wheel=part(entry,'Steered wheel '+side,[type,'front',side,v.wheels||0].join('/'),
+                r=>tyre(r,0,radius,0,width,v.wheels,0,side));
+              wheel.setLocalPosition(side*x,radius,positions[i]);
+              wheel.setLocalEulerAngles(entry.wheelSpin,turn,0);
+            }
+            continue;
+          }
           const axle = part(entry, 'Axle ' + i, [type,'axle',v.wheels || 0].join('/'), r => {
             for (const side of sides) tyre(r, side * x, radius, 0, width, v.wheels, 0);
           });
           axle.setLocalPosition(0, radius, positions[i]);
           axle.setLocalEulerAngles(entry.wheelSpin, 0, 0);
+        }
+        if(v.drifting && !v.altitude) {
+          for(const side of sides) {
+            const puff=part(entry,'Tyre dust '+side,'tyres/dust',r=>exhaust(r,false),entry.mount,smoke);
+            const t=(time*2.3+side*.25+1)%1;
+            const scale=.09+Math.sin(t*PI)*.26;
+            puff.setLocalPosition(side*x-t*(v.steering||0)*.65,.19+.23*t,positions[0]-.28-t*1.91);
+            puff.setLocalScale(scale,scale*.57,scale*1.73);
+          }
         }
       }
       entry.roadTime = time;
@@ -1202,7 +1245,8 @@ export function createFleetArt(pc, app, root, material, Geometry) {
           );
         }
         const angle =
-          (entry.angle + Math.max(0, time - entry.previous) * (371 + Math.min(22, Math.abs(v.speed ?? 0)) * 46)) %
+          (entry.angle + Math.max(0, time - entry.previous) * (371 + Math.min(22, Math.abs(v.speed ?? 0)) * 46) *
+            (v.crash ? Math.max(0,1-(time-v.crash.at)*.51) : 1)) %
           360;
         entry.previous = time;
         entry.angle = angle;

@@ -1,5 +1,6 @@
 import { APARTMENT_IDS, BLOCK, HOME_ID, berths, buildingFor, civicSites, cityRoadWidth, districtFor, gardenWalk, greenJunction, greenLink, isCityFringe, propsFor, publicSpaceFor, shopTrade as tradeFor, waterways } from './map.mjs';
 import { highStreet } from './high-street.mjs';
+import { SURFACE, tagSurface } from './surface-detail.mjs';
 import { portals, bookShelf } from './premises.mjs';
 import { curbInlet } from './underworks.mjs';
 import { canopy, lathe } from './canopy.mjs';
@@ -8,6 +9,8 @@ import {hillsidePlot, terrainHeight} from './island.mjs';
 // Static scenery shares the block's vertex-colour batch. Each silhouette survives
 // the distance cut, small lettering and surface details only appear up close.
 import {auditorium,aisle,cinemaSeat} from './projection.mjs';
+import { branchAt } from './bank-branches.mjs';
+import { airwalk } from './outer-islands.mjs';
 const ink = 0x30344c, cream = 0xffe4b6, rust = 0xb85647, gold = 0xffbb4d;
 const sea = 0x27818b, mint = 0x92d6be, teal = 0x286270, steel = 0x7c91a0;
 const accents = [0x9a6277, 0xcd6550, 0x397485, 0x729458, 0x526693, 0x9e614f];
@@ -58,13 +61,21 @@ function runway(g, cx, x, detail) {
   // Separate the grass and asphalt. A four-millimetre overlap flickered
   // badly at oblique viewing angles with a small mobile depth buffer.
   g.floor(x, 0.106, -390, 60, 26, 0x555765);
+  // The north-side access road straddles the tile seam. Keep the airport
+  // half on tarmac all the way to the check-in, clear of the grass verge.
+  const lane=cityRoadWidth(cx,-6,true)*.5;
   for (const s of [-1, 1]) {
-    g.floor(x, 0.106, -390 + s * 21.5, 60, 17, 0x7c9472);
+    const strip=s===1?17-lane:17;
+    g.floor(x, 0.106, -390 + s * (13+strip*.5), 60, strip, 0x7c9472);
     g.floor(x, 0.145, -390 + s * 11.5, 60, 0.42, cream);
     g.floor(x + s * 15, 0.145, -390, 10, 0.55, cream);
     if (detail) for (let i = -25; i < 30; i += 10) {
       g.floor(x + i, 0.148, -390 + s * 12.2, 0.66, 0.68, gold);
     }
+  }
+  if(lane){
+    g.floor(x,.02,airwalk.z-lane*.5,60,lane,0x4a4959);
+    g.floor(x,.04,airwalk.z-lane+.42,46,.13,0xbba298);
   }
   if (cx === 0 || cx === 5) {
     const edge = cx === 0 ? 10 : 350;
@@ -193,7 +204,9 @@ function drawCommon(g, plan, detail) {
     g.floor(x + dx, height, z + dz, width, depth, color);
   const turf = {orchard:0x81a65c,coast:0x709777,alpine:0x538565,market:0x819957}[plan.theme]
     ?? (kind === 'grove' ? 0x659358 : 0x80a065);
+  const start = g.colors?.length;
   pad(0, 0, w, d, kind === 'wharf' ? 0x82767a : turf, 0.096);
+  if (kind !== 'wharf') tagSurface(g, start, SURFACE.turf);
   if (kind === 'wharf') {
     pad(0, 0, 8, 24, 0x666372);
     for (const s of [-1, 1]) {
@@ -271,15 +284,31 @@ export function drawDistrict(g, cx, cz, detail) {
   if (isCityFringe(cx,cz)) {
     const rise=hillsidePlot(cx,cz);
     if(rise) {
-      const v=(i,j)=>[x-20+i*5,.079+rise[i+9*j],z-20+j*5];
+      // Neighbouring faces share their slope colour. Fade to the actual
+      // lawn tint at the foot of the hill, including the cut-outs for paths.
+      const start=g.colors?.length;
+      const v=(i,j)=>[x-20+i*5,.094+rise[i+9*j],z-20+j*5];
+      const colors=new Uint32Array(81);
+      for(let j=0;j<=8;j++)for(let i=0;i<=8;i++){
+        const k=i+j*9, w=Math.min(1,rise[k]*1.4);
+        const slope=w ? (rise[k-1]-rise[k+1])*.42+(rise[k+9]-rise[k-9])*.25 : 0;
+        const light=Math.max(-18,Math.min(24,12*slope))*w;
+        const sun=w*Math.max(0,Math.sin((x+z-40+5*(i+j))*.052)-.6);
+        colors[k]=Math.round(100+light+sun*76)<<16 | Math.round(135+light*.7+sun*23)<<8 | Math.round(78+light*.33);
+      }
       for(let j=0;j<8;j++) for(let i=0;i<8;i++){
         const a=v(i,j),b=v(i+1,j),c=v(i+1,j+1),d=v(i,j+1);
-        if(Math.max(a[1],b[1],c[1],d[1])<.08) continue;
-        const dry=Math.sin((a[0]+a[2])*.052)>.75;
-        const shade=b[1]+c[1]-a[1]-d[1];
-        const green=shade>1?0x49734f:shade< -1?0x83a455:0x688d52;
-        g.quad(a,b,c,d,dry?0xa38f60:green,dry?0x99844c:green);
+        if(Math.max(a[1],b[1],c[1],d[1])<.095) continue;
+        const k=i+9*j;
+        g.quad(a,b,c,d,colors[k],colors[k+9]);
+        if(g.colors){
+          const n=g.colors.length;
+          for(const [m,rgb] of [[n-12,colors[k+1]],[n-8,colors[k+10]]]){
+            g.colors[m]=rgb>>16;g.colors[m+1]=rgb>>8&255;g.colors[m+2]=rgb&255;
+          }
+        }
       }
+      tagSurface(g,start,SURFACE.turf);
     }
     if(cx===4 && cz===5) {
       oval(g,260,.097,338,30,19,0xc39064);
@@ -322,6 +351,18 @@ export function drawDistrict(g, cx, cz, detail) {
     floor(inset,-349,width,.35,gold,.134);
     floor(inset,-352,width,3.8,0x516470,.122);
     for(let j=0;j<5;j++) floor(inset-20+j*10,-352,4,.18,cream,.136);
+    if(Math.abs(x-airwalk.x)<30){
+      const {x:axis,z:road,w}=airwalk;
+      for(let i=-4;i<=4;i++)floor(axis,road+i*1.11,w,.57,0xffdf94,.062);
+      // The airport bus pad borders this strip. Keep its H unobscured.
+      const path=axis-.28;
+      floor(path,road+14.05,2.12,17.32,0x50576a,.16);
+      floor(axis,road-6.52,w,2.29,0x727986,.18);
+      for(const side of [-1,1]){
+        floor(path+side*.98,road+14.1,.075,17.1,mint,.18);
+        for(let j=8;j<23;j+=3)floor(path+side*.81,road+j,.16,.47,cream,.18);
+      }
+    }
     if(cx<5) {
       floor(inset,-309,width,6.8,0xb5b09f,.124);
       for(let i=-2;i<=2;i++) {
@@ -387,7 +428,9 @@ export function drawDistrict(g, cx, cz, detail) {
     // One lawn spans the sports court, playground and lily pond. The two
     // cross-block paths meet at the exact same elevation on either side.
     const west = cx === 2 ? 6 : 0, east = cx === 4 ? 6 : 0;
+    const start = g.colors?.length;
     floor(x+(west-east)/2,z,60-west-east,48,0x78955d,.096);
+    tagSurface(g, start, SURFACE.turf);
     for (const s of [-1,1]) for (let a=x-30+west; a<x+30-east; a+=3) {
       const edge = (u,v) => [u,.126,gardenWalk(u,s)+v*s];
       g.quad(edge(a,-1.53),edge(a,1.53),edge(a+3,1.53),edge(a+3,-1.53),0xe2ba84);
@@ -417,7 +460,9 @@ export function drawDistrict(g, cx, cz, detail) {
       for (let i = 0; i < 9; i++) floor(259 + i * 0.85, 395 + i % 4, 0.7, 0.7, 0x799858, 0.126);
     }
   } else if (cx === 0 && cz === -1) {
+    const start = g.colors?.length;
     floor(30, -41, 43, 21, 0x75925a);
+    tagSurface(g, start, SURFACE.turf);
     floor(30, -42, 43, 4.7, 0xe4bb89, 0.109);
     floor(32, -42, 5, 22, 0xe4bb89, 0.11);
   } else if (cx === 1 && cz === 6) {
@@ -698,7 +743,9 @@ export function drawStreetDetails(g,cx,cz,detail) {
         const a=30+9*s;
         const offset=(cx+cz)%2 ? -s*5 : s*5;
         const x=cx*BLOCK+(horizontal ? a : offset), z=cz*BLOCK+(horizontal ? offset : a);
-        oval(g,x,.106,z,horizontal?12:3,horizontal?3:12,0x678a52);
+        const lawn=g.colors?.length;
+        oval(g,x,.106,z,horizontal?12:3,horizontal?3:12,0x6a9256);
+        tagSurface(g,lawn,SURFACE.turf);
         garden(g,x,z,horizontal?12:3,horizontal?3:12,planted ? 5 : 2);
         if (!planted) {
           gardenShrubs(g,x,z,horizontal?8.8:2.3,horizontal?2.3:8.8,x+z*.73);
@@ -764,11 +811,30 @@ function civicFront(g,b,detail) {
   }
 }
 
+// Storefront letterboxes project beyond the wall. Share their real mesh
+// bounds with the camera, including the raised awning a player can walk under.
+const fascia=new WeakMap();
+export function facadeSign(b){
+  if(fascia.has(b))return fascia.get(b);
+  const {x,z,w,d,kind}=b,front=z-d*.5;
+  const clinic=b.id==='b:6:-5:0', customs=b.id==='b:-3:-6:1';
+  const branch=branchAt(b.id);
+  const brand = branch?[branch.sign,branch.floor]:clinic?['SPITAL',teal]:customs?['ZOLL',0x37477b]:signs[kind];
+  if(!brand){fascia.set(b,null);return null;}
+  const [label,color]=brand;
+  const name=kind==='shopping'?(b.name==='Marina Center'?'MARINA':'PARK'):label;
+  const cell=Math.min(.42,(w-2.6)/(name.length*4)),width=cell*(name.length*4+2);
+  const result={name,color,cell,width,
+    board:{x,z:front-.53,w:width+.6,d:1.14,bottom:3.22,h:cell*7+.44},
+    canopy:{x,z:front-1.02,w:w*.96,d:2.08,bottom:2.82,h:.24}};
+  fascia.set(b,result);
+  return result;
+}
+
 export function drawArchitecture(g, b, detail) {
   const { x, z, w, d, h, kind, palette } = b;
   const front = z - d / 2, accent = accents[palette];
-  const clinic=b.id==='b:6:-5:0', customs=b.id==='b:-3:-6:1';
-  const brand = clinic?['SPITAL',teal]:customs?['ZOLL',0x37477b]:signs[kind];
+  const clinic=b.id==='b:6:-5:0',brand=facadeSign(b);
   venueArt(g, b, detail);
   if(b.id===APARTMENT_IDS[0]) {
     const u=-38.1;
@@ -791,21 +857,18 @@ export function drawArchitecture(g, b, detail) {
     if (kind === 'pizzeria') windowDisplay(g, b, true);
   }
   if (brand) {
-    const [label, color] = brand;
-    const name = kind === 'shopping' ? (b.name === 'Marina Center' ? 'MARINA' : 'PARK') : label;
+    const {name,color,cell,width,board,canopy:awning}=brand;
     const trim = kind === 'cinema' ? cinemaRose : kind === 'arcade' ? arcadeTeal : 0xe0b789;
-    const cell = Math.min(0.42, (w - 2.6) / (name.length * 4));
-    const width = cell * (name.length * 4 + 2);
-    g.box(x, 3.22, front - 0.53, width + 0.6, cell * 7 + 0.44, 1.14, color);
+    g.box(x,board.bottom,board.z,board.w,board.h,board.d,color);
     panel(g, x, 3.44, front - 1.14, width, cell * 7, ink);
     if (detail) {
       sign(g.lights || g, x, 3.44 + cell, front - 1.18, name, cell, cream);
       panel(g.lights || g, x, 3.49, front - 1.17, width - .34, .07, trim);
       panel(g.lights || g, x, 3.33 + cell * 7, front - 1.17, width - .34, .07, trim);
     }
-    g.box(x, 2.82, front - 1.02, w * 0.96, 0.24, 2.08, color);
-    g.floor(x,2.82,front-1.02,w*.96,2.08,ink);
-    (g.lights || g).box(x, 2.84, front - 2.08, w * 0.96, 0.066, 0.10, trim);
+    g.box(x,awning.bottom,awning.z,awning.w,awning.h,awning.d,color);
+    g.floor(x,awning.bottom,awning.z,awning.w,awning.d,ink);
+    (g.lights || g).box(x,awning.bottom+.02,awning.z-awning.d*.5-.02,awning.w,.066,.1,trim);
   }
   if (b.tower) return; // Skyline renderer owns upper storeys and roof equipment.
   if (kind === 'tower') {

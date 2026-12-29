@@ -17,6 +17,7 @@ uniform mat4 matrix_projection;
 varying vec4 tint;
 varying vec3 worldPoint;
 uniform vec3 view_position;
+uniform vec2 sampleStep;
 uniform vec4 lightSky;  // horizon sRGB, night
 uniform vec4 weather;   // simulation time, rain, direct sun, daylight
 uniform vec4 counts;    // building count, car count, range scale, water in range
@@ -194,11 +195,7 @@ void main(){
     tint=vec4(0.);
     worldPoint=vec3(0.);
     if(view_position.y<=aPosition.y){ gl_Position=vec4(2.,2.,2.,1.);return; }
-    // The per-camera projection includes the rear-view camera's flipped X.
-    // Keep a smaller grid for the inset, and halve both axes under load.
-    vec2 stepSize=matrix_projection[0][0]<0. ? vec2(2.,4.) : vec2(counts.z<1. ? 2. : 1.);
-    vec2 ndc=(aPosition.xz+1.)*stepSize-1.;
-    if(any(greaterThan(ndc,vec2(1.001)))){gl_Position=vec4(ndc,1.,1.);return;}
+    vec2 ndc=aPosition.xz*sampleStep-1.;
     vec3 cameraRay=vec3(ndc.x/matrix_projection[0][0],ndc.y/matrix_projection[1][1],-1.);
     vec3 ray=mat3(matrix_viewInverse)*cameraRay;
     float z=(aPosition.y-view_position.y)/min(-.00001,ray.y);
@@ -334,27 +331,42 @@ export function reflectionScene(buildingPaint) {
   return {bounds,form,paint,trim,bulbs,counts,update};
 }
 
-function projectedGrid(pc,device){
-  // Project two indexed grids onto the actual road and ocean planes. A
-  // full-screen supersampled render still has a bounded number of rays.
-  const width=216,height=144,area=(width+1)*(height+1);
-  const position=new Float32Array(6*area),indices=new Uint16Array(12*width*height);
-  let cursor=0;
-  for(let plane=0;plane<2;plane++)for(let j=0;j<=height;j++)for(let i=0;i<=width;i++){
-    const n=plane*area+j*(width+1)+i;
-    position[n*3]=2*i/width-1;
+// The inset previously submitted a full mesh and rejected most vertices
+// after vertex shading. Share positions across four contiguous index ranges.
+const W=216,H=144;
+export const rayGrids=Object.freeze([[W,H],[144,96],[108,72],[72,24]]);
+export function rayLod(inset,compact,wet,coast,pixels) {
+  if(inset)return 3;
+  if(compact||pixels<430000)return 2;
+  // Dry roads return a faint sheen. Rain, sea and large displays keep
+  // every sample, independently of the selected perspective.
+  return wet||coast||pixels>1550000?0:1;
+}
+function projectedGrid(pc,device) {
+  const stride=W+1,area=stride*(H+1);
+  const position=new Float32Array(6*area);
+  for(let plane=0;plane<2;plane++)for(let j=0;j<=H;j++)for(let i=0;i<=W;i++){
+    const n=plane*area+j*stride+i;
+    position[n*3]=i;
     position[n*3+1]=plane?SEA_LEVEL+.022:.006;
-    position[n*3+2]=2*j/height-1;
-    if(i<width&&j<height){
-      indices[cursor++]=n;indices[cursor++]=n+1;indices[cursor++]=n+width+1;
-      indices[cursor++]=n+1;indices[cursor++]=n+width+2;indices[cursor++]=n+width+1;
-    }
+    position[n*3+2]=j;
   }
+  const indices=new Uint16Array(rayGrids.reduce((n,[w,h])=>n+12*w*h,0));
+  let cursor=0;
+  const ranges=rayGrids.map(([w,h])=>{
+    const base=cursor;
+    for(let plane=0;plane<2;plane++)for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+      const n=plane*area+j*stride+i;
+      indices[cursor++]=n;indices[cursor++]=n+1;indices[cursor++]=n+stride;
+      indices[cursor++]=n+1;indices[cursor++]=n+stride+1;indices[cursor++]=n+stride;
+    }
+    return {base,size:6*w*h,step:new Float32Array([2/w,2/h])};
+  });
   const mesh=new pc.Mesh(device);
   mesh.setPositions(position);
   mesh.setIndices(indices);
   mesh.update();
-  return mesh;
+  return {mesh,ranges};
 }
 
 function quayLimits(){
@@ -413,7 +425,18 @@ export function createSurfaceRays(pc,app,parent,buildingPaint){
   material.setParameter('weather',weather);
   material.update();
   const mesh=new pc.Entity('Street and harbour reflections',app);
-  const grid=projectedGrid(pc,app.graphicsDevice),range=grid.primitive[0],plane=range.count/2;
+  const device=app.graphicsDevice;
+  const {mesh:grid,ranges}=projectedGrid(pc,device),range=grid.primitive[0];
+  let asphalt=true,coast=false,compactGrid=false;
+  const selectGrid=camera=>{
+    const lod=rayLod(camera?.flipFaces,compactGrid,weather[1],coast,device.width*device.height);
+    const {base,size,step}=ranges[lod];
+    range.base=asphalt?base:base+size;
+    range.count=asphalt&&coast?size*2:size;
+    material.setParameter('sampleStep',step);
+  };
+  app.scene.on('prerender',selectGrid);
+  selectGrid();
   const layer=new pc.MeshInstance(grid,material,mesh);
   layer.cull=false;
   mesh.addComponent('render',{meshInstances:[layer],castShadows:false,receiveShadows:false});
@@ -423,10 +446,10 @@ export function createSurfaceRays(pc,app,parent,buildingPaint){
       scene.update(state,visible,compact);
       // The two surfaces are contiguous index ranges. Inland, and again
       // offshore, omit the invisible half in both cameras without a rebuild.
-      const asphalt=state.x>=-1010&&state.x<=530&&state.z>=-470&&state.z<=530&&
+      asphalt=state.x>=-1010&&state.x<=530&&state.z>=-470&&state.z<=530&&
         (state.x>=-320||state.x<=-430);
-      range.base=asphalt?0:plane;
-      range.count=asphalt&&scene.counts[3]?2*plane:plane;
+      compactGrid=compact;
+      coast=!!scene.counts[3];
       const fog=app.scene.fog.color;
       sky[0]=fog.r;sky[1]=fog.g;sky[2]=fog.b;sky[3]=state.night?1:0;
       weather[0]=state.time;
@@ -434,6 +457,6 @@ export function createSurfaceRays(pc,app,parent,buildingPaint){
       weather[2]=state.weather==='sun'?(state.night ? .55 : 1):0;
       weather[3]=Math.min(1,Math.max(0,(fog.g-.2)*2));
     },
-    destroy(){mesh.destroy();material.destroy();}
+    destroy(){app.scene.off('prerender',selectGrid);mesh.destroy();material.destroy();}
   };
 }

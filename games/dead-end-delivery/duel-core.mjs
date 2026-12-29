@@ -27,16 +27,31 @@ const styles={
   quick:{hp:74,speed:2.33,range:1.4,pattern:['kick','jab','jab','hook']},
   patient:{hp:88,speed:1.61,range:1.39,pattern:['jab','kick','hook','kick']}
 };
-export function createDuel({kind,difficulty,style}={}){
+export function createDuel({kind,difficulty,style,opponent,rating}={}){
   const role=kind==='street'&&styles[style]?{...roles.street,...styles[style]}:roles[kind]||roles.street;
   const level=levels[difficulty]||levels.normal;
-  return {role,level,hero:body(-1.18,100),rival:body(1.18,role.hp+level.hp),
+  const closeCounter=kind==='police'&&rating==='brutal'&&opponent?.kind==='police'&&
+    opponent.id==='patrol-officer'&&opponent.adult===true&&!opponent.protected&&!opponent.family&&
+    !opponent.responder&&!opponent.teacher&&!opponent.storyActor&&!opponent.animal;
+  return {role,level,closeCounter,hero:body(-1.18,100),rival:body(1.18,role.hp+level.hp),
     time:0,lag:0,freeze:0,energy:100,charge:0,counter:0,guardLock:0,
     queued:null,events:[],turn:0,delay:.98,defend:0,resolve:0,fall:0,outcome:null,
     focusAt:0,focusUntil:0};
 }
 export function queueDuel(s,key){
-  if(s.outcome||!['jab','hook','kick','dodge'].includes(key))return;
+  if(s.outcome)return;
+  if(s.grip){
+    // One decision per press. A touch that initiated the hold cannot
+    // complete it, and an intentional sidestep cancels it without damage.
+    if(key==='dodge')s.grip.escape=true;
+    if(key==='grip'&&s.grip.age>=.24)s.grip.press=s.grip.age;
+    return;
+  }
+  if(key==='grip'){
+    if(gripCue(s))s.queued={key,until:s.time+s.counter};
+    return;
+  }
+  if(!['jab','hook','kick','dodge'].includes(key))return;
   // Two quick finger taps can land on the same animation frame. Keep
   // deliberate follow-ups through recovery, never a queue of held attacks.
   const pending=s.queued;
@@ -51,17 +66,78 @@ export function queueDuel(s,key){
 // Slow only the interactive dodge. Presentation can disable the camera
 // push independently, without shrinking the time available to counter.
 export function duelFocus(s){
+  if(s.grip)return clamp(s.grip.age/.15,0,1);
   if(s.outcome||s.time>=s.focusUntil)return 0;
   return clamp(Math.min((s.time-s.focusAt)/.055,(s.focusUntil-s.time)/.14),0,1);
 }
 export function duelPace(s){
+  if(s.grip)return .69;
   if(s.time<s.focusUntil&&!s.outcome)return 1-.61*duelFocus(s);
   if(!s.outcome && s.rival.move && s.rival.age<s.rival.wind)
     return s.level===levels.easy?.69:s.level===levels.normal?.83:1;
   return 1;
 }
 export function duelResult(s){
-  return {won:s.outcome==='won',fled:!s.outcome,damage:100-s.hero.hp};
+  const outcome={won:s.outcome==='won',fled:!s.outcome,damage:100-s.hero.hp};
+  if(s.finisher&&outcome.won&&s.closeCounter)outcome.finisher='grip';
+  return outcome;
+}
+// A short optional opening rewards a well-timed block or dodge. No
+// animation chooses a move or resolves an exchange on the player's behalf.
+export function gripCue(s){
+  if(!s.closeCounter||s.outcome)return null;
+  const finish=s.rival.hp<=Math.ceil(.54*s.rival.max);
+  const g=s.grip;
+  if(g){
+    const ready=g.age>=g.start&&g.age<=g.end;
+    return {phase:ready?'strike':'hold',finish,fill:ready?(g.end-g.age)/(g.end-g.start):g.age/g.start};
+  }
+  if(!s.counter||s.hero.stagger||s.hero.move&&s.hero.move!=='dodge'||
+      Math.hypot(s.rival.x-s.hero.x,s.rival.z-s.hero.z)>2.67)return null;
+  return {phase:'open',finish,fill:clamp(s.counter/.91,0,1)};
+}
+function grasp(s){
+  if(!gripCue(s))return;
+  const a=s.hero,b=s.rival;
+  stop(a);stop(b);
+  a.guard=b.guard=false;
+  a.velocity=b.velocity=a.walking=b.walking=0;
+  a.stagger=b.stagger=a.chain=b.chain=0;
+  s.focusUntil=s.defend=s.counter=s.resolve=0;
+  s.grip={age:0,start:.454,end:.454+.58*s.level.tempo,
+    ax:a.x,az:a.z,bx:b.x,bz:b.z,mid:clamp((a.x+b.x)/2,-3.07,3.07)};
+  s.events.push({type:'grab'});
+}
+function resolveGrip(s,dt){
+  const {hero:a,rival:b,grip:g}=s;
+  g.age+=dt;
+  const t=clamp(g.age/.34,0,1),weight=t*t*(3-2*t);
+  a.x=g.ax+(g.mid-.493-g.ax)*weight;
+  b.x=g.bx+(g.mid+.493-g.bx)*weight;
+  a.z=g.az+(g.bz-g.az)*.5*weight;
+  b.z=g.bz+(g.az-g.bz)*.5*weight;
+  if(g.press==null&&!g.escape&&g.age<=g.end)return;
+  const timed=!g.escape&&g.press>=g.start&&g.press<=g.end;
+  s.grip=null;
+  s.delay=.59;
+  a.velocity=timed?-.92:-3.6;
+  if(!timed){
+    if(!g.escape)interrupt(a,.31);
+    s.events.push({type:'release',escaped:!!g.escape});
+    return;
+  }
+  const damage=b.hp<=Math.ceil(.54*b.max)?b.hp:Math.ceil(.5*b.max);
+  b.hp-=damage;
+  b.velocity=3.93;
+  interrupt(b,.55);
+  s.breakAt=s.time;
+  s.freeze=.109;
+  s.events.push({type:'hit',hero:true,move:'grip',damage,counter:true,chain:1});
+  if(!b.hp){
+    s.finisher=true;
+    s.outcome='won';
+    s.queued=null;
+  }
 }
 export function warning(s){
   const r=s.rival;
@@ -93,6 +169,7 @@ function heroControl(s,input,dt){
   if(key){
     const follow=s.queued.follow;
     s.queued=null;
+    if(key==='grip'){grasp(s);return;}
     const move=key==='jab'&&a.chain===1?'cross':key==='kick'&&a.chain>=2?'sweep':key;
     const cost=key==='dodge'?15:moves[move].cost;
     if(s.energy>=cost){
@@ -152,6 +229,7 @@ function contact(s,a,b){
   if(misses||evaded){
     if(!hero&&(evaded||b.move==='dodge'||Math.abs(z)>.6)){
       s.counter=b.move==='dodge'?Math.max(.68,b.duration-b.age+.39):.68;
+      if(s.closeCounter&&evaded)s.counter=Math.max(s.counter,.99);
       s.events.push({type:'dodge',hero:true});
     }else s.events.push({type:'miss',hero});
     a.chain=0;
@@ -243,6 +321,7 @@ function step(s,input){
     loser.x+=loser.velocity*tick;loser.velocity*=.94;
     return;
   }
+  if(s.grip){resolveGrip(s,tick);return;}
   for(const k of ['charge','delay','counter','defend','guardLock'])s[k]=Math.max(0,s[k]-tick);
   if(!s.charge)s.energy=Math.min(100,s.energy+tick*(a.guard?7:18.5));
   // Resolve a defence pressed during the final visible warning before
@@ -255,7 +334,7 @@ function step(s,input){
   if(s.outcome)return;
   bounds(a,b);
   if(!defend)heroControl(s,input,tick);
-  rivalControl(s,tick);
+  if(!s.grip)rivalControl(s,tick);
   bounds(a,b);
 }
 export function advanceDuel(s,dt,input={}){

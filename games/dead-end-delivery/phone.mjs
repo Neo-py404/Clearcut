@@ -1,3 +1,4 @@
+import { visitLesson } from './first-steps.mjs';
 import { buildingFor, places, buildingDirectory, entranceAt, entranceFor, busStops, busTrip, nearestStop, civicSites } from './map.mjs';
 import { technician } from './voice-cast.mjs';
 import {mountDesktop} from './desk-ui.mjs';
@@ -13,10 +14,12 @@ import {revealBrief,voiceNote,activityTicket} from './shift-ui.mjs';
 import {renderTrip} from './trip-ui.mjs';
 import { taxiQuote, rideTaxi, taxiRestriction } from './simulation.mjs';
 import { busDuty, chooseRailExit, expressStops, localLine, travelPlan } from './transit.mjs';
-import {strandGate} from './strand.mjs';
+import {strandGate,surfGates,SEA_LIMIT} from './strand.mjs';
+import {divePins} from './dive.mjs';
 import {metroStops} from './metro.mjs';
 import {metroPanel} from './metro-ui.mjs';
 import { drawDistrictMap, islandSites, quarterPins, navigationRoute } from './district-map.mjs';
+import {islandPort,haven,lot} from './outer-islands.mjs';
 import { WORLD_LIMIT } from './island.mjs';
 import { renderDistrictLife, favourRoute, bookGoal, byShelf } from './district-life.mjs';
 import { nearestDispute } from './street-peace.mjs';
@@ -35,8 +38,11 @@ import { renderHighStreet } from './high-street.mjs';
 import { cut } from './moments.mjs';
 import { recipes, cook } from './living.mjs';
 import { types, paints, garageAction, recoverVehicle, returnTrafficCar, usesFuel, atGarage, homeGarage } from './fleet.mjs';
-import { getHomeCar, refuel, court, fuelPrice, openPump } from './city-live.mjs';
+import { getHomeCar, refuel, court, fuelPrice, openPump, closestPump } from './city-live.mjs';
+import { drivingWaypoint } from './road-view.mjs';
+import { jumpApproaches } from './handling.mjs';
 import { mountCalls,mountHoops } from './city-ui.mjs';
+import { mountSignal } from './bank-broadcast.mjs';
 import { icon } from './ui-art.mjs';
 import { operations, availableOperation, operationFor, operationPoint, unitCount, stuntCount } from './operation-sites.mjs';
 import { checkpoint, missedInver } from './inver.mjs';
@@ -66,6 +72,7 @@ import { renderRadio } from './radio.mjs';
 import { towerFloors, rideLift, streetExit } from './premises.mjs';
 import { myRoom } from './premises.mjs';
 import { eat } from './living.mjs';
+import { legInjury } from './injuries.mjs';
 import { filmCue, filmPoint, inOpening, coveredRide, initialTake } from './campaign.mjs';
 import { availableFilms } from './story-player.mjs';
 import { worldName } from './world-slots.mjs';
@@ -223,7 +230,7 @@ export function foodMenu(s){
   const kind=foodFor(s);
   if(!kitchenOpen(kind,s.hour))return [];
   return [...(menus[kind]||menus.other),['Mineralwasser',2,4,true]].map(([title,price,life,drink=false],index)=>{
-    const full=s.health>=100 && (drink?s.life.drink:s.life.food)>=99;
+    const full=s.health>=100 && (drink?s.life.drink:s.life.food)>=99&&!legInjury(s);
     return {title,price,life,drink,index,favourite:s.districtLife?.favourites?.[kind]===index,
       points:drink?65:42+life,full,available:!full && s.money>=price};
   });
@@ -256,7 +263,7 @@ export const phonePages=[
   ['Ich',['home','garage','wardrobe','guide','settings','save']]
 ];
 const titles = { phone: 'Handy', metro:'Fahrziel wählen', railway:'Hochbahn L', profession:'Beruf', trip:'Anfahrt', hoops:'Basketball', food: 'Speisekarte', 'high-street':'Laden', venue: 'Freizeit', passport: 'Stadtpass', photos: 'Fotoalbum', bus: 'Stadtbus',
-  gardens:'Gartenbuch', standing:'Dein Ruf',market: 'Markt', stash:'Versteck',sideplay:'Inselspiele',lift:'Aufzug', kitchen:'Meine Küche',books:'Buchladen Fina',
+  signal:'Kassenpult',gardens:'Gartenbuch', standing:'Dein Ruf',market: 'Markt', stash:'Versteck',sideplay:'Inselspiele',lift:'Aufzug', kitchen:'Meine Küche',books:'Buchladen Fina',
   ...Object.fromEntries(apps.map(([id, title]) => [id, title])) };
 
 const handsetPanels=new Set(['phone','arcade','contacts','messages','police','discover','save','calls','profession','radio','missions','careers','trip','standing']);
@@ -317,6 +324,7 @@ export function createPhone(ctx) {
     refresh();
   }
   function target(point, label) {
+    state.fuelStop=null;
     const current = getObjective(state);
     const onMission = point && current && point.id === current.id && distance(point, current) < 0.1;
     state.journal.waypoint = point && !onMission ? destination(point, label || point.name) : null;
@@ -406,7 +414,7 @@ export function createPhone(ctx) {
     const s = activitySummary(state);
     // The phone uses one static frame. Browsing the apps must never start
     // the title clock again or store a second copy of the active route.
-    const pin=state.journal.waypoint;
+    const pin=drivingWaypoint(state);
     const place=pin&&mapScenes(state).find(p=>p.id===pin.id&&distance(p,pin)<.1);
     const wallpaper=node('canvas',null,'phone-wallpaper');
     wallpaper.setAttribute('aria-hidden','true');
@@ -538,6 +546,7 @@ export function createPhone(ctx) {
 
   function cityMap(center) {
     const here = {...position(state),time:state.time,railOffset:state.railOffset};
+    const mapLimit=state.swimming||state.inCar&&['boat','jetski'].includes(state.rideType)?SEA_LIMIT:WORLD_LIMIT;
     const categories = {Quartiere:'quarter',Metro:'metro',Inselbahn:'train',Untergrund:'passage',Minispiele:'game',Stadtleben:'civic',Natur:'nature',Küstenwache:'coast','Läden & Freizeit':'workshops',Werkhof:'roadwork'};
     const scenes=mapScenes(state),stills=new Map();
     const showPlaces=center?.showPlaces;
@@ -554,7 +563,7 @@ export function createPhone(ctx) {
     const market=[...plots,...kitchens];
     const otherShore=[westMapLabels[0],...pilotPins,...travelPins,...parkSites,...market,...descentPins,...buildingDirectory('licht')];
     const nearbyPins=()=>layer==='metro'?metroStops:layer==='scenes'?scenes:layer==='operations'?dispatch:layer==='gardens'?market:layer==='parks'?parkSites:layer==='licht'?otherShore:layer==='workshops'?workshops:layer==='roadwork'?roadwork:layer==='pump'?pumps:layer==='walks'?leisure:null;
-    const coastPins=coastList(state).map(p=>({...p,id:'coast-'+p.id}));
+    const coastPins=coastList(state).map(p=>({...p,id:'coast-'+p.id})).concat(strandGate,surfGates,divePins(state));
     let layer='';
     const wrapper = node('div', null, 'atlas'), tools = node('div', null, 'map-tools');
     const surface = node('div', null, 'map-surface');
@@ -570,7 +579,8 @@ export function createPhone(ctx) {
     const scaleLabel = node('strong');
     let focus = center ? { x: center.x, z: center.z } : lastMap?.center;
     let zoom = center ? 3 : lastMap?.zoom ?? 1;
-    let plotted, chosen = center?.name ? center : state.journal.waypoint, busLayer = false;
+    const activePin=drivingWaypoint(state);
+    let plotted, chosen = center?.name ? center : activePin, busLayer = false;
     const marks = [...dispatch];
     for (const id of [state.pizzaTarget, state.courierTarget, state.trialIndex === null && state.activities.active?.steps[state.activities.active.index]?.place]) {
       if (id && goal?.id !== id && placeById(id)) marks.push(placeById(id));
@@ -616,8 +626,8 @@ export function createPhone(ctx) {
     ];
     const sights = places.filter(p => !p.id.startsWith('trial-')).map(p=>
       p.id==='cinema'?entranceFor(buildingFor('b:-1:6:landmark')):
-      p.id==='home'?{...entranceFor(home),name:'Zuhause · '+home.name}:p);
-    const all = [...dispatch,goal,state.journal.waypoint,...rides,homeGarage,technician,court,strandGate,...metroStops,...sights,...busStops,...state.journal.saved,...islandSites,...coastPins,...quarterPins,...workshops,...roadwork,...pumps,...leisure,westMapLabels[0],...pilotPins,...travelPins,...parkSites,...market,...descentPins].filter(Boolean);
+      p.id==='home'?{...entranceFor(home),name:'Zuhause · '+home.name}:p).concat(jumpApproaches);
+    const all = [...dispatch,goal,state.journal.waypoint,...rides,homeGarage,technician,court,...metroStops,...sights,...busStops,...state.journal.saved,...islandSites,...coastPins,...quarterPins,...workshops,...roadwork,...pumps,...leisure,westMapLabels[0],...pilotPins,...travelPins,...parkSites,...market,...descentPins].filter(Boolean);
     function select(point) {
       const scene=layer==='scenes'&&scenes.find(s=>s.id===point.id);
       if(scene)point=scene;
@@ -689,8 +699,8 @@ export function createPhone(ctx) {
         moved = true;
         if (zoom <= 1) return;
         const c = plotted.toPoint(canvas.width / 2, canvas.height / 2);
-        focus = { x: clamp(c.x - (p.x - previous.x) / plotted.scale, -WORLD_LIMIT, WORLD_LIMIT),
-          z: clamp(c.z + (p.y - previous.y) / plotted.scale, -WORLD_LIMIT, WORLD_LIMIT) };
+        focus = { x: clamp(c.x - (p.x - previous.x) / plotted.scale, -mapLimit, mapLimit),
+          z: clamp(c.z + (p.y - previous.y) / plotted.scale, -mapLimit, mapLimit) };
         draw();
       }
     });
@@ -705,7 +715,7 @@ export function createPhone(ctx) {
       if(!nearest)return;
       if (door && distance(worldPoint, nearest) * plotted.scale > 8) select(door);
       else if (distance(worldPoint, nearest) * plotted.scale < 18) select(nearest);
-      else if (Math.abs(worldPoint.x)<WORLD_LIMIT && Math.abs(worldPoint.z)<WORLD_LIMIT) {
+      else if (Math.abs(worldPoint.x)<mapLimit && Math.abs(worldPoint.z)<mapLimit) {
         select({ id: 'custom', x: worldPoint.x, z: worldPoint.z, name: 'Markierung ' + Math.round(worldPoint.x) + ' / ' + Math.round(worldPoint.z) });
       }
     });
@@ -715,7 +725,10 @@ export function createPhone(ctx) {
     surface.append(canvas, tools,legend);
     if (goal) directory.append(line(goal.label, goal.name + ' · ' + formatDistance(here, goal),
       button('Ziel', () => { focus = { x: goal.x, z: goal.z }; zoom = 3; select(goal); })));
-    if (state.journal.waypoint) directory.append(button('Wegpunkt entfernen', () => target(null), 'close'));
+    if (state.fuelStop) directory.append(button('Tankstopp beenden',()=>{
+      state.fuelStop=null;changed();close();
+    },'close'));
+    else if (state.journal.waypoint) directory.append(button('Wegpunkt entfernen', () => target(null), 'close'));
     if (onward) directory.append(button('Weiter nach '+onward.name,()=>panel('trip',{goal:onward,from:'map'}),'bus'));
     directory.append(pick);
     const search = node('input', null, 'map-search');
@@ -755,7 +768,7 @@ export function createPhone(ctx) {
       if (busLayer !== (category.value === 'Stadtbus') || newLayer!==layer) {
         if(newLayer==='scenes'||layer==='scenes'){
           focus=undefined;zoom=1;
-          chosen=state.journal.waypoint;
+          chosen=activePin;
           pick.replaceChildren();
         }
         busLayer=category.value==='Stadtbus'; layer=newLayer; draw();
@@ -763,7 +776,7 @@ export function createPhone(ctx) {
       const query=normalize(search.value).trim();
       const terms = query.split(/\s+/).filter(Boolean);
       const filtered=layer==='quarter' ? quarterPins : layer==='coast' ? coastPins : layer && islandSites.filter(p=>layer==='nature' ? ['peak','forest'].includes(p.kind) :
-        layer==='civic' ? ['hospital','bank','nightMarket','museum','justice','customs','clinic','fair'].includes(p.kind) : layer===p.kind);
+        layer==='civic' ? ['hospital','bank','nightMarket','museum','justice','customs','clinic','fair','airport','home'].includes(p.kind) : layer===p.kind);
       const source = nearbyPins() || filtered || (category.value === 'Gebäude' ? buildingDirectory('all') : category.value === 'Fahrzeuge' ? rides :
         category.value === 'Fototour' ? photoSpots.map(p => ({ ...p, name: p.title + ' · ' + p.name })) :
         busLayer ? busStops : category.value === 'Gemerkt' ? state.journal.saved : terms.length ? [...all, ...buildingDirectory('all'), ...scenes] : all);
@@ -781,7 +794,7 @@ export function createPhone(ctx) {
         return label===query?0:label.startsWith(query)?1:2;
       }
       function priority(p){
-        if(p.id&&state.journal.waypoint?.id===p.id)return 0;
+        if(p.id&&activePin?.id===p.id)return 0;
         if(p.id&&goal?.id===p.id)return 1;
         return 2;
       }
@@ -833,6 +846,28 @@ export function createPhone(ctx) {
     directory.append(fields, list);
     wrapper.append(surface, directory);
     body.append(wrapper);
+    // CSS constrains the available height in landscape. Keep the map's
+    // projection, labels and hit targets isotropic through a rotation.
+    function fitChart(w,h){
+      if(!(w>0&&h>0))return false;
+      const density=clamp(w/440,1.2,1.5);
+      const width=Math.round(w*density),height=Math.round(h*density);
+      if(canvas.width===width&&canvas.height===height)return false;
+      canvas.width=width;
+      canvas.height=height;
+      points.clear();
+      moved=true;
+      return true;
+    }
+    fitChart(canvas.clientWidth,canvas.clientHeight);
+    if(globalThis.ResizeObserver){
+      const observer=new ResizeObserver(([entry])=>{
+        const {width,height}=entry.contentRect;
+        if(fitChart(width,height))draw();
+      });
+      observer.observe(canvas);
+      dispose=()=>observer.disconnect();
+    }
     if(showPlaces&&center){
       focus={x:center.x,z:center.z};zoom=3;
       select(center);
@@ -1296,6 +1331,9 @@ export function createPhone(ctx) {
   }
   function locations() {
     const here = position(state);
+    const airport=islandPort(here.x,here.z);
+    body.append(line('Inselflug · '+airport.code,'Westkai · Nordlicht · Möwenholm',routeButton(airport.desk,'Check-in')));
+    if(airport===haven||state.islands?.stage)body.append(line('Möwenholm',state.islands?.stage===4?'Mein Inselhaus':'Bauplatz am Meer',routeButton(lot)));
     body.append(line('Stadtbus · Linie 1', busStops.length + ' Haltestellen von der Küste bis zum Flugplatz',
       button('Fahrplan', () => panel('bus'), 'bus')));
     body.append(button('Standort merken', () => {
@@ -1464,8 +1502,9 @@ export function createPhone(ctx) {
       });
       fill.disabled=fuel>=100;
       body.append(line('Tank · '+Math.ceil(fuel)+' %','Reichweite ca. '+Math.round(fuel*77)+' m',fill));
-      const closest=station||pumps.filter(p=>!state.siteDamage?.closed[p.id]).sort((a,b)=>distance(v,a)-distance(v,b))[0];
-      body.append(line(closest.name,station?'Vor Ort · 8 % pro Dollar':formatDistance(v,closest)+' · 8 % pro Dollar vor Ort, 5 % beim Tankservice',station?null:routeButton(closest)));
+      const closest=station||closestPump(v,state);
+      if(closest) body.append(line(closest.name,station?'Vor Ort · 8 % pro Dollar':formatDistance(v,closest)+' · 8 % pro Dollar vor Ort, 5 % beim Tankservice',station?null:routeButton(closest)));
+      else body.append(line('Tankservice','Alle Tankstellen geschlossen. Im Stand tanken.'));
     }
     const here=!state.interior && !state.inCar && distance(homeGarage,state)<5.5;
     const available=![v,...state.garage,...state.fleet].some(c=>c.vehicleId==='home-car')||
@@ -1768,8 +1807,8 @@ export function createPhone(ctx) {
       ['Lichtbrück','N öffnet den Reiseplan. Nimm die Fähre, wähle einen der neun Halte der Hochbahn oder fahr mit der Gondel zum Himmelsgrat.'],
       ...(state.voyage.foundCase?[['Komet','Lege den Gurt unter Lichtbrück › Komet an. Mit U oder dem goldenen Haken ziehst du dich aufs Dach. Halte K oder das Pendel zum Schwingen. E löst das Seil, O oder die Flügel bringen dich zum Boden.']]:[]),
       ['Maus', 'Linksklick auf den Boden zum Gehen, auf eine Person zum Reden. Zum Umsehen ziehen. Rechtsklick zielt, Linksklick löst aus. Das Mausrad zoomt. V schaltet die freie Maussteuerung ein, Esc gibt die Maus wieder frei.'],
-      ['Rucksack', 'B oder das Rucksack-Symbol öffnet das Inventar. Wähle ein Bild und dann die Aktion darunter. Mit 1 wechselst du die Ausrüstung. 2, 3 und 4 sind für Essen, Wasser und Verband.'],
-      ['Filme', 'Leertaste pausiert, Esc überspringt. Unter Missionen → Filmarchiv kannst du erreichte Szenen nochmals ansehen. «Stadtklänge» schaltet den Filmton ein.'],
+      ['Rucksack', 'Tippe auf den Rucksack oder drücke B. Wähle ein Bild, dann einen Schnellplatz von 1 bis 4. Mit derselben Zahl holst du den Gegenstand im Spiel hervor.'],
+      ['Filme', 'K pausiert. Überspringen geht nur bei eingeblendeter Taste. Unter Missionen → Filmarchiv kannst du erreichte Szenen nochmals ansehen. «Stadtklänge» schaltet den Filmton ein.'],
       ['Zebrastreifen', 'Warte bei Rot auf Grün. Manche Fahrer bremsen zu spät. Nach einem Sturz stehst du mit E oder «Aufstehen» wieder auf.'],
       ['Haft', 'Je nach Tat sitzt du 6, 8 oder 11 Minuten in Trakt B. Am Tisch kannst du die Haft verkürzen. Frag Rosi nach der Feile. Die Wache kommt alle fünf Minuten. Versteck die Feile vorher oder warte 2:30 auf Ersatz. Der Gang hinter dem Gitter führt zum Markt.'],
       ['Zuhause', 'Marktgasse 17, Wohnung 101. Am Empfang «Zu mir» wählen. Die erste Dusche am Tag gibt bis zu 6 Leben. Trainiere an Hantel und Matte, koche in der Küche oder verwahre Geld im Schrank.'],
@@ -1785,6 +1824,7 @@ export function createPhone(ctx) {
       ['Stadtbus', 'T oder Handy → Orte öffnet den Fahrplan. Stell dich auf das gelbe H. Die Fahrt ist kostenlos. Deinen Wagen findest du danach auf der Karte. Während einer Lieferung oder Fahndung fährt der Bus ohne dich.'],
       ['Bei Freunden', 'Spiele mit Toni Deckelschach oder löse ein Stoffmuster bei Rosa am Nordbahnhof. Im Inventar findest du die Wege und deine Rekorde. Für den ersten Sieg gibt es je einen besonderen Rucksack.'],
       ['Fahrzeuge', 'Steuere und beschleunige mit dem Stick. Bremse vor dem Aussteigen. H hupt, L schaltet das Licht. Steigen mit ↑ am Bildschirm oder I, sinken mit ↓ oder K. Für die Sportmaschine auf der Piste 54 km/h erreichen.'],
+      ['Driften und Springen','Gas halten, einlenken und kurz bremsen. Dann gegenlenken. Suche «Schanze» auf der Karte und folge den gelben Pfeilen mit Anlauf.'],
       ['Wasser und Dächer', 'Am Muschelstrand kannst du ins Wasser laufen. Mit der Aktionstaste nutzt du das Boot. An vielen Hinterhöfen hängen Leitern. Zum Abstieg an dieselbe Dachkante gehen.'],
       ['Fototour', 'Z oder „Foto machen“ im Fotoalbum hält die Spielwelt fest. Für jede der zwei Routen mit je zwölf Motiven wartet im Stadtpass eine Prämie.'],
       ['Gefahr', 'Q oder das Fadenkreuz aktiviert die Zielansicht. Mit R oder der roten Taste schiesst du. Erwachsene können in beiden Modi getroffen werden. Kinder und Tiere bleiben geschützt. Sterne zeigen die Fahndung.'],
@@ -1880,6 +1920,10 @@ export function createPhone(ctx) {
   }
 
   function open(kind, trigger, payload) {
+    if(state.film.firstSteps&&['phone','inventory','calls','missions','standing'].includes(kind)){
+      if(!menu.open)say({type:'notification',text:'Dein Handy liegt beim Sofa.'});
+      return;
+    }
     if(kind==='phone'&&!menu.open)homePage=0;
     if(state.jail&&['taxi','bus','trip','careers','coast','journeys','profession','walks','voyage'].includes(kind)){
       payload={notice:titles[kind]+' · Erst nach der Haft verfügbar'};
@@ -1908,12 +1952,13 @@ export function createPhone(ctx) {
     current = kind;
     arcadeTrack = kind === 'arcade' ? payload : null;
     menu.dataset.kind = kind;
+    if(state.film.tour)visitLesson(state,kind);
     menu.toggleAttribute('data-handset',!sketch&&(isPhonePanel(kind)||kind==='inventory'));
     menu.toggleAttribute('data-sketch',sketch);
     el('phone-time').textContent = timeLabel(state);
     ctx.handset?.(kind === 'arcade' ? 'phone' : kind);
     heading.textContent = titles[kind];
-    back.hidden = kind === 'phone' || kind==='entry' || kind==='desktop' || kind==='library'||kind==='metro';
+    back.hidden = kind === 'phone' || kind==='entry' || kind==='signal' || kind==='desktop' || kind==='library'||kind==='metro';
     back.setAttribute('aria-label',missionBack?'Zur Mission':arcadeTrack ? 'Zur Spieleauswahl' : 'Zur Handy-Übersicht');
     status.hidden = true;
     body.replaceChildren();
@@ -1921,6 +1966,7 @@ export function createPhone(ctx) {
     if(kind==='standing')reputation();
     else if(kind==='friends'&&payload==='project')renderDistrictLife(state,tools,'project');
     else if(kind==='entry')dispose=renderDoor(tools,ctx);
+    else if(kind==='signal')dispose=mountSignal(tools,ctx);
     else if(kind==='metro')metroPanel(tools);
     else if(kind==='bench')dispose=mountPress(tools,ctx,payload);
     else if(kind==='library')dispose=mountLibrary(tools,ctx);

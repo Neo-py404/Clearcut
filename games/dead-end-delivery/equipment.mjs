@@ -5,6 +5,7 @@ import { shoot, raiseAlarm, dropWallet, canChallengeOfficer } from './patrol.mjs
 import { behind } from './pursuit.mjs';
 import { damageVehicles, vacantAt } from './fleet.mjs';
 import { traceStreet, hitCar, leaning, leaveWindow } from './vehicle-sight.mjs';
+import { strikeTrain } from './rail-incident.mjs';
 import {strikePump} from './city-damage.mjs';
 import { damageArea } from './construction.mjs';
 import { canTalkTo } from './street.mjs';
@@ -162,7 +163,13 @@ function streetImpact(s,people,traffic) {
   if(!hit)return;
   const {x,z,metal,elevation}=hit;
   s.shot.surface={x,z,metal,elevation};
-  if(metal)hitCar(s,hit);
+  if(hit.rail)strikeTrain(s,hit,cut);
+  else if(hit.air) {
+    const down=hitCar(s,hit);
+    raiseAlarm(s,down?5:4,down?65:45,true);
+    if(down)reportIncident(s,'Flugwache','Helikopter abgestürzt',s.stars);
+  }
+  else if(metal)hitCar(s,hit);
   else if(elevation>=.04&&!strikePump(s,x,z,s.life.item==='sniper'?75:36,traffic))damageArea(s,x,z,.39,22);
 }
 export function fireWeapon(s,people=[],traffic=[]) {
@@ -173,6 +180,7 @@ export function fireWeapon(s,people=[],traffic=[]) {
     const magazine=chamber(s);
     if (!s.life[magazine]) {
       notify(s,s.film.scene==='raid'?'Leer · Ersatzmagazin an der gelben Linie':'Leer · Nachschub am Nachtmarkt');
+      if(s.leap)return false;
       s.aiming=s.scoped=false;
       if(s.leaning)leaveWindow(s);
       else if(s.rating==='brutal'&&s.film?.scene==='free'&&Math.abs(s.speed)<.25)cut(s,'last-click');

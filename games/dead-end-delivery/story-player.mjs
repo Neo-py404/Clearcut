@@ -49,6 +49,8 @@ export const scenes = {
     'Ein Loch!', 'Er ist im Kanal!'],
   barred: ['Unter Westkai  /  Die offene Zelle', 2.07,
     'Das Gitter ist offen!', 'Ich gehe runter.'],
+  nordglas: ['07  /  Die letzte Mahnung', 9,
+    'Turm geräumt. Alle draussen.', 'Das Signal ist weg.'],
   tracker: ['Felsenpass  /  Das Signal', 1.54,
     'Bigfoot.', 'Was blinkt da am Hals?'],
   airstrip: ['Flugfeld  /  H7', 1.84,
@@ -97,7 +99,7 @@ const endings=[...bothModes,'ladle','gavel','courtyard','waltz'];
 export const dispatchFilms=['receipt','silence','pulse','vacant','bounced','sleeve'];
 export const speakers={
   arrival:['Milo','Kira'],cancelled:['Vera','Vera'],vanish:['Liv','Liv'],barred:['Liv','Liv'],
-  tracker:['Milo','Milo'],airstrip:['Kira','Kira'],
+  nordglas:['Kira','Kira'],tracker:['Milo','Milo'],airstrip:['Kira','Kira'],
   notice:['Milo','Vera'],dispatch:['Leitstelle','Polizei'],warning:['Tobi','Tobi'],
   backseat:['Tobi','Milo'],contract:['Kira','Kira'],lookout:['Milo','Tobi'],
   inver:['Tobi','Milo'],
@@ -108,7 +110,7 @@ export const speakers={
   broadcast:['Enna','Enna'],ladle:['Sofia','Milo'],gavel:['Auktion','Milo'],
   courtyard:['Mara','Milo'],waltz:['Milo','Mara']
 };
-const extras=['arrival','cancelled','vanish','barred','tracker','airstrip','notice','dispatch','warning','backseat','contract','charge','blast','spark','echo','parcel','knock','inver','reprise','drain','hatch',...dispatchFilms,...endings];
+const extras=['arrival','cancelled','vanish','barred','tracker','airstrip','nordglas','notice','dispatch','warning','backseat','contract','charge','blast','spark','echo','parcel','knock','inver','reprise','drain','hatch',...dispatchFilms,...endings];
 export const isEpilogue=id=>endings.includes(id);
 export const filmHistory=data=>Array.isArray(data)?extras.filter(id=>data.includes(id)):[];
 export function storyInsert(s,id,play=true) {
@@ -252,27 +254,60 @@ export function availableFilms(s) {
 
 // Keep text and input outside the movie so it works with silent iPads,
 // selectable UI scale and keyboard navigation. The world clock stops too.
-export function storyPlayer({ pause, resume, speak, stopVoice, routeFilm, warm, holdVoice, captionLanguage }) {
+export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, routeFilm, warm, holdVoice, captionLanguage }) {
   const panel=document.getElementById('story-film');
   const video=panel.querySelector('video'), caption=panel.querySelector('p');
   const skip=document.getElementById('film-skip'), hold=document.getElementById('film-pause');
   const hud=document.getElementById('hud');
   const heading=panel.querySelector('h2');
+  const buffer=document.getElementById('film-buffer'),status=buffer.querySelector('span');
+  const retry=document.getElementById('film-retry'),leave=document.getElementById('film-resume');
+  let streamError=false,wantsSound=false;
   let scene, subtitles, line, watchdog, paused, bedroom, session=0;
   // Only a deliberate skip can leave a film. Short story inserts play to the
   // end, even if the player still has a thumb or the interaction key down.
-  const brief=new Set(['arrival','cancelled','vanish','barred','tracker','airstrip','notice','charge','blast','spark','echo','dispatch','backseat','parcel','knock','hatch','drain','warning','lookout','contract','bank']);
-  let protectedFilm=false;
+  const brief=new Set(['arrival','cancelled','vanish','barred','tracker','airstrip','nordglas','notice','charge','blast','spark','echo','dispatch','backseat','parcel','knock','hatch','drain','warning','lookout','contract','bank']);
+  let protectedFilm=false, replaying=false, returning=false;
   const skippable=()=>!protectedFilm&&(bedroom||video.currentTime>=1.15);
   function requestSkip(){ if(active()&&skippable())finish(); }
   panel.tabIndex=-1;
   const active=()=>!panel.hidden;
   function finish(natural=false) {
-    if(!active()) return;
-    session++;
+    if(!active()||returning) return;
+    const id=++session;
     clearTimeout(watchdog);
+    let blend=false;
+    if(!replaying&&!bedroom){
+      // An optional preview frame cannot be allowed to hold the HUD inert.
+      try{blend=returnToScene?.(panel.dataset.movie);}
+      catch(error){console.warn('Film preview unavailable, restoring play.',error);}
+    }
+    if(blend&&natural===true&&panel.animate) {
+      // Keep the very last decoded frame composited until PlayCanvas has
+      // actually drawn. Opening a paused movie never unpauses a checkpoint.
+      returning=true;
+      let fade;
+      const reveal=()=>{
+        if(session!==id||!returning)return;
+        returning=false;
+        clearTimeout(watchdog);
+        fade?.cancel();
+        release(natural);
+      };
+      watchdog=setTimeout(reveal,520);
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        if(session!==id||!returning)return;
+        fade=panel.animate([{opacity:1},{opacity:0}],{duration:210,easing:'ease-in-out',fill:'forwards'});
+        fade.onfinish=reveal;
+      }));
+      return;
+    }
+    release(natural);
+  }
+  function release(natural){
     if(natural!==true)stopVoice();
     panel.hidden=true;
+    dismissBuffer();
     if(bedroom){
       bedroom.stop();
       bedroom=null;
@@ -287,8 +322,35 @@ export function storyPlayer({ pause, resume, speak, stopVoice, routeFilm, warm, 
     document.getElementById('canvas').focus({preventScroll:true});
     resume();
   }
+  // A slow or interrupted transfer is not the end of a scene. Keep waiting
+  // for the same stream, offering recovery without advancing the campaign.
+  function dismissBuffer(){
+    streamError=false;
+    buffer.hidden=leave.hidden=retry.hidden=true;
+    hold.hidden=false;
+  }
+  function stalled(failed=false){
+    if(!active()||returning||bedroom)return;
+    clearTimeout(watchdog);
+    const en=captionLanguage?.()==='en';
+    streamError=failed;
+    status.textContent=failed?(en?'Film unavailable':'Film konnte nicht geladen werden'):
+      (en?'Loading film …':'Film lädt …');
+    retry.textContent=en?'Try again':'Nochmal laden';
+    leave.textContent=en?'Resume game':'Weiterspielen';
+    buffer.hidden=false;
+    hold.hidden=failed;
+    retry.hidden=leave.hidden=!failed;
+    holdVoice?.(true);
+    if(!failed)watchdog=setTimeout(()=>{retry.hidden=leave.hidden=false;},3700);
+  }
+  function watch(){
+    clearTimeout(watchdog);
+    watchdog=setTimeout(stalled,1500);
+  }
   function follow() {
-    if (!active() || paused || bedroom || document.hidden) return;
+    if (!active() || returning || paused || bedroom || document.hidden || streamError || video.readyState<2) return;
+    if(!buffer.hidden){dismissBuffer();holdVoice?.(false);}
     skip.disabled=!skippable();
     // A final WebKit timeupdate can briefly report zero before ended.
     // These clips have no seeking. Never restart the first cue after the cut.
@@ -305,8 +367,7 @@ export function storyPlayer({ pause, resume, speak, stopVoice, routeFilm, warm, 
       const end=second?video.duration:scene[1];
       speak(line,actor,Number.isFinite(end)?end-video.currentTime:0,continues);
     }
-    clearTimeout(watchdog);
-    watchdog=setTimeout(finish,5000);
+    watch();
   }
   function play(sound=false) {
     hold.textContent='Pause';
@@ -316,12 +377,11 @@ export function storyPlayer({ pause, resume, speak, stopVoice, routeFilm, warm, 
     const id=session;
     if(sound&&routeFilm)routeFilm(video);
     else video.muted=!sound;
-    clearTimeout(watchdog);
-    watchdog=setTimeout(finish,5000);
+    watch();
     video.play()?.catch(()=>{
-      if(id!==session || document.hidden || paused) return;
+      if(id!==session || document.hidden || paused || streamError) return;
       if(sound) play(false);
-      else finish();
+      else stalled(true);
     });
   }
   function freeze() {
@@ -334,18 +394,30 @@ export function storyPlayer({ pause, resume, speak, stopVoice, routeFilm, warm, 
     hold.textContent='Weiter';
   }
   function toggle() {
-    if(!active())return;
+    if(!active()||returning||streamError)return;
     if(paused)play(!video.muted);
     else freeze();
   }
   skip.addEventListener('click',requestSkip);
   hold.addEventListener('click',toggle);
+  leave.addEventListener('click',()=>{if(!buffer.hidden&&!leave.hidden)finish();});
+  retry.addEventListener('click',()=>{
+    if(buffer.hidden||retry.hidden||!active()||returning||bedroom)return;
+    session++;
+    stopVoice();
+    line=null;
+    dismissBuffer();
+    renderSpeech(caption,subtitles[1]);
+    video.load();
+    play(wantsSound);
+    panel.focus({preventScroll:true});
+  });
   video.addEventListener('ended',()=>{if(!bedroom)finish(true);});
-  video.addEventListener('error',()=>{if(video.hasAttribute('src'))finish();});
+  video.addEventListener('error',()=>{if(video.hasAttribute('src'))stalled(true);});
   video.addEventListener('playing',follow);
   video.addEventListener('timeupdate',follow);
   document.addEventListener('visibilitychange',()=>{
-    if(!active())return;
+    if(!active()||returning)return;
     if(document.hidden){
       if(bedroom)bedroom.pause();
       else video.pause();
@@ -353,16 +425,17 @@ export function storyPlayer({ pause, resume, speak, stopVoice, routeFilm, warm, 
       if(holdVoice)holdVoice(true);
       else stopVoice();
     }
-    else if(!paused)play(!video.muted);
+    else if(!paused&&!streamError)play(!video.muted);
   });
   window.addEventListener('keydown',e=>{
     if(!active() || e.altKey || e.ctrlKey || e.metaKey || e.key==='Tab')return;
     if(!e.repeat&&e.key==='Enter'&&e.target.id==='study-return')return;
-    if(!e.repeat && (e.key==='Enter'||e.key===' ') && (e.target===hold||e.target===skip))return;
+    if(!e.repeat && (e.key==='Enter'||e.key===' ') && (e.target===hold||e.target===skip||e.target===retry||e.target===leave))return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if(e.repeat)return;
     if(e.key==='Escape') requestSkip();
+    if(e.code==='KeyK'||e.key==='MediaPlayPause')toggle();
   },true);
   return {
     active,
@@ -370,6 +443,9 @@ export function storyPlayer({ pause, resume, speak, stopVoice, routeFilm, warm, 
       if(name!=='sleep'&&!Object.hasOwn(scenes,name) || active())return;
       session++;
       pause();
+      dismissBuffer();
+      wantsSound=sound;
+      replaying=replay;
       panel.dataset.movie=name;
       protectedFilm=brief.has(name)&&!replay;
       skip.hidden=protectedFilm;

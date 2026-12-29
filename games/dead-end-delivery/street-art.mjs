@@ -2,6 +2,8 @@
 // One reusable mesh. No textures, transparent overlays or particle entities.
 import { BLOCK, parkSurface, isRoad, isRunway, isWater } from './map.mjs';
 import { surfaceHeight } from './island.mjs';
+import { inLicht } from './licht.mjs';
+import { isSubmerged } from './dive.mjs';
 import { alpineHeight, inAlps } from './alpen.mjs';
 import { alpineFlagNear, windRibbon } from './alpen-art.mjs';
 
@@ -9,10 +11,10 @@ const { abs, cos, floor, hypot, min, max, sin } = Math;
 const FRACTION = 1 / 4294967296, LIMIT = 144;
 const fract = n => n - floor(n);
 const clip = n => max(0, min(1, n));
-const rural = (x, z) => x < -270 || z < -420 || x > 480 || z > 480;
+const rural = (x, z) => x < -270 && !inLicht(x,z) || z < -420 || x > 480 || z > 480;
 const circle = Array.from({ length: 7 }, (_, i) => [cos(i * Math.PI / 3), sin(i * Math.PI / 3)]);
 const single = new Set(['bike', 'skate', 'motorcycle']);
-const other = new Set(['boat', 'helicopter', 'plane']);
+const other = new Set(['boat', 'jetski', 'helicopter', 'plane']);
 const rear = { bus: 2.26, truck: 1.67, fire: 2.1, ambulance: 1.47, van: 1.41, motorcycle: .8, bike: .8, skate: .3 };
 
 function noise(i, k) {
@@ -239,7 +241,7 @@ export function createAtmosphere(pc, app, outdoors, material, lights, Geometry) 
   }
   function update(s, camera, quality = 1) {
     const snow=alpineSnow(s);
-    if ((quality < .7&&!snow) || s.interior || s.onTrain || s.onRoof || (s.altitude > 2&&!snow) || s.handsetOpen ||
+    if ((quality < .7&&!snow) || s.interior || s.onTrain || s.onRoof || isSubmerged(s) || (s.altitude > 2&&!snow) || s.handsetOpen ||
         s.construction?.operating || !Number.isFinite(s.x + s.z + s.time)) {
       reset();
       return;

@@ -1,5 +1,7 @@
-import { injuryCaption } from './injuries.mjs';
+import { beltItem, quickKeys } from './quick-slots.mjs';
+import { injuryHint } from './injuries.mjs';
 import { createGameSession, bindStudyReturn } from '../shared/session.mjs';
+import { diveHud, isSubmerged, tapDive } from './dive.mjs';
 import { worldChooser, worldName, difficultyOf } from './world-slots.mjs';
 import { createTitleShow } from './title-show.mjs';
 import { createGameVoice } from './voice-player.mjs';
@@ -19,9 +21,10 @@ import { drawDistrictMap, navigationRoute } from './district-map.mjs';
 import { nearbyPerson, canTalkTo, pickUpCash } from './street.mjs';
 import { createDialogue } from './dialogue.mjs';
 import { createGameState, updateGame, interact, getInteraction, getObjective, serializeGame, drainEvents, localStop, refreshCast, availableActions,landFromInver } from './simulation.mjs';
-import {atInver,inverMilestones} from './inver.mjs';
+import {atInver,inverMilestones,motorwayEntry} from './inver.mjs';
 import { distance, timeLabel, clamp, roomFor } from './habitat.mjs';
-import {onSand} from './strand.mjs';
+import {beachName} from './strand.mjs';
+import {islandPort,south} from './outer-islands.mjs';
 import { isAir, isRider, isVessel, horn, types, usesFuel, touchSteer } from './fleet.mjs';
 import { aimTarget, pursuitLabel, duelOfficer, settlePoliceDuel } from './patrol.mjs';
 import { maxStars, wantedStars, wantedNames } from './pursuit.mjs';
@@ -31,7 +34,8 @@ import { chamber, magazines, roundsLeft } from './rounds.mjs';
 import {metroHud} from './metro-ui.mjs';
 import { fireWeapon, firearm, arm, lowerWeapon, gearNames, readyToAim, reloadTime } from './equipment.mjs';
 import { roadVehicle, canLean, enterWindow, leaveWindow, leaning, vehicleIntegrity } from './vehicle-sight.mjs';
-import { displayTarget } from './road-view.mjs';
+import { displayTarget, drivingWaypoint, paintFuelGuide, useFuelGuide } from './road-view.mjs';
+import { stuntLabel } from './handling.mjs';
 import { venueFor } from './venues.mjs';
 import { archive, createPhone, foodFor, isPhonePanel } from './phone.mjs';
 import { pulseCue } from './voyage.mjs';
@@ -47,7 +51,7 @@ import { ALBUM_KEY, loadAlbum, photoStop, savePicture, snapshot, stamp } from '.
 import { finishPhoto } from './walks.mjs';
 import { createFrameReport, createDeliveryMeter, frameProfile, loadReports, reportKey } from './frame-report.mjs';
 import { filmPoint, filmCue, inOpening, newCampaign, equipItem, tellerReply, scenes as storyChapters } from './campaign.mjs';
-import { myRoom } from './premises.mjs';
+import { myRoom,sites,streetExit } from './premises.mjs';
 import { updateHints, inputHint, toggleHint, paintTravel } from './handset.mjs';
 import {contractRoom,focusPicture,paintWorkTrail,paintWorkReceipt} from './shift-guide.mjs';
 import {workIcon} from './shift-art.mjs';
@@ -193,7 +197,16 @@ function readLine(text,actor,options={}){
 }
 const filmLine=owner=>(text,actor,seconds,continueLine)=>readLine(text,actor,{seconds,continueLine,owner});
 const captionLanguage=()=>prefs.captionLanguage;
-const movie=storyPlayer({pause,resume,captionLanguage,speak:filmLine('film'),stopVoice:()=>voice.stop(),warm:voice.warm,holdVoice:voice.hold,
+function returnToScene(id) {
+  if(!app||ops||graphicsLost||!entered||menu.open||state.storyClip||document.hidden)return false;
+  // The film still covers the canvas. Render the new pose before lifting it.
+  world.prepareReturn(id,state);
+  world.setView(lookOffset,pitch,prefs.zoom);
+  world.update(state,0);
+  app.renderNextFrame=true;
+  return !state.stillCuts && state.cutMode!=='off';
+}
+const movie=storyPlayer({pause,resume,returnToScene,captionLanguage,speak:filmLine('film'),stopVoice:()=>voice.stop(),warm:voice.warm,holdVoice:voice.hold,
   routeFilm:video=>sound.routeFilm(video,voice.available&&prefs.voice&&prefs.voiceVolume>0)});
 const cutaway=dispatchPlayer(sound.routeFilm,filmLine('cutaway'),()=>voice.stop('cutaway'),captionLanguage);
 let speakerActor,callPortrait;
@@ -223,8 +236,10 @@ function showScene() {
     delete state.nextStoryClip;
   }
   if(clip==='knock' && state.film.scene==='raid'){
+    // takePosition has already lined up Milo with the doorway.
+    lookOffset=0;
     pitch=0;
-    enterSight();
+    world.setView(lookOffset,pitch,prefs.zoom);
   }
   state.manualView=(clip==='lookout'||clip==='arrival')&&state.film.scene==='hideout'?'':state.film.scene;
   // The chapter payout is still readable when the last shot fades.
@@ -298,6 +313,7 @@ function restore(imported = null) {
     sound.pause?.();
     sound.reset();
     world.reset();
+    restoreView();
     dialogue.clear();
     followUpLines.length = 0;
     lookOffset = pitch = messageEnds = toastEnds = 0;
@@ -353,7 +369,10 @@ function applySettings(changed) {
   if (!world) return stored;
   world.setView(lookOffset, pitch, prefs.zoom);
   world.setStyle(prefs.look);
-  resize();
+  // The initial resize and ResizeObserver already applied the title settings.
+  // Reading clientWidth here immediately after showing the HUD would make the
+  // browser lay out the whole page synchronously for a second time.
+  if(changed!=='start')resize();
   meter.reset();
   latestFrame = '';
   lastRadar = -1;
@@ -381,7 +400,16 @@ function captureFrame() {
   const photo = pendingPhoto;
   pendingPhoto = null;
   try {
-    photo.image = snapshot(canvas);
+    let frame;
+    if(photo.wildlife){
+      const {x,z,lift}=photo.wildlife;
+      const point={x,z,y:terrainHeight(x,z)};
+      const {x:u,y:v}=world.projectSpot(point,lift);
+      const span=Math.abs(v-world.projectSpot(point).y)*3.53;
+      frame={x:u,y:v,span};
+      delete photo.wildlife;
+    }
+    photo.image = snapshot(canvas,frame);
     sound.play('camera');
     let storage;
     try { storage = localStorage; } catch { /* Keep the picture in memory. */ }
@@ -399,6 +427,24 @@ applySettings();
 byId('start-sound').checked=prefs.sound;
 byId('start-voice').checked=prefs.voice && voice.available;
 byId('start-voice').disabled=!voice.available;
+// Open the selected audio device on the user's own gesture, before the city
+// and controls need their first paint. No music or samples play on the menu.
+function primeOutput(){
+  if(entered)return;
+  if(byId('start-sound').checked&&sound.supported){
+    try{sound.configure(prefs);sound.enable(true);}catch{/* Retry on Play. */}
+  }
+  if(byId('start-voice').checked&&voice.available)voice.enable(true);
+}
+for(const id of ['begin','world-proceed'])byId(id).addEventListener('pointerdown',primeOutput);
+byId('start-sound').addEventListener('change',e=>{
+  if(e.target.checked)primeOutput();
+  else sound.enable(false);
+});
+byId('start-voice').addEventListener('change',e=>{
+  if(e.target.checked)primeOutput();
+  else voice.enable(false);
+});
 startLook.addEventListener('change', () => { prefs.look = startLook.value; applySettings('look'); });
 startDifficulty.addEventListener('change',()=>{ prefs.difficulty=difficultyOf(startDifficulty.value);applySettings('difficulty'); });
 const slots = byId('start-slot');
@@ -465,7 +511,7 @@ worldChooser({opener:newWorld,dialog:worldDialog,slots,slotKey,scenes:storyChapt
   prepare(night,name){
     if(entered||begin.disabled)throw Error('Game unavailable');
     const fresh=emptyWorld();
-    newCampaign(fresh,night?'brutal':'friendly');
+    newCampaign(fresh,night?'brutal':'friendly',true);
     fresh.worldName=name;
     return {state:fresh,save:serializeGame(fresh)};
   },
@@ -487,6 +533,7 @@ worldChooser({opener:newWorld,dialog:worldDialog,slots,slotKey,scenes:storyChapt
 
 function presentLine(event) {
   const target = byId('subtitle');
+  dialogue?.speaker(event);
   renderSpeech(target,event.text,event.speaker ? event.speaker + ' · ' : '');
   callPortrait=null;
   if(event.caller==='tobi'){
@@ -513,7 +560,7 @@ function say(event) {
     // Closing the bag can synchronously start the bank film before done().
     // Keep the chapter entry, but don't read it over the film or after it.
     if(event.film&&movie.active())return;
-    if (event.local) { messageEnds=0; readLine(event.text,event.speaker,{person:event.person,owner:'street'}); return; }
+    if (event.local) { messageEnds=0; dialogue?.speaker(event); readLine(event.text,event.speaker,{person:event.person,owner:'street'}); return; }
     presentLine(event);
   } else if(event.receipt) {
     paintWorkReceipt(byId('work-receipt'),event);
@@ -549,7 +596,7 @@ function done() {
   events();
   save();
   if (!menu.open) {
-    world.setWaypoint(state.journal.waypoint);
+    world.setWaypoint(drivingWaypoint(state));
     world.update(state, 0);
     refreshHud();
   }
@@ -573,7 +620,16 @@ function visibleInteractionVehicle(car) {
 }
 function currentInteraction() {
   if(dialogue?.active||framing(state))return null;
-  return getInteraction(state, world.ambient, visibleInteractionVehicle, world.people);
+  const candidate=getInteraction(state, world.ambient, visibleInteractionVehicle, world.people);
+  if(candidate?.id.startsWith('pine:photo:')){
+    const {x,z,lift}=candidate;
+    const view=world.projectSpot({x,z,y:terrainHeight(x,z)},lift);
+    const ahead=(x-state.x)*Math.sin(world.cameraBearing)+(z-state.z)*Math.cos(world.cameraBearing);
+    if(cameraMode==='first'&&ahead<=0||view.x<.075||view.x>.925||view.y<.105||view.y>.895){
+      return {...candidate,label:'Tier ins Bild nehmen',disabled:true};
+    }
+  }
+  return candidate;
 }
 function action(requested) {
   if(framing(state))return;
@@ -583,6 +639,7 @@ function action(requested) {
   }
   if (!running() || dialogue?.active || state.police.interview || state.film.talking || state.film.keypad || state.wheelUntil>state.time) return;
   const primary = currentInteraction();
+  if(primary?.disabled&&primary.id.startsWith('pine:photo:'))return;
   if(primary?.id==='fitness:lift'&&(!requested||requested===primary.id)){
     if(!primary.disabled)phone.open('bench',interaction,primary);
     return;
@@ -645,6 +702,13 @@ function action(requested) {
     if(selected.id.startsWith('park:')&&state.parkRound){
       resetStick();walkTo=null;lookOffset=pitch=0;
       world.setView(0,0,prefs.zoom);dialogue.clear();
+    }
+    if(selected.id.startsWith('pine:photo:')&&!pendingPhoto){
+      takePhoto(selected.detail);
+      if(pendingPhoto){
+        pendingPhoto.wildlife=selected;
+        if(!state.stillCuts)canvas.animate?.([{opacity:.2},{opacity:1}],{duration:135,easing:'ease-out'});
+      }
     }
     if (selected.id.startsWith('photo-') && selected.id !== 'photo-board' ||
         selected.id.startsWith('activity:') && ['portrait', 'voices', 'steam', 'birds'].includes(subject) &&
@@ -711,6 +775,12 @@ function action(requested) {
     phone.open(pending, interaction);
   }
 }
+function restoreView() {
+  cameraMode = state.preferredView || 'third';
+  world.setCameraMode(cameraMode,false);
+  setText(cameraButton.querySelector('span'), cameraMode === 'first' ? '1. Person' : '3. Person');
+  cameraButton.setAttribute('aria-pressed', String(cameraMode === 'first'));
+}
 function switchCamera() {
   if (!running()||framing(state)) return;
   if(state.leaning){toggleWindow();return;}
@@ -718,14 +788,17 @@ function switchCamera() {
   walkTo=null;
   const view=footView();
   cameraMode = cameraMode === 'third' ? 'first' : 'third';
+  state.preferredView=cameraMode;
+  state.saveDue=true;
   state.scoped=false;
   if(!state.inCar && !state.seat && !state.onTrain && !state.busRide) {
     state.heading=view;
     lookOffset=-viewOffset();
     state.manualView=state.film.scene;
   } else if(state.inCar) {
-    const pixelOffset=prefs.look==='pixel'&&!state.aiming&&!isAir(state.rideType)&&!isVessel(state.rideType)?.32:0;
-    lookOffset=wrapView(lookOffset+(cameraMode==='first'?pixelOffset:-pixelOffset));
+    // The cinematic chase bias belongs to the exterior shot only. Discard
+    // it at the windscreen. Preserve a deliberate manual orbit.
+    lookOffset=wrapView(lookOffset);
   } else lookOffset=pitch=0;
   world.setView(lookOffset, pitch, prefs.zoom);
   world.setCameraMode(cameraMode);
@@ -735,18 +808,20 @@ function switchCamera() {
 }
 function currentObjective() {
   if(state.swing?.course||state.crossing||state.downhill)return getObjective(state);
-  return (state.trialIndex === null ? state.journal.waypoint : null) || getObjective(state);
+  return (state.trialIndex === null ? drivingWaypoint(state) : null) || getObjective(state);
 }
 function updateNavigation(next) {
-  const waypoint = state.journal.waypoint;
+  const waypoint = state.fuelStop ? null : state.journal.waypoint;
   if (!state.interior && waypoint && distance(state, waypoint) < (waypoint.id?.startsWith('b:') ? 2 : 4)) {
     state.journal.waypoint = null;
     say({ type: 'notification', text: 'Angekommen · ' + waypoint.name });
   }
   const room = roomFor(state), goal = currentObjective();
   const fin=state.fin,alert=state.swimming&&(fin?.phase==='warn'||fin?.phase==='rush');
-  const district = room ? room.name : state.swimming ? (alert?directionArrow(fin)+' Hai · Ausweichen!':'Im Wasser') : state.onRoof ? 'Dach · ' + buildingFor(state.onRoof).name
-    : state.inCar&&state.rideType==='jetski'?'Jetski · Küste':onSand(state.x,state.z)?'Sichelstrand':localDistrict(state.x,state.z) || districtNames[districtFor(Math.floor(state.x / BLOCK), Math.floor(state.z / BLOCK))] || 'Westkai';
+  const port=islandPort(state.x,state.z);
+  const district = state.metro?.ride ? 'Metro · Unterwegs' : room ? room.name : state.swimming ? (alert?directionArrow(fin)+' Hai · Ausweichen!':isSubmerged(state)?'Unter Wasser':'Im Wasser') : state.onRoof ? 'Dach · ' + buildingFor(state.onRoof).name
+    : state.crossing?.mode==='flight'?'Inselflug · '+state.crossing.to.name:port!==south?port.name
+    : state.inCar&&state.rideType==='jetski'?'Jetski · Küste':beachName(state.x,state.z) || localDistrict(state.x,state.z) || districtNames[districtFor(Math.floor(state.x / BLOCK), Math.floor(state.z / BLOCK))] || 'Westkai';
   if (lastDistrict !== district) {
     byId('district').classList.toggle('fin-alert',alert);
     lastDistrict = district;
@@ -784,9 +859,10 @@ function updateNavigation(next) {
     drawDistrictMap(byId('mini'), state, goal, { compact: true, route: getObjective(state) });
   }
   show('travel', state.inCar);
+  paintFuelGuide(state,byId('fuel-guide'),prefs.uiLanguage==='en');
   stick.classList.toggle('pull-out',!!(state.inCar&&state.westMerge&&Math.abs(state.speed)<1.5));
   if (state.inCar) {
-    paintTravel(types[state.rideType].name,Math.round(Math.abs(state.speed)*3.6),
+    paintTravel(stuntLabel(state,prefs.uiLanguage==='en')||types[state.rideType].name,Math.round(Math.abs(state.speed)*3.6),
       isAir(state.rideType)?Math.round(state.altitude):null,
       usesFuel(state.rideType)?Math.ceil(state.parked.fuel??100):null,vehicleIntegrity(state.parked));
   }
@@ -820,6 +896,9 @@ function bestContact() {
   const lead=visible.find(a=>a.id===goal?.id && canTalkTo(state,a));
   if (lead) return lead;
   const primary=nearbyPerson(state,visible,world.cameraBearing);
+  const pair=state.pavement;
+  if(pair && !pair.joined && (primary===pair.a || primary===pair.b) &&
+      visible.includes(pair.a) && canTalkTo(state,pair.a))return pair.a;
   if (primary?.animal && distance(state,primary)>1.24) {
     const local=nearbyPerson(state,visible.filter(a=>!a.animal),world.cameraBearing);
     if (local) return local;
@@ -953,7 +1032,7 @@ function streetHud(locked) {
       crossing.red?'Rot · Bitte warten':'Grün · Jetzt gehen');
   }
   const patrol=state.police, chase=byId('chase');
-  const active=state.stars>0 && patrol.active && !patrol.released && !locked;
+  const active=state.stars>0 && patrol.active && !patrol.released && !locked && !(patrol.graceUntil>state.time);
   const officer=active&&duelOfficer(state);
   byId('hud').classList.toggle('approached',!!officer);
   show('police-duel',!!officer);
@@ -965,7 +1044,13 @@ function streetHud(locked) {
   if(close || lit || locked)setText(byId('patrol-distance'),lit?
     (patrol.light.spotted?'Standort gemeldet':'Raus aus dem Licht · '+Math.floor(100*patrol.light.exposure)+' %'):
     (locked?'Du hast verloren · Die Streife kommt':'Polizei in der Nähe · '+gap+' m'));
-  show('chase',state.stars>0);
+  const reporting=state.stars>0&&patrol.reporting&&patrol.graceUntil>state.time;
+  chase.classList.toggle('reporting',!!reporting);
+  chase.classList.toggle('concealed',!!patrol.hidden&&!reporting&&!patrol.released);
+  if(reporting)chase.style.setProperty('--report-time',String(Math.min(1,(patrol.graceUntil-state.time)/5)));
+  // The vault countdown already shows the only active dispatch while escaping.
+  const bankCountdown=state.film.scene==='evade'&&state.time<state.film.dispatchAt;
+  show('chase',state.stars>0&&!bankCountdown);
   if(!active) {
     alertedPatrol=null;
     announcedLevel=0;
@@ -976,7 +1061,7 @@ function streetHud(locked) {
   const launch=active && (alertedPatrol!==patrol||state.stars>=4&&announcedLevel<state.stars) &&
     !movie.active() && !state.storyClip && !byId('hud').hidden;
   const unit=state.stars>=4?wantedNames[state.stars]:'Polizei';
-  setText(chase,launch||approachBanner?unit+' unterwegs · '+state.stars+'★':lit?'Luftsuche · '+state.stars+'★':pursuitLabel(state));
+  setText(byId('chase-label'),launch||approachBanner?unit+' unterwegs · '+state.stars+'★':lit?'Luftsuche · '+state.stars+'★':pursuitLabel(state));
   if(state.stars<announcedLevel)announcedLevel=state.stars;
   if(!launch)return;
   alertedPatrol=patrol;
@@ -1017,7 +1102,7 @@ function refreshHud() {
   show('wound',wounded && elapsed-hitStart<.43);
   if(wounded)byId('wound').style.opacity=Math.max(0,1-(elapsed-hitStart)/.43);
   setText(byId('health'), '♥ ' + health);
-  const condition=injuryCaption(state);
+  const condition=injuryHint(state);
   byId('health').setAttribute('aria-label','Leben '+health+(condition?' · '+condition:''));
   show('injury-status',!!condition&&!locked);
   setText(byId('injury-status'),condition);
@@ -1045,8 +1130,14 @@ function refreshHud() {
     setText(alternate, next.alternate.label);
   }
   interaction.hidden = !next || next.id==='metro:walk'||next.id==='metro:ride';
-  detail.hidden = interaction.hidden||!next?.detail || next.id==='cell:file' || next.id==='film:bag' && state.film.help;
+  const actionId=next?.id??'';
+  if(interaction.dataset.action!==actionId)interaction.dataset.action=actionId;
   const storyPoint = filmPoint(state);
+  const waitInside=next?.id==='exit-building'&&(
+    state.film.scene==='evade'&&state.stars>0&&!!state.police.hidden ||
+    state.film.scene==='hideout'&&!state.film.lostBag&&!!storyPoint);
+  interaction.classList.toggle('risky-exit',waitInside);
+  detail.hidden = waitInside||interaction.hidden||!next?.detail || next.id==='cell:file' || next.id==='film:bag' && state.film.help;
   if (next) {
     setText(interaction, next.label);
     const roomIcon=inside?.action===next.id?inside.icon:
@@ -1085,8 +1176,9 @@ function refreshHud() {
   show('land',pilot && (state.onRoof||state.swing));
   byId('tether').setAttribute('aria-label',state.swing&&!state.swing.free?'Seil lösen':'Magnetseil einhaken');
   byId('tether').classList.toggle('linked',!!state.swing&&!state.swing.free);
-  show('up', !!rig || driving && isAir(state.rideType));
-  show('down', !!rig || driving && isAir(state.rideType));
+  const seaControls=diveHud(byId('hud'),state,touchMode,world.cameraBearing);
+  show('up', seaControls || !!rig || driving && isAir(state.rideType));
+  show('down', seaControls || !!rig || driving && isAir(state.rideType));
   show('brake', driving||!!state.swing?.free||!!state.downhill);
   show('jump', state.unit!=='metro' && !riding && !driving && !rig && !state.busRide && !state.onTrain && !state.climb && !state.swimming && !state.seat);
   const loaded=focusReady(state);
@@ -1104,7 +1196,7 @@ function refreshHud() {
   show('equip', !driving && !state.parkRound && !riding && readyToAim(state));
   const id=state.life.item;
   const ready=!state.parkRound && !riding && readyToAim(state);
-  show('ammo',!riding && !driving && !state.jail);
+  show('ammo',!riding && !driving && !state.jail && !state.film.firstSteps);
   refreshQuickSlots(!driving && ready && !locked && !state.police.interview && !state.film.keypad && !state.film.talking);
   displayTarget(state,world,locked||!!armedFocus&&state.aiming);
   const gun=firearm(id);
@@ -1131,6 +1223,7 @@ function refreshHud() {
   nearbyActor = state.parkRound || state.wheelUntil>state.time || inOpening(state) || rig || state.onTrain || state.busRide || state.inCar || state.aiming && id!=='pistol' ? null : bestContact();
   if(state.film.talking || state.film.keypad || locked || state.skateSession || riding || state.film.scene==='raid'||next?.id==='repel') nearbyActor=null;
   if(nearbyActor?.id==='licht-noa'&&next?.id.startsWith('voyage:')&&next.id!=='voyage:noa')nearbyActor=null;
+  if(nearbyActor?.reception&&!state.talkTarget&&next?.id.startsWith('branch:'))nearbyActor=null;
   // A pet following Milo may be behind the parked car or well outside
   // the frame. Don't let its passive prompt displace the active front door.
   if(nearbyActor?.animal&&!state.talkTarget&&next?.id.startsWith('enter-')&&
@@ -1172,23 +1265,39 @@ function refreshHud() {
   vaultUI?.update();
   guide.update(next,running());
   updateCityUI?.();
+  byId('hud').classList.toggle('at-charger',!!state.film.firstSteps);
   document.querySelector('.phone-button').classList.toggle('pending', !!state.activities.offer);
 }
 
 // A browser may omit click for the second finger while the stick is held.
 // Use the corresponding pointer release and suppress its synthetic mouse click.
 function bindAction(button, callback) {
-  let touchId, lastTouch = -Infinity;
+  let touchId, lastTouch = -Infinity, pressedAction, scoredOnPress=false;
   const run = pointer => {
+    // A passing car or pedestrian can replace a projected action under a finger.
+    if(pointer && (scoredOnPress||pressedAction!==button.dataset.action))return;
     if (!running()||framing(state)) return;
     callback();
     if (pointer && running()) canvas.focus({ preventScroll: true });
   };
   button.addEventListener('touchstart', event => event.preventDefault(), { passive: false });
   button.addEventListener('pointerdown', event => {
-    if (event.pointerType !== 'touch' || touchId != null || !running()) return;
-    button.setPointerCapture(event.pointerId);
-    touchId = event.pointerId;
+    if(touchId!=null||event.button!==0)return;
+    pressedAction=button.dataset.action;
+    scoredOnPress=false;
+    if(!running())return;
+    if(event.pointerType==='touch'){
+      button.setPointerCapture(event.pointerId);
+      touchId=event.pointerId;
+    }
+    // A timed beat belongs to contact, even on a long touchscreen press.
+    // Consume just this press. Its release must not fire the next beat.
+    if((button===interaction||button.id==='focus-action')&&!button.disabled&&
+      !byId('timing').hidden&&pressedAction&&pressedAction===interaction.dataset.action&&
+      currentInteraction()?.meter!=null){
+      run(true);
+      scoredOnPress=true;
+    }
   });
   button.addEventListener('pointerup', event => {
     if (event.pointerId !== touchId) return;
@@ -1208,10 +1317,16 @@ function bindAction(button, callback) {
 function control(id, callback) { bindAction(byId(id), callback); }
 function holdControl(id) {
   const button = byId(id);
+  const vertical=id==='up'||id==='down';
+  let downAt;
   button.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !running()) return;
     button.setPointerCapture(event.pointerId);
+    if(vertical)downAt=state.swimming?event.timeStamp:null;
     hold.add(id);
+  });
+  if(vertical)button.addEventListener('pointerup',event=>{
+    if(downAt!=null&&hold.has(id)&&event.timeStamp-downAt<220&&running())tapDive(state,id);
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, () => hold.delete(id));
 }
@@ -1267,7 +1382,7 @@ function enterSight() {
   const savedPitch=pitch;
   // A weapon can be selected in a paused inventory. Do not call switchCamera,
   // which intentionally ignores input while a dialog owns the screen.
-  if(cameraMode!=='first'){
+  if(cameraMode!=='first'&&!state.preferredView){
     cameraMode='first';
     world.setCameraMode(cameraMode);
     setText(cameraButton.querySelector('span'),'1. Person');
@@ -1320,13 +1435,13 @@ function fire(automatic=false) {
     dialogue.clear();
     // Resolve against the same visible reticle as the preceding frame.
     // Changing to the narrower first-person cone early could lose the lock.
-    state.aimPitch=cameraMode==='first'||state.leap||state.leaning?pitch:undefined;
+    state.aimPitch=cameraMode==='first'||state.scoped||state.leap||state.leaning?pitch:undefined;
   }
   if (fireWeapon(state, world.people, world.ambient)) {
     if(gun&&!state.leap&&!state.inCar&&cameraMode!=='first')enterSight();
     sound.play(gun?'shot':state.throwFX?.item||'shot',state);
     if(automatic){
-      if(!roundsLeft(state))lowerWeapon(state);
+      if(!roundsLeft(state)&&!state.leap)lowerWeapon(state);
       if(!roundsLeft(state)||state.shot?.hitId)state.saveDue=true;
     }else done();
     return true;
@@ -1394,7 +1509,10 @@ function faceVaultExit(){
   state.manualView=state.film.scene;
 }
 control('vault-turn',faceVaultExit);
-control('focus-action', () => action());
+control('focus-action', () => {
+  const id=byId('focus-action').dataset.action;
+  if(id && currentInteraction()?.id===id)action();
+});
 control('lesson-toggle',toggleHint);
 function showChoices(main,anchor){
   const choices=availableActions(main).slice(main?.pickAction?1:0);
@@ -1451,6 +1569,10 @@ control('lights', headlights);
 control('equip', aim);
 control('scope', scope);
 control('mirror-toggle',toggleMirror);
+control('fuel-guide',()=>{
+  if(!useFuelGuide(state))say({type:'notification',text:'Halte zum Tanken an und prüfe dein Guthaben.'});
+  else {sound.play('select');done();}
+});
 control('lean-toggle',toggleWindow);
 function changeGear(item) {
   const view=footView(), wasAiming=state.aiming, previous=state.life.item;
@@ -1467,38 +1589,34 @@ function changeGear(item) {
   world.setView(lookOffset,pitch,prefs.zoom);
   return true;
 }
-function quickWeapon() {
-  if (state.life.item !== 'none') return state.life.item;
-  const saved = state.hotbarGear;
-  if (saved && state.life[saved] && (saved!=='mg' || state.rating==='brutal')) return saved;
-  if (state.film.scene === 'bag') return 'pistol';
-  return Object.keys(gearNames).find(item => state.life[item] && (item!=='mg' || state.rating==='brutal')) ?? 'none';
-}
+const beltButtons=quickKeys.map(k=>byId('quick-'+k));
 function refreshQuickSlots(ready) {
-  const gear = quickWeapon(), held = carriedSupply(state);
-  const starter = state.film.scene === 'bag';
-  const visible = ready && !inOpening(state);
-  show('quick-gear', ready || starter);
-  const quick = byId('quick-gear');
-  if (quick.firstElementChild.dataset.item !== gear) quick.firstElementChild.replaceWith(gearArt(gear));
-  const count = firearm(gear) ? roundsLeft(state) : state.life[gear] || 0;
-  const active = !held && (state.aiming || gear === 'none');
-  const special=firearm(gear)&&state.life.magazine&&magazines.find(g=>g.id===chamber(state));
-  const label = gearNames[gear]+(special?' · '+special.name:'')+(gear === 'none' ? '' : (active ? ' wegstecken' : ' ausrüsten')+' · '+count+(firearm(gear)?' Schuss':' Stück'));
-  quick.title = label;
-  quick.classList.toggle('depleted', gear === 'none');
-  quick.setAttribute('aria-label', label);
-  setPressed('quick-gear', active);
-  setText(quick.lastElementChild, gear === 'none' ? '' : (special?special.mark+' ':'')+count);
-  for (const [item, name] of Object.entries(supplyNames)) {
-    const id = 'quick-'+item, button = byId(id), count = state.life[item];
-    show(id, visible);
-    button.classList.toggle('depleted', !count);
-    const label = name+' · '+count+(count ? (held === item ? ' · '+supplies[item] : ' · In die Hand nehmen') : ' · Leer');
-    button.title = label;
-    button.setAttribute('aria-label', label);
-    setPressed(id, held === item);
-    setText(button.lastElementChild, String(count));
+  const held=carriedSupply(state), starter=state.film.scene==='bag';
+  const visible=ready&&!inOpening(state);
+  for(let i=0;i<beltButtons.length;i++){
+    const button=beltButtons[i], showItem=i===0?(ready||starter):visible;
+    if(button.hidden===!!showItem)button.hidden=!showItem;
+    if(!showItem)continue;
+    const id=beltItem(state,i), food=Object.hasOwn(supplies,id), gun=firearm(id);
+    const count=gun?roundsLeft(state):state.life[id]||0;
+    const active=food?held===id:!held&&state.aiming&&state.life.item===id;
+    const empty=id==='none'||(!state.life[id]&&!starter);
+    const type=gun&&state.life.magazine?chamber(state):'';
+    // A stationary belt used to rewrite titles + accessibility labels 4x
+    // every frame. Touch only the button whose display actually changed.
+    const status=id+'/'+count+'/'+active+'/'+type+'/'+empty;
+    if(button.beltStatus===status)continue;
+    button.beltStatus=status;
+    if(button.firstElementChild.dataset.item!==id)button.firstElementChild.replaceWith(gearArt(id));
+    const special=type&&magazines.find(g=>g.id===type);
+    const label=(food?supplyNames[id]:gearNames[id])+(special?' · '+special.name:'')+
+      (empty?' · Leer':food?' · '+count+' · '+(active?supplies[id]:'In die Hand nehmen'):
+        (active?' wegstecken':' ausrüsten')+' · '+count+(gun?' Schuss':' Stück'));
+    button.title=label;
+    button.classList.toggle('depleted',empty);
+    button.setAttribute('aria-label',label);
+    setPressed(button.id,active);
+    setText(button.lastElementChild,id==='none'?'':empty?'0':(special?special.mark+' ':'')+count);
   }
   show('quick-use', visible && !!held);
   show('quick-held', visible && !!held);
@@ -1507,16 +1625,19 @@ function refreshQuickSlots(ready) {
     setText(byId('quick-held'), supplyNames[held]+' in der Hand');
   }
 }
-function quickGear() {
-  if(byId('quick-gear').hidden || lockedView()) return;
-  const item = state.aiming ? 'none' : quickWeapon();
-  if (item === 'none' && state.life.item === 'none' && !carriedSupply(state)) return;
-  if(!changeGear(item))return;
-  done();
+function useSlot(index,use=false) {
+  if(beltButtons[index].hidden||!running()||lockedView())return;
+  const id=beltItem(state,index);
+  if(Object.hasOwn(supplies,id))return selectSupply(id,use);
+  if(id==='none'&&!state.aiming&&!carriedSupply(state))return;
+  if(id!=='none'&&!state.life[id]&&state.film.scene!=='bag'){
+    say({type:'notification',text:gearNames[id]+' · Leer'});
+    return;
+  }
+  if(changeGear(state.aiming&&state.life.item===id?'none':id))done();
 }
-control('quick-gear', quickGear);
 function selectSupply(item, use = false) {
-  if (!item || !running() || lockedView() || byId('quick-'+item).hidden || inOpening(state) ||
+  if (!item || !running() || lockedView() || inOpening(state) ||
       !readyToAim(state) || state.police.interview || state.film.keypad || state.film.talking) return;
   if (!state.life[item]) return say({type:'notification',text:supplyNames[item]+' · Leer'});
   const current = carriedSupply(state);
@@ -1540,14 +1661,13 @@ function selectSupply(item, use = false) {
   done();
   refreshHud();
 }
-for (const item of Object.keys(supplies)) {
-  const id = 'quick-'+item;
-  control(id,()=>selectSupply(item));
-  byId(id).addEventListener('contextmenu',event=>{
+beltButtons.forEach((button,index)=>{
+  control(button.id,()=>useSlot(index));
+  button.addEventListener('contextmenu',event=>{
     event.preventDefault();
-    selectSupply(item,true);
+    if(Object.hasOwn(supplies,beltItem(state,index)))useSlot(index,true);
   });
-}
+});
 control('quick-use',()=>selectSupply(carriedSupply(state),true));
 const firing=byId('shoot');
 function beginBurst(event){
@@ -1709,6 +1829,9 @@ window.addEventListener('keydown', event => {
     return;
   }
   if (!running()) return;
+  if(k==='p'&&!byId('incoming').hidden&&!event.repeat&&!framing(state)){
+    event.preventDefault();byId('incoming').click();return;
+  }
   if(k==='escape'&&state.moment&&world.insertActive){
     if(!framing(state)||state.time-state.moment.at>1.45)interruptCut(state,true,'skip');
     event.preventDefault();
@@ -1741,8 +1864,8 @@ window.addEventListener('keydown', event => {
   if (/^[1-4]$/.test(k)) {
     event.preventDefault();
     if (!event.repeat) {
-      if (k === '1') quickGear();
-      else selectSupply(['meal','water','kit'][Number(k)-2]);
+      if(dialogue.chooseJoined(Number(k)-1))return;
+      useSlot(Number(k)-1);
     }
     return;
   }
@@ -1773,7 +1896,9 @@ window.addEventListener('keydown', event => {
   else if (k === 'escape') {
     if(document.pointerLockElement===canvas){document.exitPointerLock();return;}
     if (dialogue.dismiss()) return;
-    if (state.aiming) aim(); else phone.open('phone', canvas);
+    if(state.aiming)aim();
+    else if(state.film.firstSteps)quickSettings.open(byId('hud-settings'));
+    else phone.open('phone', canvas);
   }
 });
 window.addEventListener('keyup', event => {
@@ -1866,7 +1991,7 @@ function resume() {
   if (running()) {
     if(showScene())return;
     broadcast.configure(state,prefs);
-    world.setWaypoint(state.journal.waypoint);
+    world.setWaypoint(drivingWaypoint(state));
     world.update(state, 0);
     refreshHud();
   }
@@ -1889,9 +2014,10 @@ function beginPlay(prepared=false) {
   prefs.voice=byId('start-voice').checked;
   state.rating = document.querySelector('input[name="rating"]:checked').value === 'brutal' ? 'brutal' : 'friendly';
   state.stars=Math.min(state.stars,maxStars(state));
-  if (!hasSave&&!prepared) newCampaign(state, state.rating);
+  if (!hasSave&&!prepared) newCampaign(state, state.rating,true);
   refreshCast(state);
   world.reset(state);
+  restoreView();
   entered = true;
   titleShow.stop();
   startup.hidden = true;
@@ -2018,10 +2144,20 @@ function playFrame(dt) {
   const previousLeap=state.leap,worldStart=state.time;
   const briefing=state.arrest?.age<.62&&state.rating==='brutal';
   updateGame(state, controls, briefing?dt*.29:dt, world.ambient, world.people);
+  if(motorwayEntry(state)){
+    // Keep the safe city-side recovery point and carry the moving car into
+    // the A7 scene without a second button press or a false door sound.
+    const entrySpeed=Math.abs(state.speed);
+    interact(state,'exit-car',world.ambient,world.people,visibleInteractionVehicle);
+    if(atInver(state)){openOperation('inver',entrySpeed);return;}
+  }
   if(state.leaning&&!leaning(state))leaveWindow(state);
   if(state.mirror&&!roadVehicle(state))state.mirror=false;
   if(state.leap&&!previousLeap)sound.play('rush');
-  if(previousLeap&&!state.leap&&state.landedAt>=worldStart)sound.play('land-dive');
+  if(previousLeap&&!state.leap&&state.landedAt>=worldStart){
+    sound.play('land-dive');
+    if(state.aiming&&state.life.item==='mg'&&!roundsLeft(state))lowerWeapon(state);
+  }
   if(!state.aiming||state.life.item!=='mg'||lockedView()){
     hold.delete('burst');
     pressed.delete('r');
@@ -2056,14 +2192,15 @@ function playFrame(dt) {
     cutaway.active()||messageEnds>elapsed||!!followUpLines.length||!byId('speech').hidden||voice.speaking);
   syncLips();
   world.setView(lookOffset, pitch, prefs.zoom, controls.cameraBearing);
-  world.setWaypoint(state.trialIndex === null ? state.journal.waypoint : null);
-  world.update(state, state.leap?Math.max(0,state.time-worldStart):dt);
+  world.setWaypoint(state.trialIndex === null ? drivingWaypoint(state) : null);
+  world.update(state, state.leap?Math.max(0,state.time-worldStart):dt,!!pendingPhoto?.wildlife);
   rescue.render(world,touchMode);
   byId('hud').classList.toggle('insert',world.insertActive);
     byId('hud').classList.toggle('framed',framing(state)&&world.insertActive);
   byId('hud').classList.toggle('survey-site',world.insertActive&&!!state.moment?.tower);
   if (nearbyActor) dialogue.position();
   events();
+  dialogue.bubbles(world.insertActive || cutaway.active() || !byId('incoming').hidden || !byId('timing').hidden);
   const quiet=!state.emergency&&messageEnds<=elapsed&&!followUpLines.length&&byId('speech').hidden&&!world.insertActive;
   cutaway.update(state,quiet&&running()&&byId('incoming').hidden&&byId('timing').hidden&&
     (!voice.speaking||voice.owner==='cutaway'),prefs.sound);
@@ -2071,7 +2208,7 @@ function playFrame(dt) {
     !inOpening(state)&&byId('incoming').hidden&&byId('timing').hidden&&
     !voice.speaking);
   if (bulletin) presentLine(bulletin);
-  const indoorTiming = state.jail || state.profession?.active || state.voyage.active || state.parkRound || state.film.scene==='hideout' ||
+  const indoorTiming = state.nordglas?.stage===4 || state.jail || state.profession?.active || state.voyage.active || state.parkRound || state.film.scene==='hideout' ||
     state.interior && (myRoom(state) || roomFor(state)?.kind === 'gym');
   const active = indoorTiming ? getInteraction(state) : state.activities.active ? getObjective(state) : null;
   const timed = active?.meter != null && active.id!=='fitness:lift' && (indoorTiming || !state.interior && !state.onRoof && !state.climb && distance(state, active) < active.radius);
@@ -2083,7 +2220,7 @@ function playFrame(dt) {
   }
   show('reticle', state.aiming&&!world.insertActive);
   if (state.aiming) {
-    state.aimPitch=cameraMode==='first'||inFlight||state.leaning?pitch:undefined;
+    state.aimPitch=cameraMode==='first'||state.scoped||inFlight||state.leaning?pitch:undefined;
     const target = firearm(state.life.item) ? aimTarget(state, world.people, world.ambient) : null;
     if(inFlight)updateAirClock(target);
     if (target !== armedFocus) {
@@ -2091,7 +2228,7 @@ function playFrame(dt) {
       reticle.classList.toggle('lock', !!target);
       if (!target) reticle.style.left = reticle.style.top = '';
     }
-    if (cameraMode==='first'||inFlight||state.leaning) reticle.style.left=reticle.style.top='';
+    if (cameraMode==='first'||state.scoped||inFlight||state.leaning) reticle.style.left=reticle.style.top='';
     else if (target) {
       const point = world.projectActor(target);
       reticle.style.left = (100 * clamp(point.x, 0.03, 0.97)).toFixed(2) + '%';
@@ -2215,7 +2352,7 @@ async function initialise() {
       console.error(error);
     }
   };
-  openOperation=id=>{
+  openOperation=(id,entrySpeed)=>{
     const inver=id==='inver';
     if(ops||graphicsLost||!entered)return;
     if(inver?!atInver(state):!operationFor(id)||!availableOperation(state))return;
@@ -2244,6 +2381,18 @@ async function initialise() {
     };
     try{
       ops=mountOperations({pc,app,canvas,root:opsRoot,prefs,profile:state,
+        first:cameraMode==='first',entrySpeed,
+        setViewPreference(first){
+          const before=footView();
+          state.preferredView=first?'first':'third';
+          restoreView();
+          if(!state.inCar&&!state.onTrain&&!state.busRide&&!state.seat){
+            state.heading=before;
+            lookOffset=-viewOffset();
+            world.setView(lookOffset,pitch,prefs.zoom);
+          }
+          save();
+        },
         seatFilm:(enabled,soundOn)=>{
           storyInsert(state,'backseat',false);
           save();
@@ -2344,10 +2493,11 @@ async function initialise() {
   const observer = new ResizeObserver(() => { resize(); frameHandset(true); meter.reset(); latestFrame = ''; });
   observer.observe(canvas);
   applySettings();
-  // Compile the clinic materials before the first spoken line, on a disposable
-  // state. Switching slots on the title screen must never start a campaign.
+  // Compile both sides of the first door behind the title. WebGL can otherwise
+  // wait for the whole street program when the player steps outside. The
+  // disposable street never enters a slot or advances the simulation clock.
   let preview, previewKey;
-  function titleFrame(){
+  function previewSlot(){
     if(previewKey!==key){
       previewKey=key;
       preview=state;
@@ -2357,30 +2507,56 @@ async function initialise() {
         refreshCast(preview);
       }
     }
-    world.update(preview,0);
+    return preview;
   }
-  titleFrame();
+  function titleFrame(){
+    world.update(previewSlot(),0);
+  }
+  const initial=previewSlot();
+  let leadFrame=!!initial.interior;
+  if(leadFrame){
+    const opening=initial.interior===HOME_ID&&['ward','promise','bag'].includes(initial.film.scene);
+    const door=opening?streetExit(sites.bank):streetExit(initial.interior,initial.unit);
+    const street=createGameState({version:1,time:initial.time,film:{scene:'free'},
+      x:door?door.x+door.normalX*1.6:8.45,z:door?door.z+door.normalZ*1.6:12.9,
+      heading:door?Math.atan2(door.normalX,door.normalZ):.19});
+    street.marketSeason=initial.marketSeason;
+    world.update(street,0);
+  }else titleFrame();
+  app.renderNextFrame=true;
+  let primed=false,refreshTitle=false;
+  function presentTitle(){
+    if(primed)return;
+    if(leadFrame){
+      leadFrame=false;
+      refreshTitle=true;
+      return;
+    }
+    primed=true;
+    setText(begin.firstElementChild,startLabel());
+    setText(byId('telemetry'),renderLabel);
+    feedback('');
+    begin.disabled=false;
+    newWorld.disabled=false;
+  }
+  app.on('postrender',presentTitle);
   app.on('postrender', captureFrame);
   let previousAssets = world.assetStatus;
   app.on('update', dt => {
-    if (graphicsLost) return;
+    if (graphicsLost || leadFrame) return;
     if(ops){ops.update(dt);return;}
     if(entered)preview=null;
-    if (!entered && (key!==previewKey || world.pending || world.assetStatus !== previousAssets)) {
+    if (!entered && (refreshTitle || key!==previewKey || world.pending || world.assetStatus !== previousAssets)) {
+      refreshTitle=false;
       previousAssets = world.assetStatus;
       titleFrame();
-      if (!world.pending) app.renderNextFrame = true;
+      if (!primed || !world.pending) app.renderNextFrame = true;
       if (world.assetStatus === 'fallback') feedback('Einzelne Details konnten nicht geladen werden.');
     }
     playFrame(dt);
   });
-  app.start();
-  setText(begin.firstElementChild,startLabel());
-  setText(byId('telemetry'), renderLabel);
-  feedback('');
-  begin.disabled = false;
-  newWorld.disabled=false;
   begin.addEventListener('click', () => beginPlay(), { once: true });
+  app.start();
 }
 
 initialise().catch(error => {

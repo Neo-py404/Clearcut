@@ -49,7 +49,7 @@ function jobs(tools,parent,model){
   parent.append(list);
 }
 
-function travelStrip(tools,tasks,start,compact=false){
+export function travelStrip(tools,tasks,start,compact=false){
   const {node,button}=tools;
   const box=node('div',null,compact?'shift-route mini':'shift-route');
   const trail=node('div',null,'job-trail');

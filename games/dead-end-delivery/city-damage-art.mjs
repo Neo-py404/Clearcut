@@ -1,3 +1,4 @@
+import { nordActivity } from './nordglas-art.mjs';
 import { buildingFor } from './map.mjs';
 import {terrainHeight} from './island.mjs';
 import {lathe} from './canopy.mjs';
@@ -73,6 +74,7 @@ export function cityConsequences(s,item){
   const d=s.siteDamage;
   if(!d)return;
   const time=s.time;
+  if(s.nordglas)nordActivity(s,item);
   if(d.pending){
     const b=buildingFor(d.pending.id);
     if(b&&Math.hypot(s.x-b.door.x,s.z-b.door.z)<35){
@@ -99,7 +101,7 @@ export function cityConsequences(s,item){
           g.box(i*6.16,-1.61,0,.35,.19,b.d,0x895441);
         },x+i*t*2,y,z+i*t*.61,i*t*.27,i*t*.53);
       }
-    }else if(b&&!s.stillCuts){
+    }else if(b&&!s.stillCuts&&!p.memorial){
       const section=(b.h-2)/4;
       let y=base+2.5;
       for(let i=0;i<4;i++){
@@ -113,7 +115,7 @@ export function cityConsequences(s,item){
       }
     }
     if(s.stillCuts)continue;
-    if(age<1.4){
+    if(age<1.4&&!p.memorial){
       const phase=age/1.4;
       const size=.21+Math.sin(Math.PI*Math.sqrt(phase));
       const target=p.id===relayId?p:b?.door||p;

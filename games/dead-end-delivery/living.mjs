@@ -1,4 +1,4 @@
-import { dressWounds, activeInjury } from './injuries.mjs';
+import { dressWounds, activeInjury, legInjury, refreshLeg } from './injuries.mjs';
 import { buildingFor, SCHOOL_ID } from './map.mjs';
 import { myRoom, roomLayout } from './premises.mjs';
 import { cut } from './moments.mjs';
@@ -131,6 +131,7 @@ export function stepNeeds(s, dt) {
   }
 }
 export function eat(s, drink, points) {
+  if(points>0)refreshLeg(s);
   const key = drink ? 'drink' : 'food';
   s.life[key] = Math.min(100, s.life[key] + points);
   if (!drink) s.life.drink = Math.min(100, s.life.drink + points * 0.12);
@@ -139,7 +140,7 @@ export function eat(s, drink, points) {
 }
 export function consume(s, id, { inHand = false } = {}) {
   if (!s.life.unlocked || !['meal','water','kit'].includes(id) || s.life[id] < 1) return false;
-  if (id === 'meal' && s.life.food > 99 && s.health >= 100 || id === 'water' && s.life.drink > 99 ||
+  if (!legInjury(s)&&(id === 'meal' && s.life.food > 99 && s.health >= 100 || id === 'water' && s.life.drink > 99) ||
       id === 'kit' && s.health >= 100 && !activeInjury(s)) return false;
   const critical=s.health<=25 && (id==='meal'?s.life.food<=10:id==='water'?s.life.drink<=10:true);
   if (id !== 'kit') eat(s, id === 'water', id === 'water' ? 70 : 60);
@@ -168,7 +169,8 @@ export function cook(s, dish) {
     if (!s.life.unlocked || s.life.meal > 997) return false;
     s.life.meal += 2;
   } else {
-    if (!(dish.food && s.life.food < 99 || dish.drink && s.life.drink < 99 || dish.health && s.health < 100)) return false;
+    if (!(dish.food && s.life.food < 99 || dish.drink && s.life.drink < 99 || dish.health && s.health < 100 ||
+        (dish.food||dish.drink)&&legInjury(s))) return false;
     if (dish.food) eat(s, false, dish.food);
     if (dish.drink) eat(s, true, dish.drink);
     if (dish.health) s.health = Math.min(100, s.health + dish.health);

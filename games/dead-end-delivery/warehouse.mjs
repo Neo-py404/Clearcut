@@ -1,6 +1,7 @@
 // Story encounter in the actual Kanalhof room. No ambient tenants or cloned
 // second play space. Coordinates use the room's entrance as the local origin.
 import { injureHero } from './injuries.mjs';
+import { dodgingShot } from './focus.mjs';
 import { roomLayout } from './premises.mjs';
 import { recordDispatch, storyInsert } from './story-player.mjs';
 import { reportIncident } from './living.mjs';
@@ -140,7 +141,7 @@ export function stepRaid(s) {
     raid.fired=true;
     raid.shotAt=s.time;
     const a=officer(s,raid.hits,false);
-    const dodge=easy&&Math.abs(s.speed)>2.5;
+    const dodge=dodgingShot(s)||easy&&Math.abs(s.speed)>2.5;
     const cover=Math.abs(s.x)>4.12||dodge;
     const damage=easy?13:hard?32:24;
     s.shot={x:a.x,z:a.z,heading:a.heading,at:s.time,interior:refuge,unit:s.unit,

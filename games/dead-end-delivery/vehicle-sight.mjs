@@ -2,6 +2,8 @@ import { types, bodyDistance, applyVehicleHit, hasCabin } from './fleet.mjs';
 import { groundFits, worldHeight } from './habitat.mjs';
 import { terrainHeight } from './island.mjs';
 import { aimHeight } from './focus.mjs';
+import { railReach, trainRay } from './rail-incident.mjs';
+import { aircraftRay, strikeAircraft } from './searchlight.mjs';
 
 const windowArms=['pistol','compact','mg'];
 const impactPower={pistol:23,compact:29,mg:21,sniper:61};
@@ -71,8 +73,15 @@ export function traceStreet(s,people=[],traffic=[],includeScenery=false){
     candidates.push({v,body:Number.isFinite(v.heading)?v:{...v,heading:0},radius:body.radius,min:along-half,max:along+half});
     furthest=Math.max(furthest,Math.min(limit,along+half));
   }
-  if(!furthest)return null;
+  if(!furthest&&!s.police?.air&&!railReach(s,from,limit))return null;
   const precise=Number.isFinite(s.aimPitch),base=worldHeight(s);
+  const height=precise?aimHeight(s,0,base):base+1.15;
+  const dy=precise?aimHeight(s,1,base)-height:0;
+  const rail=trainRay(s,from,dx,dz,limit,height,dy);
+  const air=aircraftRay(s,from,dx,dz,limit,height,dy);
+  if(air)furthest=Math.max(furthest,air.distance);
+  if(rail)furthest=Math.max(furthest,rail.distance);
+  if(!furthest)return null;
   const blockers=[];
   for(const actor of people){
     if(!actor.visible||actor.interior||actor.pose==='down'||actor.id==='hero')continue;
@@ -83,7 +92,7 @@ export function traceStreet(s,people=[],traffic=[],includeScenery=false){
     const foot=actor.y??terrainHeight(actor.x,actor.z);
     if(hitY>=foot-.12&&hitY<=foot+2)blockers.push(d);
   }
-  const stop=Math.min(furthest,...blockers);
+  const stop=Math.min(furthest,...blockers,rail?.distance??Infinity,air?.distance??Infinity);
   for(let d=.18;d<=stop;d+=.28){
     const x=from.x+dx*d,z=from.z+dz*d;
     const elevation=precise?aimHeight(s,d,base)-terrainHeight(x,z):1.15;
@@ -96,10 +105,12 @@ export function traceStreet(s,people=[],traffic=[],includeScenery=false){
       return {x,z,metal:true,elevation,vehicle:c.v};
     }
   }
-  return null;
+  if(air&&air.distance<=stop)return air;
+  return rail&&rail.distance<=stop?rail:null;
 }
 export function hitCar(s,hit) {
   const v=hit.vehicle;
+  if (hit.air) return strikeAircraft(s,v,impactPower[s.life.item]||18);
   const wrecked=applyVehicleHit(s,v,impactPower[s.life.item]||18,{x:hit.x,z:hit.z});
   s.vehicleStrike={car:v,at:s.time,wrecked};
   if(v===s.parked||s.fleet?.includes(v))s.saveDue=true;

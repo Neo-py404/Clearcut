@@ -315,7 +315,7 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
       const clock=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0');
       const text=retreat?'Granate · '+clock+(f.scene==='leave'?' · Weg vom Tresor!':''):
         fuse?'Zum Eingang! · '+clock:fleeing?'Zum Kanalhof · '+clock:
-        remaining?'Polizei startet in '+clock:'Polizei alarmiert';
+        remaining?'Polizeistreife in '+clock:'Polizei alarmiert';
       if(timer.textContent!==text) timer.textContent=text;
       timer.classList.toggle('urgent',remaining<10);
       const urgentPatrol=!fuse&&!retreat&&!fleeing&&remaining>0&&remaining<=5;

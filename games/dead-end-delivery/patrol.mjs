@@ -13,10 +13,12 @@ import { depart, disabled, driveTo, getOut, incidentPoint, localDepot, onFoot, p
 import { canBeInjured, checkTraffic, requestAid, updateMedical, registerHit, mortalHit, blastPatients } from './dispatch-medical.mjs';
 import { terrainHeight } from './island.mjs';
 import { worldHeight } from './habitat.mjs';
-import { aimHeight, canAirFire, jumpLift, triggerAge } from './focus.mjs';
-import { sweep } from './searchlight.mjs';
+import { aimHeight, canAirFire, jumpLift, triggerAge, dodgingShot } from './focus.mjs';
+import { contactPoint, detailedImpact, impactPiece } from './impact.mjs';
+import { sweep, advanceAircraft } from './searchlight.mjs';
 import { deployUnits, escalation, masked, maxStars, pursuitCue, restorePursuit, revealCoat, savePursuit, searchArea, sightRange, wantedNames } from './pursuit.mjs';
-import { leaning, firingPoint, vehicleRange, sightVehicles } from './vehicle-sight.mjs';
+import { leaning, firingPoint, vehicleRange, sightVehicles, traceStreet } from './vehicle-sight.mjs';
+import { huntingTargets,claimShot } from './pinewood.mjs';
 
 // A full sprint starts at 7.1 m/s and the starter van reaches 24 m/s.
 const levels={
@@ -57,6 +59,7 @@ function notify(state, text, speaker = 'Funk') {
 export function pursuitLabel(s){
   const v=s.police;
   const rank=s.stars+'/'+maxStars(s)+' · ';
+  if (v.reporting && v.graceUntil>s.time) return 'Notruf in '+Math.ceil(v.graceUntil-s.time)+' s · Deckung suchen';
   if(v.graceUntil>s.time)return rank+'Vorsprung · '+Math.ceil(v.graceUntil-s.time)+' s';
   if(v.light?.lit)return rank+(v.light.spotted?'Standort gemeldet':'Raus aus dem Licht · '+Math.floor(100*v.light.exposure)+' %');
   if(v.interview)return rank+'Aussage · '+Math.max(0,Math.ceil(v.interview.until-s.time))+' s';
@@ -66,6 +69,7 @@ export function pursuitLabel(s){
   // even when Mira or the tank is still searching the area.
   if(v.hidden&&!v.released){
     const seconds=Math.max(0,Math.ceil(s.attentionFadesAt-s.time));
+    if(s.film.scene==='evade'&&s.interior&&!s.film.cover)return 'Im Haus bleiben · −1★ in '+seconds+' s';
     return rank+'Versteckt · '+v.hidden+' · '+seconds+' s';
   }
   const cue=pursuitCue(s);
@@ -86,7 +90,8 @@ export function caseSnapshot(s){
   if(!s.stars)return null;
   const v=s.police;
   return {...savePursuit(s),released:!!v.released,noMoreQuestions:!!v.noMoreQuestions,credible:v.credible??null,
-    grace:Math.max(0,v.graceUntil-s.time),lastSeen:v.lastSeen&&{...v.lastSeen},
+    grace:Math.max(0,v.graceUntil-s.time),reporting:!!v.reporting && v.graceUntil>s.time,
+    grounded:Math.max(0,(v.groundedUntil||0)-s.time),lastSeen:v.lastSeen&&{...v.lastSeen},
     closed:s.life.history.indexOf(v.closedReport),defeated:!!v.surrender?.defeated,
     wait:v.surrender?Math.max(0,30-(s.time-v.surrender.since)):0,
     ride:v.vehicleNote?.until>s.time?v.vehicleNote.ride:null,until:v.vehicleNote?.until||0};
@@ -99,6 +104,8 @@ export function resumeCase(s,data){
   restorePursuit(s,data);
   if(Number.isInteger(data.closed))v.closedReport=s.life.history[data.closed];
   if(Number.isFinite(data.grace) && data.grace>0)v.graceUntil=s.time+Math.min(10,data.grace);
+  v.reporting=data.reporting===true && v.graceUntil>s.time && data.grace<=5;
+  if (Number.isFinite(data.grounded) && data.grounded>0) v.groundedUntil=s.time+Math.min(75,data.grounded);
   const point=data.lastSeen;
   if(Number.isFinite(point?.x) && Number.isFinite(point.z) && Math.abs(point.x)<5000 && Math.abs(point.z)<5000)
     v.lastSeen={x:point.x,z:point.z,time:Number.isFinite(point.time)?Math.min(s.time,point.time):s.time};
@@ -125,6 +132,7 @@ export function raiseAlarm(state, level, seconds = 32, violent = false) {
     state.police.approachAt=null;
     state.police.light=null;
     state.police.graceUntil=0;
+    state.police.reporting=false;
   }
   if(violent)revealCoat(state);
   state.stars = escalation(state,level,violent);
@@ -163,25 +171,37 @@ export function aimTarget(state, people, traffic = []) {
   const sx = Math.sin(from.heading), sz = Math.cos(from.heading);
   const vehicles = state.interior ? [] : sightVehicles(state,traffic).filter(v=>types[v.rideType].radius>.6);
   let best = null, bestScore = Infinity;
-  for (const actor of people) {
+  const wildlife=state.x>523-range?huntingTargets(state,range):null;
+  for (const actor of wildlife?people.concat(wildlife):people) {
+    const game=actor.wildlife&&wildlife?.includes(actor);
     const injured=state.down[actor.id];
     const beast=actor.kind==='beast'&&actor.beast&&actor.visible&&actor.contractKind==='target'&&actor.pose!=='down';
     const onGround=injured?.patient && injured.until>state.time && actor.pose==='down' &&
-      state.rating==='brutal' && precise && state.aimPitch>.02 && actor.visible && actor.adult &&
+      state.rating==='brutal' && precise && state.aimPitch>.02 && actor.visible && actor.adult===true &&
       !injured.transported && !injured.carried && !actor.family && !actor.animal && !actor.storyActor &&
       !actor.responder && !actor.protected && !actor.teacher && actor.kind!=='child' && actor.kind!=='medic';
-    if ((!onGround&&(!beast&&!canBeInjured(actor)||injured?.until>state.time)) || (actor.interior ?? null)!==state.interior ||
+    if ((!onGround&&(!game&&!beast&&!canBeInjured(actor)||injured?.until>state.time)) || (actor.interior ?? null)!==state.interior ||
         (actor.unit || '') !== (state.unit || '')) continue;
     const dx = actor.x - from.x, dz = actor.z - from.z, d = Math.hypot(dx, dz);
     const forward = dx * sx + dz * sz;
     const offset = Math.abs(dx * sz - dz * sx);
     const score = d + offset * 5;
-    const allowance=precise?(state.scoped?.32+forward*.0024:.44+forward*.021)+(beast?.31:0):.52+forward*.19;
-    if (d > range || forward < 0.25 || offset > allowance || score >= bestScore) continue;
+    const allowance=precise?(state.scoped?.32+forward*.0024:.44+forward*.021)+(beast?.31:game?.23:0):.52+forward*.19;
+    if (d > range || forward < 0.25 || offset > allowance+(onGround?.75:0) || score >= bestScore) continue;
     const base=actor.y??(state.interior?0:terrainHeight(actor.x,actor.z)+.1);
     const height=precise?aimHeight(state,forward,eyeBase):base+1.15;
-    if(precise && (height<base-.06 || height>base+(onGround?.74:beast?2.86:1.96)))continue;
-    if (!clearLine(state, from, actor, 1.15, vehicles,precise?{start,end:height}:null)) continue;
+    let point=actor,end=height;
+    if(onGround&&(injured.settled||state.time-injured.injuredAt>.73)){
+      const drop=(start-height)/(forward-.11);
+      const contact=contactPoint(from,actor,height-base,drop,true);
+      if(contact.error>1.8&&(offset>allowance||height<base-.06||height>base+.74))continue;
+      point={x:actor.x+contact.x,z:actor.z+contact.z};
+      end=base+contact.y;
+    }else if(game){
+      if(precise&&(height<base-.03||height>base+actor.den.height+.1))continue;
+      if(!precise)end=base+actor.den.height*.62;
+    }else if(precise&&(height<base-.06||height>base+(beast?2.86:1.96)))continue;
+    if (!clearLine(state, from, point, 1.15, vehicles,precise||game?{start,end}:null)) continue;
     const between = (other, r) => {
       const along = ((other.x - from.x) * dx + (other.z - from.z) * dz) / d;
       if(precise && other.y!=null && start+(height-start)*(along/d)>other.y+2)return false;
@@ -189,6 +209,10 @@ export function aimTarget(state, people, traffic = []) {
     };
     if (people.some(other => other !== actor && other.visible && other.pose !== 'down' &&
         (other.interior ?? null) === state.interior && (other.unit || '') === (state.unit || '') && between(other, 0.52))) continue;
+    if(game){
+      const obstacle=traceStreet(state,people,traffic);
+      if(obstacle&&(obstacle.distance??distance(from,obstacle))<d)continue;
+    }
     best = actor;
     bestScore = score;
   }
@@ -222,7 +246,7 @@ export function dropWallet(s,actor) {
 
 // Aiming is prediction. Only a confirmed injury can start a performance.
 // Keep a small history so a second shot cannot cancel the first fall.
-function recordImpact(s,actor){
+function recordImpact(s,actor,contact){
   const e=s.shot;
   if(!actor || actor.pose!=='down' || actor.injuredAt!==s.time){
     e.hit=null;e.hitId=undefined;
@@ -231,27 +255,27 @@ function recordImpact(s,actor){
   if(s.rating!=='brutal')return;
   const dx=actor.x-e.x,dz=actor.z-e.z;
   const angle=Math.atan2(dx,dz), heading=actor.heading||0;
-  const forward=dx*Math.sin(e.heading)+dz*Math.cos(e.heading);
   const ground=actor.y??(s.interior?.05:terrainHeight(actor.x,actor.z)+.1);
-  const height=Number.isFinite(s.aimPitch)?aimHeight(s,forward,worldHeight(s))-ground:1.17;
   e.blood=true;
   if(s.leap)s.leap.hits++;
-  e.hitHeight=Math.min(1.78,Math.max(.22,height));
+  e.hitHeight=contact?.y??1.17;
+  e.fragmentSide=contact?.side??(Math.sin(angle-heading)<0?-1:1);
+  if(contact){
+    e.zone=contact.zone;
+    e.offsetX=contact.x;
+    e.offsetZ=contact.z;
+  }
   const order=s.impactCount??0;
   s.impactCount=(order+1)%3;
   const impacts=s.liveImpacts??=[];
   if(impacts.length>=6)impacts.shift();
-  if(s.graphicHits!==false&&!s.stillCuts&&actor.adult===true&&!actor.family&&!actor.animal&&
-      !actor.responder&&!actor.protected&&!actor.teacher&&actor.kind!=='medic'&&actor.kind!=='child'&&
-      (e.secondImpact||e.weapon==='sniper'||e.weapon==='mg'||actor.kind==='police'&&s.leap)){
-    e.fragment=e.hitHeight<.84||actor.id==='kanal-1'?'boot':'arm';
-    e.fragmentSide=Math.sin(angle-heading)<0?-1:1;
-  }
+  e.fragment=impactPiece(s,actor,e);
   registerHit(s,actor,e);
-  impacts.push({id:actor.id,at:s.time,interior:s.interior,unit:s.unit,style:order,angle,heading,
-    fragment:e.fragment,
+  const style=e.zone==='leg'?1:e.zone==='head'?2:e.zone==='arm'?0:order;
+  impacts.push({id:actor.id,at:s.time,interior:s.interior,unit:s.unit,style,angle,heading,
+    fragment:e.fragment,zone:e.zone,
     radio:actor.raidOfficer&&actor.id==='kanal-1',
-    side:Math.sin(angle-heading)<0?-1:1,height:e.hitHeight,x:actor.x,z:actor.z,ground});
+    side:e.fragmentSide,height:e.hitHeight,x:actor.x,z:actor.z,ground});
 }
 
 export function shoot(state, people, traffic = [], interval=.48) {
@@ -266,12 +290,21 @@ export function shoot(state, people, traffic = [], interval=.48) {
   state.shot = { x: from.x, z: from.z, heading: from.heading, at: state.time,
     hit: target ? { x: target.x, z: target.z } : null,hitId:target?.id,interior: state.interior,
     unit:state.unit, weapon:state.life?.item, player:true, blood:false };
-  if(respondToShot(state,target)){recordImpact(state,target);return true;}
+  if(target?.wildlife&&claimShot(state,target))return true;
   const entry=target&&state.down[target.id];
+  let contact;
+  if(target&&Number.isFinite(state.aimPitch)&&!target.beast){
+    const d=(target.x-from.x)*Math.sin(from.heading)+(target.z-from.z)*Math.cos(from.heading);
+    const eye=worldHeight(state),height=aimHeight(state,d,eye);
+    const base=target.y??(state.interior?0:terrainHeight(target.x,target.z)+.1);
+    contact=contactPoint(from,target,height-base,(1.61+jumpLift(state)+eye-height)/(d-.11),
+      entry?.patient&&(entry.settled||state.time-entry.injuredAt>.73));
+  }
+  if(respondToShot(state,target)){recordImpact(state,target,contact);return true;}
   if(entry?.patient&&target.pose==='down'&&!entry.transported){
     state.shot.secondImpact=true;
     mortalHit(state,entry);
-    recordImpact(state,{...target,injuredAt:state.time});
+    recordImpact(state,{...target,injuredAt:state.time},contact);
   }else if(target?.beast){
     // The creature has a separate rig and fall. A human injury here would
     // register a second body, radio for a stretcher and drop a wallet.
@@ -284,7 +317,7 @@ export function shoot(state, people, traffic = [], interval=.48) {
     damageTrust(state, target);
     dropWallet(state,target);
     target.injuredAt=state.time;
-    recordImpact(state,target);
+    recordImpact(state,target,contact);
   }
   if (inBankScene(state)) {
     notify(state, 'Alarm in der Bank · Achte auf die Einsatzzeit.');
@@ -292,10 +325,19 @@ export function shoot(state, people, traffic = [], interval=.48) {
   }
   const prior=state.stars;
   raiseAlarm(state, target?.beast?1:target ? 3 : Math.min(3, state.stars + 1), target?.beast?24:target ? 52 : 30,!!target);
+  // A civilian call takes time. Never restart this clock on a burst, delay
+  // an eyewitness officer or compete with the prologue and escape clocks.
+  const unit=state.police;
+  if (!prior && state.rating==='brutal' && state.film?.scene==='free' && !target?.beast &&
+      !isOfficer(target||{}) && !(unit.active && detect(state,unit.officer||unit))) {
+    unit.reporting=true;
+    unit.graceUntil=state.time+5;
+  }
   if(state.stars>=4&&state.stars>prior)reportIncident(state,'Leitstelle',wantedNames[state.stars]+' angefordert');
   revealCoat(state);
   if(target||state.life?.item!=='mg'||!(state.burstReport>state.time))
-    notify(state, target?.beast?'Bigfoot getroffen · Rotes Funklicht suchen':target ? 'Person getroffen · Rettungsdienst alarmiert' : 'Schuss gemeldet · Polizei unterwegs');
+    notify(state, target?.beast?'Bigfoot getroffen · Rotes Funklicht suchen':target ? 'Person getroffen · Rettungsdienst alarmiert' :
+      unit.reporting && unit.graceUntil>state.time ? 'Schuss gehört · Notruf läuft' : 'Schuss gemeldet · Polizei unterwegs');
   return true;
 }
 
@@ -498,7 +540,7 @@ function officerDown(s,a,fall){
   requestAid(s,a,'fight');
 }
 
-export function settlePoliceDuel(s,{won=false,fled=false,damage=0,fall=null}={}) {
+export function settlePoliceDuel(s,{won=false,fled=false,damage=0,fall=null,finisher=''}={}) {
   const a=duelOfficer(s);
   if(!a)return false;
   const v=s.police;
@@ -517,7 +559,19 @@ export function settlePoliceDuel(s,{won=false,fled=false,damage=0,fall=null}={})
   v.noMoreQuestions=true;
   v.order=v.light=v.approachAt=null;
   v.graceUntil=s.time+(won?10:3);
-  if(won)officerDown(s,a,fall);
+  if(won){
+    officerDown(s,a,fall);
+    const patient=s.down[a.id];
+    if(patient?.patient){
+      // The fight already showed the officer falling. Resume on the
+      // pavement at the end pose without replaying the fall.
+      patient.settled=true;
+      if(finisher==='grip'&&detailedImpact(s,a)){
+        patient.wound='arm+';
+        patient.losses=(patient.losses||0)|8;
+      }
+    }
+  }
   else a.pose='phone';
   notify(s,won?'Streife ruft Verstärkung · 10 s Vorsprung':'Losgerissen · 3 s Vorsprung');
   return true;
@@ -628,6 +682,7 @@ function pursue(s, dt, traffic) {
     v.speed=0;
     return;
   }
+  v.reporting=false;
   if (s.stars && s.time >= s.attentionFadesAt) {
     s.stars--;
     s.attentionFadesAt = s.time + 20;
@@ -817,10 +872,11 @@ function response(s,actor,people,traffic) {
     // with a reliable point-blank shot against a stationary target.
     const chance=tuning.aim+Math.max(0,3-range)*.2-Math.max(0,range-4)*.038-Math.min(.25,Math.abs(s.speed)*.04);
     const roll=(Math.abs(Math.floor(actor.resistUntil*10)*37+(actor.variant||0)*13+counter.hits*67)%100)/100;
-    if(roll>=chance){
+    const avoided=dodgingShot(s);
+    if(avoided||roll>=chance){
       s.shot={x:actor.x,z:actor.z,heading:Math.atan2(dx,dz)+.32,at:s.time,
         hit:null,interior:s.interior,unit:s.unit,blood:false};
-      notify(s,'Gegenfeuer · Knapp daneben!');
+      notify(s,avoided?'Ausgewichen!':'Gegenfeuer · Knapp daneben!');
       return;
     }
   }
@@ -849,6 +905,7 @@ function checkPoliceCrash(s) {
 
 const unitBehaviour={detect,boardAgain,goBack,takeIntoCustody};
 export function updatePatrol(state, dt, traffic = [], people = []) {
+  advanceAircraft(state,dt,traffic);
   state.responders ??= [];
   if(state.rating!=='brutal'&&state.stars>3)state.stars=3;
   // The scene may keep the previous response list as its collision input.

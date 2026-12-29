@@ -9,7 +9,9 @@ import { bodyDistance, isCanalBoat, types } from './fleet.mjs';
 import { reportIncident } from './living.mjs';
 import { surfaceHeight, islandPortals, trainStops } from './island.mjs';
 import { countryHomes } from './outskirts.mjs';
-import { canalCrew, crewWary, hasMet, officer, personalityOf, remembersRobbery } from './neighbours.mjs';
+import { canalCrew, crewWary, hasMet, keepsDistance, officer, personalityOf } from './neighbours.mjs';
+import { leaveCircle, poseInCircle, stepStreetChat } from './street-circle.mjs';
+import { stationStories, stationWalks } from './street-topics.mjs';
 import { commutes, commuteActive, householdFor, familyDeadline, visitsRoom, journeyHome, openDoor } from './neighbours-routes.mjs';
 import { createStreetShifts, localHost, regionalClear, workShift } from './licht-people.mjs';
 import { disputeResidents, disputePose } from './street-peace.mjs';
@@ -99,6 +101,13 @@ function neighbourhoodGuests(list) {
   trip('oli', 'Oli', 'Läufer', [248, 373], [248, 410], 6, 20, 'idle');
   trip('lale', 'Lale', 'Zeichnerin', [18, 71], [42, 71], 9, 19, 'idle');
   trip('finn', 'Finn', 'Schachspieler', [39, 90], [16, 90], 10, 18, 'idle');
+  for(const [site,subject,open,close,x,z,dx,dz,ox,oz,name,role,other,work] of stationWalks) {
+    const id='station-'+site;
+    trip(id+'-a',name,role,[x,z],[x+dx,z+dz],open,close,'talk',id+'-b');
+    Object.assign(list.at(-1),{subject,errandLines:stationStories[site].slice(0,2)});
+    trip(id+'-b',other,work,[x+ox,z+oz],[x+dx+ox,z+dz+oz],open,close,'talk',id+'-a');
+    Object.assign(list.at(-1),{subject,errandLines:stationStories[site].slice(2)});
+  }
   trip('ines', 'Ines', 'Grossmutter', [-35, 78], [-26, 82], 7, 18, 'talk');
   const carer = list.at(-1);
   Object.assign(carer, { family: true, relative: 'Jori', schoolRun: true });
@@ -356,7 +365,7 @@ function reception(state, room) {
   const lichtHost=localHost(room.id);
   const name = lichtHost?.name ?? walkerNames[variantOf(id) % walkerNames.length];
   const x = desk.x, z = desk.z + desk.d / 2 + 0.68;
-  const a = resident(id, name, 'worker', x, z, { role: 'Rezeption', heading: Math.PI, interior: room.id, unit: room.unit,
+  const a = resident(id, name, 'worker', x, z, { role:room.branch?'Bankschalter':'Rezeption', heading: Math.PI, interior: room.id, unit: room.unit,
     venue: room.name, roomKind: room.kind, reception: desk.id, station: { x, z, target: desk }, office: b.kind === 'office',
     floors: towerFloors(b), welcomes: true, intruder: false,lichtHost });
   if (!locate(state, room, a, x, z, 3)) return [];
@@ -408,7 +417,7 @@ export function guests(state, room) {
     a.homeX = a.x;
     a.homeZ = a.z;
     a.heading = Math.PI;
-    a.welcomes = !residential || !!owned || (invited(state, room) || welcomes(state, a, hasMet(state, a))) && !remembersRobbery(state, a);
+    a.welcomes = !residential || !!owned || (invited(state, room) || welcomes(state, a, hasMet(state, a))) && !keepsDistance(state, a);
     a.intruder = !a.welcomes;
     assignChore(a, room, state.hour ?? 12, state.day);
     if (residential && a.station && !tooClose(state, a, a.station.x, a.station.z) &&
@@ -444,7 +453,7 @@ function updateShifts(state, room, neighbours, occupants, cast, entered) {
     const a = resident(outside.id, outside.name, shift ? 'worker' : outside.kind, 0, 0, { role: outside.role, family: outside.family,
       parent: outside.parent, relative: outside.relative, interior: room.id, unit: room.unit, roomKind: room.kind,
       venue: room.name, variant: outside.variant, welcomes: shift || (invited(state, room) ||
-        welcomes(state, outside, hasMet(state, outside))) && !remembersRobbery(state, outside),
+        welcomes(state, outside, hasMet(state, outside))) && !keepsDistance(state, outside),
       housemate: !shift, shift, commuteHome: outside.commute?.home.id, retail: shopOwners[room.id]?.[2] });
     const start = entered ? { x: (a.parent ? -1 : 1) * 1.25, z: room.d * 0.27 } : room.spawn;
     if (!locate(state, room, a, start.x, start.z, 8, occupants)) continue;
@@ -594,7 +603,12 @@ function findShelter(a, state) {
         if (prop.kind !== 'tree' && prop.kind !== 'parasol') continue;
         const d = Math.hypot(x - prop.x, z - prop.z);
         if (d >= nearest || d < 0.1) continue;
-        const px = prop.x + (x - prop.x) / d, pz = prop.z + (z - prop.z) / d;
+        // Give companions opposite sides of the tree, leaving the side
+        // facing the street open to a passer-by looking for the same cover.
+        const angle=a.subject?(a.id.endsWith('-a')?-1.45:1.45):0;
+        const dx=(x-prop.x)/d,dz=(z-prop.z)/d;
+        const px=prop.x+dx*Math.cos(angle)-dz*Math.sin(angle);
+        const pz=prop.z+dz*Math.cos(angle)+dx*Math.sin(angle);
         if (!isRoad(px, pz) && clear(state, null, a, px, pz)) {
           nearest = d;
           spot = { x: px, z: pz };
@@ -840,6 +854,22 @@ function routine(a, state, dt, room, people, parent) {
     return;
   }
   if(a.dispute && !room && !scared && disputePose(state,a,people))return;
+  if(state.pavement && !room && !scared && poseInCircle(state,a,dt))return;
+  if(a.adult && !a.animal && !a.storyActor && !scared && near<3.7 && keepsDistance(state,a) &&
+      !a.seat && !a.family && !a.duty && !a.commute && !a.intruder && !a.dispute && !a.impact) {
+    if(!a.greeted || a.emotion==='happy')react(a,personalityOf(a)==='mutig'?'angry':'afraid',t+2.2);
+    a.greeted=true;
+    if(near<2.25) {
+      // The step back uses the same clear pavement and body separation
+      // checks as a normal walk. Counter staff stay at their post.
+      const retreat=!room && (a.trip || a.axis!=null) && near<1.98 && near>.01 &&
+        !a.detour && walk(state,room,a,{x:a.x+(a.x-state.x)/near,z:a.z+(a.z-state.z)/near},
+          Math.min(.98*dt,2-near),people);
+      a.heading=face(a,state);
+      a.pose=retreat?'walk':'idle';
+      return;
+    }
+  }
   if(a.id==='licht-noa'||a.id==='k7'){
     if(a.radioUntil>t){a.pose='phone';return;}
     const home={x:a.homeX,z:a.homeZ};
@@ -959,7 +989,7 @@ function routine(a, state, dt, room, people, parent) {
       nearbyPerson(state,[a])) {
     if (!a.greeted && near > 0.7) {
       a.greeted = true;
-      const wary = a.crew && crewWary(state);
+      const wary = keepsDistance(state,a) || a.crew && crewWary(state);
       const mood=personalityOf(a);
       if (t >= a.reactionUntil) react(a, wary || !a.animal && mood==='mürrisch' ? 'angry' :
         a.animal || mood==='herzlich' ? 'happy' : mood==='vorsichtig' ? 'confused' : 'neutral',t+1.5);
@@ -1135,6 +1165,7 @@ export function createPopulation() {
   let lastEvent = null, lastJob, lastTime = -1, nextSpeech = 0;
   function update(state, dt = 0, traffic = []) {
     if (state.customCast || state.interior && (dedicatedUnits.has(state.unit) || state.unit?.startsWith('stairs:'))) {
+      leaveCircle(state);
       people.length = 0;
       state.districtPet = null;
       state.districtStrays = [];
@@ -1230,7 +1261,13 @@ export function createPopulation() {
         }
         if (a.away || !room && offDuty(a, state)) continue;
         if (!room && a.family && (state.night || hour < 7 || hour >= 20 || (a.parent && state.down?.[a.parent]?.until > time))) continue;
-        if (a.trip && (hour < a.open || hour >= a.close) && !(a.ridge && (a.talkUntil>time || state.talkTarget===a))) continue;
+        // The extra walking groups are a free-roam encounter. They should
+        // never displace a story actor, an injured resident or a mission lead.
+        if(a.subject && (state.film?.scene!=='free' || Math.abs(state.x-a.x)>40 || Math.abs(state.z-a.z)>40))continue;
+        if(a.trip && (hour<a.open || hour>=a.close) && !(a.subject && a.close===24 && hour<4)) {
+          const inCircle=state.pavement?.joined && (state.pavement.a===a || state.pavement.b===a);
+          if(!inCircle && !((a.ridge || a.subject) && (a.talkUntil>time || state.talkTarget===a)))continue;
+        }
         if (a.schoolRun && (hour >= 9 && hour < 14 || hour >= 18)) continue;
         if (a.axis != null && state.night && a.variant % 3 === 0) continue;
         if (a.platform && hour < 5) continue;
@@ -1274,6 +1311,7 @@ export function createPopulation() {
     const fresh = event && event !== lastEvent && event.at <= time && time - event.at <= 0.75 &&
       !(room&&event.ambient);
     if (fresh) lastEvent = event;
+    if(dt>0 || state.pavement)stepStreetChat(state,people,fresh && !event.ambient && distance(state,event)<24);
     let witness;
     for (let i = people.length - 1; i >= 0; i--) {
       const a = people[i], down = state.down?.[a.id];
@@ -1358,7 +1396,7 @@ export function createPopulation() {
       witness.witnessed.reported = true;
       state.report = { x: event.x, z: event.z, at: time, witness: witness.name };
       if (time >= nextSpeech) {
-        state.events.push({ type: 'subtitle', speaker: witness.name, text: 'Ich rufe die Polizei. Geht in Deckung!' });
+        state.events.push({ type: 'subtitle', speaker: witness.name, person:witness.id, text: 'Ich rufe die Polizei. Geht in Deckung!' });
         nextSpeech = time + 12;
       }
     } else if(witness) {

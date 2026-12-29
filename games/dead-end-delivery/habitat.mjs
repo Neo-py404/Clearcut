@@ -1,8 +1,11 @@
+import { cabinFits } from './pinewood-sites.mjs';
 import {metroFloor,metroFits} from './metro.mjs';
+import { branchVariant } from './bank-branches.mjs';
 import { BLOCK, APARTMENT_IDS, HOME_ID, buildingFor, buildingsFor, interiorFor, propsFor, isLand, isWater, TILE, skywalks } from './map.mjs';
 import { roomLayout, myRoom } from './premises.mjs';
 import { cut } from './moments.mjs';
 import { WORLD_LIMIT, terrainHeight } from './island.mjs';
+import { SEA_LIMIT, surfaceSwell } from './strand.mjs';
 import { inLicht, canalDepth } from './licht.mjs';
 import { constructionFits, propCondition } from './construction.mjs';
 import { bookcase } from './district-life.mjs';
@@ -161,6 +164,7 @@ const stockHomes = new WeakMap();
 export function roomFor(state) {
   if (!state.interior) return null;
   const room = roomLayout(state.interior, state.unit);
+  if(room?.branch)return branchVariant(room,state);
   if (!room || state.unit && state.unit !== 'suite:1:1') return room;
   const added = state.furnishings?.[state.interior] || [];
   const finish = state.finishes?.[room.id];
@@ -272,14 +276,19 @@ export function propPose(state, prop) {
   return { ...prop, ...change };
 }
 
-export function insideWorld(x, z, r = 0) {
-  return Math.max(Math.abs(x), Math.abs(z)) < WORLD_LIMIT - r;
+export function insideWorld(x, z, r = 0, marine = false) {
+  return Math.max(Math.abs(x), Math.abs(z)) < (marine ? SEA_LIMIT : WORLD_LIMIT) - r;
 }
 
 import { atlasFits } from './city-atlas.mjs';
 import {hut,frame as hutFrame} from './ridge-hut.mjs';
+import {outerFits} from './outer-islands.mjs';
 
-export function groundFits(state, x, z, radius, clearance = 0, swim = false, ignoreId = null) {
+const fallenSeal={x:-702.33,z:-105.78,w:5.3,d:2.82};
+export function groundFits(state, x, z, radius, clearance = 0, swim = false, ignoreId = null, walkBlocks = null) {
+  if(!outerFits(state,x,z,radius,clearance))return false;
+  if(x>535&&x<646&&z>285&&z<431&&!cabinFits(x,z,radius,clearance,boxHit))return false;
+  if(x< -690&&state?.nordglas?.stage>=5&&clearance<5.22&&boxHit(x,z,radius,fallenSeal))return false;
   if(z>518-radius&&z<528+radius&&x>41-radius&&x<51+radius&&clearance<hut.apex+.36){
     if(clearance>1.37&&boxHit(x,z,radius,hut))return false;
     if(hutFrame.some(p=>clearance<p.h+.13&&boxHit(x,z,radius,p)))return false;
@@ -288,7 +297,7 @@ export function groundFits(state, x, z, radius, clearance = 0, swim = false, ign
   if(library && clearance<(library===1 ? .46 : 2.12) && boxHit(x,z,radius,bookcase))return false;
   if(clearance<3.18&&!metroFits(x,z,radius))return false;
   if(!atlasFits(x,z,radius,clearance))return false;
-  if (!insideWorld(x, z, radius) || !constructionFits(state,x,z,radius,clearance)) return false;
+  if (!insideWorld(x, z, radius, swim && clearance<.01) || !constructionFits(state,x,z,radius,clearance)) return false;
   if(clearance>2)for(const bridge of skywalks) {
     if(clearance+2.3>=bridge.bottom && clearance<=bridge.top && boxHit(x,z,radius,bridge))return false;
   }
@@ -306,6 +315,23 @@ export function groundFits(state, x, z, radius, clearance = 0, swim = false, ign
         if (b.h + (b.roof === 'gable' ? 2 : b.h > 7 ? 2.1 : 0.36) >= clearance && boxHit(x, z, radius, b)) return false;
         if(b.crownHeight && b.h+b.crownHeight>=clearance && boxHit(x,z,radius,
           {x:b.x+1.1,z:b.z+1.4,w:b.w*.45,d:b.d*.37}))return false;
+      }
+      // A walking search samples the same block thousands of times. Resolve
+      // moved, felled and tipped objects once, only for this synchronous walk.
+      if (walkBlocks && clearance===0 && !ignoreId) {
+        const key=cx*1024+cz;
+        let poses=walkBlocks.get(key);
+        if (!poses) {
+          poses=[];
+          for (const base of propsFor(cx,cz)) {
+            if (!propCondition(state,base)) continue;
+            const p=propPose(state,base);
+            if (!p.crushed && p.h>=-.02) poses.push(p);
+          }
+          walkBlocks.set(key,poses);
+        }
+        for (const p of poses) if (boxHit(x,z,radius,p)) return false;
+        continue;
       }
       for (const base of propsFor(cx, cz)) {
         if (base.id === ignoreId || ignoreId?.has?.(base.id) || !propCondition(state,base)) continue;
@@ -369,6 +395,10 @@ export function worldHeight(state) {
     if(depth||inLicht(state.x,state.z))return -.9-depth*2.6;
   }
   const y = terrainHeight(state.x, state.z);
+  if(state.swimming && !state.inCar && state.dive?.bed>0){
+    const swell=state.stillCuts||state.dive.depth>.85?0:surfaceSwell(state.x,state.z,state.time);
+    return y+.02-state.dive.depth+swell;
+  }
   if (state.inCar && state.rideType !== 'boat' && state.rideType !== 'jetski') return y + (state.altitude || 0);
   return y + (isWater(state.x, state.z) ? 0.02 : 0.13);
 }

@@ -13,7 +13,25 @@ const validScenes = ['free', 'fuse', 'shift', 'ward', 'letter', 'promise', 'bag'
 const openingFlat = ['ward', 'letter', 'promise'];
 const apartment = 'suite:1:1';
 const desk = roomLayout(HOME_ID,apartment).fixtures.find(f=>f.kind==='table');
-const startInFlat = s => placeInside(s,HOME_ID,apartment,{x:desk.x,z:1.78,heading:Math.PI});
+const startInFlat = s => placeInside(s,HOME_ID,apartment,{x:desk.x,z:s.film.firstSteps?4.18:1.78,heading:Math.PI});
+export const charger=roomLayout(HOME_ID,apartment).fixtures.find(f=>f.kind==='charger');
+const calls={
+  warning:{scene:'inver',who:'Tobi',name:'Dringend',id:'warning'},
+  contract:{scene:'dealer',who:'Nela',name:'Erster Auftrag',id:'contract'}
+};
+export function storyRing(s){
+  const call=calls[s.film.ring];
+  return call?.scene===s.film.scene?call:null;
+}
+export function takeCall(s){
+  const call=storyRing(s);
+  if(!call||s.storyClip||s.handsetOpen||s.defeat||s.arrest||s.jail)return false;
+  s.film.ring='';
+  if(call.id==='warning'&&!s.film.inver.extra&&home(s)&&s.film.help)s.film.tour=1;
+  storyInsert(s,call.id);
+  s.saveDue=true;
+  return true;
+}
 const bank = ['bag', 'counter', 'till', 'fuse', 'unlocked', 'vault', 'return', 'leave', 'service'];
 const garage = 'b:-1:0:landmark';
 // Kira settles one direct ride per checkpoint if Milo lost the cash. Never
@@ -131,6 +149,9 @@ export function loadFilm(data, time) {
   const bankHits=bankCast.filter(id=>Array.isArray(data?.bankHits)&&data.bankHits.includes(id));
   return { scene: validScenes.includes(data?.scene) ? data.scene : 'free',
     reels:filmHistory(data?.reels),
+    firstSteps:data?.scene==='ward'&&data.firstSteps===true,
+    ring:data&&Object.hasOwn(calls,data.ring)&&calls[data.ring].scene===data.scene?data.ring:'',
+    tour:data?.scene==='inver'&&[1,2,3,4].includes(data.tour)&&!data.ring?data.tour:0,
     rentCancelled:data?.rentCancelled===true,
     inver:readInver(data?.inver,data?.scene),
     raid:data?.scene==='raid'?loadRaid(data?.raid,time):null,
@@ -170,6 +191,7 @@ export function deferRentGuide(s){
 export function filmCue(state) {
   if(deferRentGuide(state))return null;
   const cue = sceneCue(state.film,state.film.scene);
+  if(storyRing(state)||state.film.tour)return null;
   if(state.film.scene==='inver'&&(state.film.inver?.foot||state.inCar))return null;
   if (!cue) return null;
   const age = state.time - state.film.since;
@@ -202,8 +224,9 @@ function advance(state, scene, line) {
   if (scene==='unlocked' && state.film.scene==='fuse') storyInsert(state,'blast');
   if (scene==='shelter'&&state.film.entrusted) storyInsert(state,'parcel');
   if (scene==='vault') storyInsert(state,'dispatch');
-  if (scene==='inver') storyInsert(state,'warning');
-  if (scene==='dealer'&&state.profession?.role==='hitman'&&!state.life.sniper) storyInsert(state,'contract');
+  state.film.ring=scene==='inver'?'warning':
+    scene==='dealer'&&state.profession?.role==='hitman'&&!state.life.sniper?'contract':'';
+  state.film.tour=0;
   if (scene==='end') storyInsert(state,state.film.rentCancelled?'cancelled':'reprise');
   delete state.film.answerUntil;
   state.film.talking = state.film.keypad = false;
@@ -214,9 +237,10 @@ function advance(state, scene, line) {
   state.shotStartX = state.x;
   state.shotStartZ = state.z;
   const cue = sceneCue(state.film,scene);
-  if (cue) state.events.push({ type: 'subtitle', speaker: cue[2], text: line || cue[3], film: true });
+  if (cue&&!state.film.ring) state.events.push({ type: 'subtitle', speaker: cue[2], text: line || cue[3], film: true });
 }
-export function newCampaign(s, mode) {
+export function newCampaign(s, mode, guided=false) {
+  s.film.firstSteps=mode==='brutal'&&guided;
   s.film.rentCancelled=false;
   s.life.unlocked = false;
   s.life.item = 'none';
@@ -316,13 +340,16 @@ export function filmPoint(s,forAction=false) {
   if(!forAction&&deferRentGuide(s))return null;
   switch (s.film.scene) {
     case 'inver':
+      if(storyRing(s)||s.film.tour)return null;
       if(s.interior===HOME_ID){
         const {exit}=roomLayout(s.interior,s.unit);
         return {...exit,label:s.unit==='lobby'?'Zur Heimgarage':s.unit.startsWith('stairs:')?'Zum Empfang':'Zum Treppenhaus',
           detail:'Inver · Auto holen',markerOnly:true};
       }
       return null;
-    case 'ward': return point(desk.x,desk.z,'Zum Brief','Küchentisch · Miete',2.27);
+    case 'ward': return s.film.firstSteps?
+      {...point(charger.x,charger.z,'Handy holen','Beim Sofa',1.35),markerOnly:true}:
+      point(desk.x,desk.z,'Zum Brief','Küchentisch · Miete',2.27);
     case 'letter': return point(desk.x,desk.z,'Mahnung lesen','Miete · $180 bis morgen',2.57);
     case 'promise': return point(-1.45,-4.03,'Rucksack nehmen','Zur Stadtbank aufbrechen',2.17);
     case 'bag': return point(0, .35, 'Inventar öffnen', 'Pistole ausrüsten', 30);
@@ -377,7 +404,7 @@ export function filmPoint(s,forAction=false) {
 export function filmObjective(s) {
   if(deferRentGuide(s))return null;
   const stage = s.film.scene;
-  if(stage==='inver')return inverObjective(s);
+  if(stage==='inver')return storyRing(s)?null:inverObjective(s);
   if(stage==='landing')return {...entranceFor(buildingFor(HOME_ID)),label:'Zur Wohnung 101 · Beruf wählen'};
   if(stage==='evade' && hasLoot(s) && !s.film.lostBag)return {...entranceFor(buildingFor(refuge)),label:'Verstecken · Garage am Kanalhof'};
   if(stage==='hideout') {
@@ -773,7 +800,14 @@ export function finishInver(s){
 }
 export function filmStep(s) {
   const f=s.film;
-  if(f.scene==='ward' && !f.talking && !s.storyClip && !s.handsetOpen &&
+  if(f.firstSteps&&f.scene==='ward'&&!s.storyClip&&!s.handsetOpen&&
+      (Math.hypot(s.x-charger.x,s.z-charger.z)<1.35||Math.hypot(s.x-desk.x,s.z-desk.z)<2.52)){
+    f.firstSteps=false;
+    s.events.push({type:'notification',text:'Handy eingesteckt'});
+    s.saveDue=true;
+  }
+  if(f.tour&&!home(s)){f.tour=0;s.saveDue=true;}
+  if(f.scene==='ward' && !f.firstSteps && !f.talking && !s.storyClip && !s.handsetOpen &&
       s.time-f.since>.55 && Math.hypot(s.x-desk.x,s.z-desk.z)<1.72){
     useFilm(s,'film:ward');
   }

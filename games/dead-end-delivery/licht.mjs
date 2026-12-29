@@ -2,6 +2,7 @@
 // A district can reach the water without crossing a bridge, but the road graph
 // crosses each channel only on the orthogonal streets.
 import { parkByBlock } from './parks.mjs';
+import { branchAt } from './bank-branches.mjs';
 export const lichtDistricts = {
   spires:'Lichtbrück · Kronenviertel', tide:'Lichtbrück · Flutmarkt',
   garden:'Lichtbrück · Kirschgärten', foundry:'Lichtbrück · Kupferring',
@@ -26,6 +27,23 @@ export function lichtSurface(x,z) {
   const streetZ=Math.abs(z-Math.round(z/60)*60)<6;
   if(north||east) return !north && streetX || !east && streetZ ? 'bridge' : 'canal';
   return streetX||streetZ?'street':'land';
+}
+// Only feet on the deck use this test. The hull corridor below it stays
+// open. Probe the rendered side of the bridge, including coastal half spans.
+export const bridgeInset=.22;
+export function touchesBridgeRail(x,z,radius,height) {
+  if(height>.94||x> -479||x< -961||z>421||z< -421)return false;
+  const width=10+radius;
+  const vertical=Math.abs(x+720)<width,other=z>60?180:-60;
+  if(vertical===(Math.abs(z-other)<width))return false;
+  const u=vertical?z:x,v=vertical?x+720:z-other;
+  const street=Math.round(u/60)*60;
+  const rail=street+(u<street?-1:1)*(6-bridgeInset);
+  if(Math.abs(u-rail)>=.205+radius)return false;
+  const segment=side=>(vertical?lichtSurface(-720+side,rail):lichtSurface(rail,other+side))==='bridge';
+  // Either of the two ten-metre halves can end at the seam. Count the tip
+  // as solid while the player overlaps it, even from the open water side.
+  return v<radius&&segment(-1)||v> -radius&&segment(1);
 }
 // Road decks stay at street level. Boat poses descend into each covered
 // passage, with a continuous approach even at a half-bridge on the coast.
@@ -109,10 +127,12 @@ for(let j=-7;j<=6;j++){
         const w=count===2?14+Math.floor(roll()*2):special?30:22+Math.floor(roll()*8);
         const d=special?26:16+Math.floor(roll()*11);
         const bx=x+(count===2?20+n*20:30),bz=z+30+Math.round(roll()*4-2);
-        const name=civic==='police'?'Wache am Stadtbogen':civic?'Spital Südkanal':
+        const name=address==='b:licht:-12:-2:0'?'Nordglas · An der Schleuse 9':civic==='police'?'Wache am Stadtbogen':civic?'Spital Südkanal':
           special?.[0] || streetNames[j+7]+' '+(2*(i+16)+n+1);
+        const branch=branchAt(address);
         const building={id:address,kind,district,x:bx,z:bz,w,d,h,seed:seed+21*n,palette:Math.floor(roll()*6),
-          tower,civic,crownHeight:special?.[3]??(tower?4+Math.floor(roll()*9):0),roof:'flat',style:'licht',name,
+          tower,civic,crownHeight:special?.[3]??(tower?4+Math.floor(roll()*9):0),roof:'flat',style:'licht',
+          name:branch?branch.name+' · '+name:name,
           door:{x:bx,z:bz-d/2-1.16,normalX:0,normalZ:-1}};
         addresses.set(address,building);
         block.buildings.push(building);

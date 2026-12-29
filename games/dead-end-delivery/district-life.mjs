@@ -307,7 +307,10 @@ export function loadDistrictLife(raw) {
     home: source.home === true, bond: count(source.bond, 20), meal: count(source.meal), pat: count(source.pat),
     fed: number(source.fed, 100, 85), walked: number(source.walked, 1e8), progress: number(source.progress, 200),
     findDay: count(source.findDay), finds: count(source.finds), dayFinds: count(source.dayFinds, 3) } : null;
-  return { friends, mail, pet, letterDay: count(raw?.letterDay),
+  const hurt = (Array.isArray(raw?.hurt) ? raw.hurt.slice(-64) : [])
+    .filter(a=>validId(a?.id) && count(a.day)>0)
+    .map(a=>({id:a.id,day:count(a.day)}));
+  return { friends, mail, pet, letterDay: count(raw?.letterDay), ...(hurt.length?{hurt}:{}),
     project:loadProject(raw?.project),
     visit:loadVisit(raw?.visit,friends),visitDay:count(raw?.visitDay),
     cards:count(raw?.cards,12),favourites:Object.fromEntries(['cart','cafe','pizzeria','restaurant'].flatMap(kind=>{
@@ -411,8 +414,18 @@ export function welcomes(s, a, legacy) {
   const f = friend(s, a.id);
   return f ? trusted(f) : legacy;
 }
+export function hasGrudge(s,a) {
+  return !!friend(s,a.id)?.hurt || !!s.districtLife?.hurt?.some(it=>it.id===a.id &&
+    it.day<=day(s) && it.day>=day(s)-1);
+}
 export function damageTrust(s, a) {
   const f = remember(s, a);
+  // The address book holds 48 friends. A full book must not make the
+  // next victim greet the player cheerfully as soon as the alarm clears.
+  if(!f && s.districtLife && validId(a?.id) && a.adult && !a.storyActor && !a.animal && !a.responder) {
+    const recent=(s.districtLife.hurt||[]).filter(it=>it.id!==a.id && it.day>=day(s)-1);
+    s.districtLife.hurt=[...recent,{id:a.id,day:day(s)}].slice(-64);
+  }
   if (!f || f.hurt === day(s)) return;
   f.trust = 0;
   f.hurt = day(s);

@@ -17,6 +17,7 @@ const chapters=[
 ];
 export function storyBeats(s,point){
   const scene=s.film.scene;
+  if(scene==='ward'&&s.film.firstSteps)return {ids:['phone','letter','pack'],stage:0};
   if(scene==='pay'&&s.film.rentCancelled)return {ids:['home','letter'],stage:1};
   if(scene==='vault'&&point?.label?.endsWith('raus'))return {ids:['theft','door'],stage:1};
   if(scene==='evade'&&point)return {ids:['door','quiet','radio'],stage:Math.min(2,s.film.cover||0)};
@@ -96,6 +97,16 @@ export function fillPictures(parent,route){
 // Use the same destination as the arrows on the floor. A room shown on
 // the way out (after finishing a task) must never point back to the PC.
 export function contractRoom(s,room,goal){
+  if(room&&goal?.branch&&!s.seat&&!s.jail&&!s.arrest){
+    if(goal.inside)return goal;
+    if(s.unit?.startsWith('suite:'))return {...room.exit,label:'Ins Treppenhaus',icon:'stairs',action:'visit:stairs:'+s.unit.split(':')[1]};
+    if(s.unit?.startsWith('stairs:'))return {...room.exit,label:'Zum Empfang',icon:'door',action:'visit:lobby'};
+    if(room.exit)return {...room.exit,label:'Zum Ausgang',icon:'door',action:'exit-building'};
+  }
+  if(room&&goal?.nord&&!s.seat&&!s.jail&&!s.arrest){
+    if(goal.inside)return {...goal,icon:goal.action==='nord:1'?'bag':'signal'};
+    if(room.exit)return {...room.exit,label:'Zum Ausgang',icon:'door',action:'exit-building'};
+  }
   if(!room||!s.profession?.active||!goal?.id?.startsWith('contract:')||
     s.jail||s.arrest||s.defeat||s.seat||!['free','pay','end'].includes(s.film.scene))return null;
   const site=roomDestination(s,room,goal);
@@ -112,6 +123,7 @@ export function contractRoom(s,room,goal){
   return cue('door','Ausgang','exit-building');
 }
 export function focusPicture(caption,s,point,next,roomIcon){
+  roomIcon??=next?.siteIcon;
   const duty=next?.id?.startsWith('career:step:');
   const city=next?.id?.startsWith('activity:step:');
   const key=roomIcon?'room:'+roomIcon:point?'story:'+s.film.scene+':'+point.label:duty||city||next?.id?.startsWith('contract:')?next.id:'';

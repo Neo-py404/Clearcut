@@ -150,6 +150,7 @@ export function shiftLights(role){
 // Classify by the concrete object first. A courier can handle a register,
 // collect a printed receipt and work on a computer in the very same episode.
 const symbols={
+  badge:'Ausweis',report:'Bericht',medkit:'Notfallset',chart:'Karte',bread:'Brot',
   rotor:'Heli',apron:'Landen',relay:'Südhof',sole:'Spur',collar:'Sender',case:'Kiste',
   till:'Kasse',slip:'Beleg',signal:'PC',cinema:'Kino',train:'Bahn',fly:'Flug',
   drive:'Fahrt',timing:'Timing',quiet:'Deckung',inspect:'Prüfen',target:'Ziel',
@@ -166,6 +167,15 @@ export function stepPicture(t){
   if(['signal','drive','fly','train','target','rescue','quiet','arrest','timing'].includes(t.kind))return t.kind;
   if(t.at==='cinema')return 'cinema';
   const label=t.label||'';
+  if(/ausweis/i.test(label))return 'badge';
+  if(/befragen|(?:er)?fragen\b|sprechen\b|aussage aufnehmen|einweisen\b/i.test(label))return 'talk';
+  if(/bericht|aussagen abgeben|fall abschliessen|meldung ergänzen|beweise vorlegen|dossier|vertrag\b/i.test(label))return 'report';
+  if(/rettungsset/i.test(label))return 'medkit';
+  if(/flugkarte|wetterkarte/i.test(label))return 'chart';
+  if(/peilsender/i.test(label))return 'collar';
+  if(/kiste|kühlbox/i.test(label))return 'case';
+  if(/brot\b|brote\b/i.test(label))return 'bread';
+  if(/margherita/i.test(label))return 'food';
   if(/kasse|wechselgeld/i.test(label))return 'till';
   if(/bon\b|ticket|zettel|quittung|beleg|rechnung|formular|liste/i.test(label))return 'slip';
   if(/schlüssel/i.test(label))return 'key';
@@ -192,7 +202,37 @@ export function workIcon(id){
   image.setAttribute('aria-hidden','true');
   d('#08102473',12,21,9,1);
   const box=(x,y,w,h,c)=>{r(coal,x-1,y-1,w+2,h+2);r(c,x,y,w,h);};
-  if(id==='rotor'){
+  if(id==='badge'){
+    box(2,6,20,14,blue);r(white,3,7,18,11);r(navy,3,7,18,2);box(10,2,4,5,steel);r(ice,11,3,2,2);
+    r(steel,4,10,7,7);r(sun,6,11,3,3);r(navy,5,14,5,3);
+    r(steel,13,11,6,2);r(blue,13,14,4);r(steel,13,16,7);
+  }else if(id==='report'){
+    box(4,4,15,18,rust);r(sun,4,4,14,16);r(white,6,6,10,13);box(8,2,7,4,steel);r(ice,10,3,3,1);
+    for(let i=0;i<3;i++)r(steel,8,9+3*i,7-i);
+    d(navy,17,16,6);d(jade,17,16,5);
+    for(let i=0;i<2;i++)l(mint,14,16+i,16,18+i,20,13+i);
+  }else if(id==='medkit'){
+    box(8,3,8,5,ice);r(navy,10,4,4,3);box(2,7,20,14,rust);r(red,3,7,17,12);r(sun,4,8,15);
+    r(white,10,9,4,9);r(white,7,12,10,3);r(milk,2,12,2,3);r(milk,20,12,2,3);
+  }else if(id==='chart'){
+    p(coal,1,5,8,2,15,5,23,2,23,19,16,22,9,19,1,22);
+    p(milk,2,6,8,4,15,7,22,4,22,18,16,20,9,17,2,20);p(mint,9,4,15,7,15,20,9,17);
+    l(blue,2,18,7,11,13,14,17,8,21,8);d(rust,16,9,4);d(red,16,8,3);d(white,16,8,1);p(rust,13,11,19,11,16,15);
+  }else if(id==='bread'){
+    d(coal,12,13,11,7);d(rust,12,13,10,6);d(sun,12,12,9,5);
+    for(const x of [6,10,14]){l(rust,x,13,x+2,9);l(milk,x+1,13,x+3,9);}
+  }else if(id==='crane'){
+    box(6,5,4,15,sun);r(rust,6,5,1,15);r(white,9,6,1,13);
+    for(let i=7;i<=17;i+=4)l(rust,6,i,9,i+2);
+    l(milk,8,1,19,6);l(milk,8,1,2,6);r(red,7,1,3,2);
+    box(2,5,20,2,sun);box(2,8,4,4,steel);box(8,8,5,5,navy);r(ice,9,8,3,3);
+    r(white,18,7,1,6);r(sun,17,12,3,2);l(white,15,16,18,14);l(white,21,16,18,14);
+    box(14,16,9,5,jade);r(mint,14,16,9);r(white,16,17,1,3);r(ice,20,17,1,3);r(steel,4,20,8,2);
+  }else if(id==='workzone'){
+    box(2,7,20,9,milk);r(white,3,8,17,2);
+    for(const x of [3,10,17])p(red,x,14,x+3,8,x+5,8,x+2,14);
+    for(const x of [4,17]){r(steel,x,16,3,6);r(coal,x-2,20,7,2);d(sun,x+1,5,3);d(white,x,4,1);}
+  }else if(id==='rotor'){
     r(white,2,4,17);r(steel,9,5,2,4);r(sun,9,3,2,2);
     p(mint,2,13,6,8,14,8,17,11,21,8,23,8,22,13,15,14,13,17,4,17);
     p(navy,3,13,7,9,10,9,9,13);r(steel,11,9,3,4);r(jade,6,15,8,2);

@@ -289,6 +289,7 @@ export function craneTarget(state) {
 
 const roadSteps = ['Absperrung prüfen', 'Asphalt verdichten', 'Markierung ziehen'];
 const leave = { id: 'build:leave', label: 'Absteigen' };
+const anchorAt=({x,z},siteIcon,height)=>({x,z,siteIcon,pinHeight:height});
 
 function directions(rig, p) {
   const delta = Math.round(angleDelta(azimuth(rig, p), rig.heading) * 180 / PI);
@@ -309,28 +310,31 @@ export function constructionAction(state) {
     if (load) {
       const target = goal(load), ready = gap(load, target) <= 2.1;
       return { id: 'build:drop', label: ready ? 'Abliefern · $38' : 'Absetzen',
+        ...anchorAt(load,'drop',rig.lift+2.85),
         detail: ready ? 'Auf die grüne Fläche' : directions(rig, target), alternate: leave };
     }
     const near = nearestLoad(rig);
-    return near.dist > 2.1 ? { id: 'build:seek', label: 'Zur Ladung', detail: directions(rig, near.load), alternate: leave } :
-      { id: 'build:grab', label: 'Einhängen', detail: 'Container ' + (near.load.index + 1) + ' · $38', alternate: leave };
+    const at=anchorAt(near.load,'crane',2.9);
+    return near.dist > 2.1 ? { ...at,id: 'build:seek', label: 'Zur Ladung', detail: directions(rig, near.load), alternate: leave } :
+      { ...at,id: 'build:grab', label: 'Einhängen', detail: 'Container ' + (near.load.index + 1) + ' · $38', alternate: leave };
   }
   for (const tower of c.rigs) if (gap(tower, state) < 4.15) {
-    const repair={id:'build:fix:'+tower.id,label:'Kran reparieren',detail:tower.name+' · '+Math.ceil(tower.damage/25)+' Schritte'};
-    return tower.damage>=100 || tower.repairing ? repair : {id:'build:operate:'+tower.id,
+    const at=anchorAt(tower,'crane',2.32);
+    const repair={...at,id:'build:fix:'+tower.id,label:'Kran reparieren',detail:tower.name+' · '+Math.ceil(tower.damage/25)+' Schritte'};
+    return tower.damage>=100 || tower.repairing ? repair : {...at,id:'build:operate:'+tower.id,
       label:'Kran bedienen',detail:tower.name+' · $38 pro Fracht',...(tower.damage?{alternate:repair}:{})};
   }
   const w = c.works;
   if (w && w.phase < 3 && boxDistance(state.x, state.z, w) < 2.48) {
     const close = gap(w.stations[w.phase], state) < 3.15;
-    return { id: 'build:road:' + w.shift + ':' + w.phase, label: roadSteps[w.phase],
+    return { ...anchorAt(w.stations[w.phase],'workzone',1.3),id: 'build:road:' + w.shift + ':' + w.phase, label: roadSteps[w.phase],
       detail: close ? (w.phase + 1) + '/3 · Lohn $36' : 'Zum Licht · ' + Math.ceil(gap(w.stations[w.phase], state)) + ' m' };
   }
   for (const p of Object.values(c.trees)) if (p.fallen && !p.cleared && gap(p, state) < 3.45) {
-    return { id: 'build:clear:' + p.id, label: 'Stamm zersägen', detail: 'Weg freimachen' };
+    return { ...anchorAt(p,'workzone',1.22),id: 'build:clear:' + p.id, label: 'Stamm zersägen', detail: 'Weg freimachen' };
   }
   for (const p of Object.values(c.walls)) if (!state.siteDamage?.closed[p.id] && gap(p, state) < 3.4) return { id: 'build:wall:' + p.id,
-    label: 'Fassade reparieren', detail: Math.ceil(p.damage) + ' % Schaden' };
+    ...anchorAt(p,'workzone',2.15),label: 'Fassade reparieren', detail: Math.ceil(p.damage) + ' % Schaden' };
   return null;
 }
 

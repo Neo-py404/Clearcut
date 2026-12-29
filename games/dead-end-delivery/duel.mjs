@@ -1,14 +1,14 @@
 import {connectStick} from '../shared/touch-stick.mjs';
-import {advanceDuel,createDuel,duelFocus,duelPace,duelResult,queueDuel,warning} from './duel-core.mjs';
+import {advanceDuel,createDuel,duelFocus,duelPace,duelResult,gripCue,queueDuel,warning} from './duel-core.mjs';
 import {createDuelScene} from './duel-scene.mjs';
 import {streetHealthAfter} from './street-duels.mjs';
 import {workIcon} from './shift-art.mjs';
 
 const attacks={jab:'Faust',hook:'Haken',kick:'Tritt',dodge:'Ausweichen',guard:'Block'};
-const commands={j:'jab',k:'kick',l:'hook',' ':'guard',shift:'dodge'};
+const commands={j:'jab',k:'kick',l:'hook',' ':'guard',shift:'dodge',e:'grip'};
 const techniques={jab:'Gerade',cross:'Rechte',kick:'Tritt',sweep:'Drehkick',hook:'Aufwärtshaken'};
 const arena={street:'Westkai · Strasse',prison:'Zellenhof',police:'Polizeisperre'};
-const icons={jab:'glove',kick:'shoe',hook:'glove',dodge:'run',guard:'guard'};
+const icons={jab:'glove',kick:'shoe',hook:'glove',dodge:'run',guard:'guard',grip:'glove'};
 function moveIcon(action){
   const icon=workIcon(icons[action]);
   icon.classList.add('move-'+action);
@@ -28,6 +28,8 @@ function markup(){
       <div class="duel-key"><kbd>WASD</kbd> Bewegen</div>
       <div class="duel-tip" role="status"></div>
       <div class="duel-combo" aria-label="Drehkick mit Faust, Faust, Tritt"></div>
+      <button class="duel-grip" type="button" data-action="grip" hidden>
+        <kbd>E</kbd><b aria-live="polite">Zugreifen</b><i></i></button>
       <div class="duel-pad">${action('guard','Leertaste')}${action('dodge','Shift')}
         ${action('jab','J')}${action('kick','K')}${action('hook','L')}</div>
     </div>
@@ -41,10 +43,11 @@ function markup(){
 
 export function mountDuel(ctx,challenge){
   const {root,app,canvas,sound}=ctx;
-  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still=!!ctx.profile?.stillCuts||matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const options={...challenge,rating:ctx.profile?.rating};
   const scene=createDuelScene(ctx,challenge,still);
   const keys=new Set(),pointers=new Map(),listeners=new AbortController();
-  let state=createDuel(challenge),mode='live',stickX=0,stickZ=0,until=0,tipUntil=0,blockUntil=0;
+  let state=createDuel(options),mode='live',stickX=0,stickZ=0,until=0,tipUntil=0,blockUntil=0;
   root.innerHTML=markup();root.hidden=false;
   const find=selector=>root.querySelector(selector);
   const menu=name=>find('[data-menu="'+name+'"]');
@@ -59,6 +62,7 @@ export function mountDuel(ctx,challenge){
   });
   for(const button of controls)button.prepend(moveIcon(button.dataset.action));
   const dodgeButton=find('[data-action="dodge"]');
+  const grip=find('.duel-grip'),gripBar=find('.duel-grip i'),gripText=find('.duel-grip b');
   const set=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
   const place=scene.place||arena[challenge.kind],name=challenge.name||challenge.opponent?.name||'Gegner';
   set(find('.duel-rival b'),name);set(find('.duel-rival strong'),place);
@@ -106,7 +110,9 @@ export function mountDuel(ctx,challenge){
         set(find('.duel-sheet p'),(won?'Du hast dich durchgesetzt.':'Du gehst zu Boden.')+'  ·  '+damage+' Schaden');
       }
     }else{
-      set(find('.duel-sheet p'),'Rote Warnung? Weiche aus und kontere in Zeitlupe. Ein Haken bricht die Deckung. Faust, Faust, Tritt ergibt einen Drehkick.');
+      set(find('.duel-sheet p'),state.closeCounter?
+        'Weiche aus oder blocke kurz vor dem Treffer. Greif zu und drücke bei Grün erneut. Ausweichen löst den Griff.':
+        'Rote Warnung? Weiche aus und kontere in Zeitlupe. Ein Haken bricht die Deckung. Faust, Faust, Tritt ergibt einen Drehkick.');
     }
     menu('resume').hidden=done;
     menu('restart').hidden=done||state.hero.hp<100||state.rival.hp<state.rival.max;
@@ -134,6 +140,8 @@ export function mountDuel(ctx,challenge){
     const {type,move,hero,damage,chain,broken,counter}=event;
     if(type==='tell'||type==='swing')audio('zip');
     if(type==='focus'){audio('scope');return;}
+    if(type==='grab'){audio('zip');notify('Bei Grün drücken','neutral',1.21);return;}
+    if(type==='release'){audio('zip');notify(event.escaped?'Losgelassen':'Griff verloren','neutral');return;}
     if(type==='tired'){tipUntil=state.time+.65;return;}
     if(type==='miss'&&hero){notify('Näher ran','neutral',.4);return;}
     if(type==='dodge'||type==='parry'){
@@ -145,7 +153,7 @@ export function mountDuel(ctx,challenge){
     }
     if(type!=='hit')return;
     audio(damage>=16?'hit':'strike');
-    const prefix=counter?'Konter':broken?'Deckung gebrochen':techniques[move];
+    const prefix=move==='grip'?(state.finisher?'Schlussgriff':'Armhebel'):counter?'Konter':broken?'Deckung gebrochen':techniques[move];
     notify((hero&&chain>1?chain+'× ':'')+prefix+'  −'+damage,hero?'good':'bad');
   }
   const gauges=['hero','rival'].map(id=>({id,hp:find('.duel-'+id+' span'),bar:find('.duel-'+id+' i')}));
@@ -159,6 +167,13 @@ export function mountDuel(ctx,challenge){
     power.style.transform='scaleX('+state.energy/100+')';
     const wind=warning(state);
     const focused=duelFocus(state)>0;
+    const cue=gripCue(state);
+    grip.hidden=!cue;
+    if(cue){
+      grip.dataset.phase=cue.phase;
+      set(gripText,cue.phase==='open'?'Zugreifen':cue.phase==='hold'?'Warten …':cue.finish?'Finish!':'Kontern!');
+      gripBar.style.transform='scaleX('+cue.fill+')';
+    }
     root.classList.toggle('duel-focus',focused);
     const dodgeNow=!!wind&&(state.level.tempo>=1||wind.left<=.32);
     dodgeButton.classList.toggle('ready',dodgeNow&&!focused&&state.energy>=15);
@@ -168,19 +183,19 @@ export function mountDuel(ctx,challenge){
       set(label,focused?'Zeitlupe':techniques[wind.move]+(dodgeNow?' · Ausweichen!':' · Warte …'));
       timer.style.transform='scaleX('+wind.ratio+')';
     }
-    call.hidden=!!wind||state.time>until||!until;
+    call.hidden=!!wind||cue?.phase==='strike'||state.time>until||!until;
     const low=state.energy<10||state.time<tipUntil;
     const hint=low?'Kraft sammeln':state.counter?'Jetzt zuschlagen!':
       state.rival.guard&&state.hero.chain!==2?'Haken bricht den Block':'';
     set(tip,hint);
-    tip.hidden=!hint;
-    combo.hidden=!!hint||!!wind;
+    tip.hidden=!hint||!!cue;
+    combo.hidden=!!hint||!!wind||!!cue;
     const chain=Math.min(2,state.hero.chain);
     for(let i=0;i<comboKeys.length;i++)comboKeys[i].classList.toggle('done',i<chain);
     for(const button of controls){
       const action=button.dataset.action;
       const suggested=state.counter?action==='hook':chain===2?action==='kick':state.rival.guard&&action==='hook';
-      button.classList.toggle('next',!wind&&!!suggested&&!low);
+      button.classList.toggle('next',!wind&&!cue&&!!suggested&&!low);
     }
     tip.classList.toggle('urgent',low||!!state.counter);
     if(state.outcome){
@@ -217,7 +232,7 @@ export function mountDuel(ctx,challenge){
   listen(menu('resume'),'click',()=>{if(mode==='paused')screen('live');});
   listen(menu('restart'),'click',()=>{
     if(mode!=='paused'||menu('restart').hidden)return;
-    state=createDuel(challenge);until=tipUntil=0;screen('live');draw();
+    state=createDuel(options);until=tipUntil=0;screen('live');draw();
   });
   listen(menu('exit'),'click',exit);
   listen(window,'keydown',e=>{

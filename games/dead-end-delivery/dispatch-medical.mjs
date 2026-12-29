@@ -1,4 +1,5 @@
 import { injureHero } from './injuries.mjs';
+import { detailedImpact, detachPiece, validLosses } from './impact.mjs';
 import { distance, groundFits } from './habitat.mjs';
 import { recordDispatch } from './story-player.mjs';
 import { footprintFree, types, vacantAt, vehicleClear } from './fleet.mjs';
@@ -61,7 +62,8 @@ export function savePatients(s){
     if(!e.patient||e.transported&&e.until<=s.time)continue;
     const {x,z,unit,interior,heading,height,cause,patient,injuredAt,wound,fatal,previousX,previousZ,callAt,reliefAt,radioAt}=e;
     saved.push({id,x,z,unit,interior,heading,height,cause,patient,injuredAt,wound,fatal,previousX,previousZ,callAt,reliefAt,
-      radioAt,losses:e.losses||0,helped:e.helped===true,called:e.called===true,
+      radioAt,losses:validLosses(e.losses),helped:e.helped===true,called:e.called===true,
+      ...(e.settled?{settled:true}:{}),
       ...(e.impactAt!=null?{impactAt:e.impactAt,impactSide:e.impactSide}:{}),
       discharge:e.transported?(e.hospitalAt?e.until:s.time+30):undefined});
   }
@@ -85,8 +87,8 @@ export function loadPatients(raw,now){
       heading:Number.isFinite(e.heading)?e.heading:0,height:validCoord(e.height)?e.height:undefined,
       cause:['crash','fight','shot','blast'].includes(e.cause)?e.cause:'fight',
       injuredAt:e.injuredAt,until:discharge||now+17,transported:!!discharge,hospitalAt:discharge?now||.01:undefined,
-      fatal:e.fatal===true,wound:/^(?:bruise|(?:arm|boot|leg|shoulder|chest)[+-])$/.test(e.wound)?e.wound:undefined,
-      losses:Number.isInteger(e.losses)&&e.losses>=0&&e.losses<16?e.losses:0,
+      fatal:e.fatal===true,wound:/^(?:bruise|(?:arm|boot|leg|shoulder|chest|head)[+-])$/.test(e.wound)?e.wound:undefined,
+      losses:validLosses(e.losses),settled:e.settled===true,
       previousX:validCoord(e.previousX)?e.previousX:undefined,previousZ:validCoord(e.previousZ)?e.previousZ:undefined,
       radioAt:time(e.radioAt),reliefAt:time(e.reliefAt),callAt:time(e.callAt),helped:e.helped===true,called:e.called===true};
     if(entry.fatal&&!entry.interior&&Number.isFinite(e.impactAt)&&e.impactAt>=entry.injuredAt&&e.impactAt<=now){
@@ -121,27 +123,21 @@ export function registerHit(s,actor,shot){
   // Local effects use the floor the character is actually standing on.
   // Lock that plane on impact so a later airlift cannot move the mark.
   if(elevated(e,e.height))shot.hitBase=e.height;
-  // Four bits, one per detachable voxel piece. Successive impacts cannot
-  // recreate a previous part or produce more debris than the rig contains.
-  if(shot.fragment){
-    const desired=(shot.fragment==='arm'?2:0)+(shot.fragmentSide<0?0:1);
-    const next=[desired,desired^1,desired^2,desired^3].find(i=>!(e.losses&(1<<i)));
-    if(next==null)shot.fragment=undefined;
-    else{
-      e.losses=(e.losses||0)|(1<<next);
-      shot.fragment=next<2?'boot':'arm';
-      shot.fragmentSide=next%2?1:-1;
-    }
-  }
+  if(!detailedImpact(s,actor))shot.fragment=undefined;
+  detachPiece(e,shot);
   const side=shot.fragmentSide<0?'-':'+';
-  const leg=shot.hitHeight<.82;
-  e.wound=(shot.fragment||(leg?'leg':shot.hitHeight>1.41?'shoulder':'chest'))+side;
+  const leg=shot.zone?shot.zone==='leg':shot.hitHeight<.82;
+  const zone=shot.zone==='arm'?'shoulder':shot.zone;
+  e.wound=(shot.fragment||zone||(leg?'leg':shot.hitHeight>1.41?'shoulder':'chest'))+side;
   if(leg&&!e.interior&&!e.fatal&&!actor.contractKind&&!elevated(e,e.height)){
     e.previousX=e.x;e.previousZ=e.z;
-    e.heading=shot.heading;
+    // A low hit drops the actor on their own facing axis. Redirecting them
+    // toward the shooter here would rotate the body as the animation ends.
+    if(!shot.zone)e.heading=shot.heading;
   }
-  if(!leg && actor.kind!=='police' && !actor.contractKind &&
-      (shot.hitHeight>1.55||shot.weapon==='sniper'||shot.weapon==='mg'))mortalHit(s,e);
+  if(!leg && !actor.contractKind && (shot.zone==='head'||actor.kind!=='police'&&
+      (shot.hitHeight>1.55||shot.weapon==='sniper'||shot.weapon==='mg')))mortalHit(s,e);
+  s.saveDue=true;
 }
 
 function crawl(s,e,dt,traffic){
@@ -173,8 +169,8 @@ export function showPatients(s,people){
       injury:graphic?e.wound:undefined,losses:graphic?e.losses||0:0,
       impactAge:impact?(s.stillCuts?1:s.time-e.impactAt):undefined,
       impactSide:impact?e.impactSide:undefined,
-      injuryCrawl:e.crawling,requesting:e.radioAt!=null&&!e.fatal&&s.time-e.radioAt<4,
-      x:e.x,z:e.z,heading:e.heading,injuredAt:e.injuredAt,interior:e.interior,unit:e.unit,
+      fatal:!!e.fatal,injuryCrawl:e.crawling,requesting:e.radioAt!=null&&!e.fatal&&s.time-e.radioAt<4,
+      x:e.x,z:e.z,heading:e.heading,injuredAt:e.injuredAt-(e.settled?.82:0),interior:e.interior,unit:e.unit,
       y:e.height??(e.interior?.04:terrainHeight(e.x,e.z)+.08)};
     if(carried)Object.assign(figure,{x:s.x+Math.sin(s.heading)*.22,z:s.z+Math.cos(s.heading)*.22,
       y:terrainHeight(s.x,s.z)+1.21,heading:s.heading+Math.PI/2,protected:true});

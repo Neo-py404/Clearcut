@@ -2,7 +2,11 @@ import {BLOCK,districtFor,isRoad,parkSurface,publicSpaceFor,buildingFor,building
 import {inAlps} from './alpen.mjs';
 import {inLicht,lichtBlock,lichtSurface} from './licht.mjs';
 import {trainAt,trainStops} from './island.mjs';
-import {onSand} from './strand.mjs';
+import {railMotion,trainCars} from './rail-incident.mjs';
+import {beachName} from './strand.mjs';
+import {inWoods, cabins, mast, bell, butcher} from './pinewood-sites.mjs';
+import {isSubmerged} from './dive.mjs';
+import {islandPort,haven,harbour,underCabinRoof} from './outer-islands.mjs';
 import {tramStops} from './licht-routes.mjs';
 import {workshops} from './city-atlas.mjs';
 import {alpineSnow} from './street-art.mjs';
@@ -46,16 +50,19 @@ function shopNear(s,i,j){
 
 export function environmentAt(s){
   const i=Math.floor(s.x/BLOCK),j=Math.floor(s.z/BLOCK);
-  const across=lichtBlock(i,j), area=s.interior?zone(s):onSand(s.x,s.z)?'beach':across?.district||districtFor(i,j);
+  const port=islandPort(s.x,s.z);
+  const across=lichtBlock(i,j), area=s.interior?zone(s):port===harbour?'airfield':port===haven||beachName(s.x,s.z)?'beach':across?.district||districtFor(i,j);
   const night=s.night || s.hour>=20 || s.hour<6;
   const rail=s.onTrain?trainAt(s.time+(s.railOffset||0)):null;
   const mode=s.crossing?.mode || (s.onTrain?'rail':s.busRide?'bus':s.ferry?'strait':s.metro?.ride?'metro':null);
-  const speed=rail?.speed ?? Math.abs(s.speed||0);
+  const speed=rail?rail.speed*railMotion(s):Math.abs(s.speed||0);
+  if(underCabinRoof(s))return {area:'retreat',night,covered:true,
+    local:{sample:'surf',level:.025,pitch:.77,point:null}};
   if(mode){
     const asWater=mode==='strait'||mode==='water';
-    const sample=mode==='rail'||mode==='metro'?'deckRail':mode==='bus'?'diesel':asWater?'marine':'tramDrive';
+    const sample=mode==='flight'?'propeller':mode==='rail'||mode==='metro'?'deckRail':mode==='bus'?'diesel':asWater?'marine':'tramDrive';
     const phase=mode==='metro'?clamp((s.time-s.metro.ride.start)/s.metro.ride.duration):s.crossing?.phase??.2;
-    const motion=mode==='rail'?clamp(speed/22):mode==='bus'?clamp(speed/14):4*phase*(1-phase);
+    const motion=mode==='flight'?.22+.78*clamp(Math.min(phase,1-phase)*6):mode==='rail'?clamp(speed/22):mode==='bus'?clamp(speed/14):4*phase*(1-phase);
     return {area,night,mode,covered:true,local:{sample,level:.048+motion*.17,
       pitch:.64+.52*motion,point:null},asWater,rail};
   }
@@ -64,6 +71,13 @@ export function environmentAt(s){
     const buzz=['shop','shopping','cafe','restaurant','pizzeria','garage'].includes(area);
     return {area,night,covered:true,local:market?{sample:'signHum',level:.075,pitch:.86,point:null}:
       buzz?{sample:'shopVent',level:.05,pitch:.9,point:null}:null};
+  }
+  if(s.x>510&&inWoods(s.x,s.z)){
+    const point=nearest(s,cabins,16);
+    const covered=!!point&&Math.abs(s.x-point.x)<2.32&&Math.abs(s.z-point.z)<1.92;
+    const level=point?clamp(1-gap(s,point)/16):0;
+    const sample=point===mast?'signHum':point===butcher?'shopVent':'interior';
+    return {area:'pinewood',night,covered,local:point?{point,sample,level:level*.068,pitch:night?.77:.93}:null};
   }
   const platform=nearest(s,across?tramStops:trainStops,14);
   const shop=shopNear(s,i,j);
@@ -128,6 +142,7 @@ function zone(s){
 
 export function floorAt(s){
   if(s.swimming)return 'wade';
+  if(underCabinRoof(s))return 'board';
   if(s.unit==='metro'&&s.z>5.5)return 'metal';
   if(s.interior){
     const place=zone(s);
@@ -141,8 +156,13 @@ export function floorAt(s){
   const {x,z}=s, cx=Math.floor(x/BLOCK),cz=Math.floor(z/BLOCK);
   if(inLicht(x,z)&&lichtSurface(x,z)==='bridge')return 'metal';
   if(isRoad(x,z))return s.weather==='rain'?'wet':'slab';
+  if(x>510&&inWoods(x,z)){
+    const hut=nearest(s,cabins,2.3);
+    if(hut&&Math.abs(s.z-hut.z)<1.84)return 'board';
+    return parkSurface(x,z)==='grass'?'grass':'earth';
+  }
   const place=zone(s),patch=publicSpaceFor(cx,cz);
-  if(place==='beach'||onSand(x,z))return 'sand';
+  if(place==='beach'||beachName(x,z))return 'sand';
   const cover=parkSurface(x,z);
   if(cover)return cover==='path'?(s.weather==='rain'?'wet':'slab'):'grass';
   if(patch&&Math.abs(x-patch.x)<13&&Math.abs(z-patch.z)<13){
@@ -178,13 +198,36 @@ export function timePressure(s){
   return null;
 }
 
+const exposedRides = new Set(['motorcycle','bike','skate','boat','jetski']);
+
+// Two counter-panned beds replace the previous ambient counterpoint in rain.
+// Gusts breathe at different rates, so the two short source loops do not
+// phase-lock. Roof, awning, open air and cabin keep distinct balances.
+function rainBeds(stage,s,bearing,covered,mode,now,speaking){
+  const cabin = !!(mode || s.inCar && !exposedRides.has(s.rideType));
+  const roof = !!s.interior||underCabinRoof(s);
+  const flow = cabin ? clamp(Math.abs(s.speed || 0) / 25) : 0;
+  const gust = .91 + Math.sin(now*.46)*.115 + Math.sin(now*1.21+.6)*.055;
+  const wind = Math.sin((bearing || 0)-.98)*.38;
+  const light = roof ? .022 : cabin ? .034 + flow*.025 : covered ? .067 : .143;
+  const heavy = roof ? .046 : cabin ? .085 + flow*.044 : covered ? .098 : .064;
+  const shell = roof || cabin || covered;
+  const duck = speaking ? .74 : 1;
+  stage.bed(shell?'opposite':'rain','rain',light*gust*duck,
+    (roof?.52:cabin?.76:covered?.86:1.06) + (gust-.91)*.079,wind-.22,'city',.17);
+  stage.bed(shell?'rain':'opposite','wash',heavy*(.5+.53*gust)*duck,
+    (roof?.63:cabin?.93+.24*flow:covered?.81:.74)+(gust-.91)*.12,.33-wind*.57,'city',.21);
+}
+
 export function createSoundscape(stage,records){
   const score=createScore(stage);
   let last=null,previousStep='',foot=0,beat=0,roll=0;
   let nextAir=0,nextLocal=0,nextPass=0,nextDetail=0,nextAnimal=0,nextBrakes=0,nextBreath=0,nextBlade=0,nextBell=0;
   let lastShot,lastCollision,lastWarning,lastBite,lastCount,lastRaid,lastGesture,lastRetreat;
   let nextHarbour=0,nextDispatch=0,harbourTurn=0,roomTurn=0,nextHeart=0;
-  let nextHorn=0,nextNeedle=0,lastPlatform=null;
+  let nextHorn=0,nextNeedle=0,nextSpatter=0,lastPlatform=null;
+  let lastWoods=null,nextWoods=0;
+  let lastRailHit=null;
   let take=0,lastPulse=0;
   const flip=(base=1)=>base*[.958,1.04,.981,1.023,1.065,.93][take++%6];
   const voice=(id,volume,options)=>stage.trigger(id,volume,options);
@@ -201,7 +244,8 @@ export function createSoundscape(stage,records){
     lastPulse=0;
     lastCount=lastRaid=undefined;
     nextHarbour=nextDispatch=nextHeart=roomTurn=0;
-    nextHorn=nextNeedle=0;
+    nextHorn=nextNeedle=nextSpatter=0;
+    lastWoods=null;nextWoods=0;
     lastPlatform=null;
     nextAir=nextLocal=nextPass=nextDetail=nextAnimal=nextBrakes=nextBreath=nextBlade=nextBell=beat=0;
   }
@@ -302,16 +346,20 @@ export function createSoundscape(stage,records){
       const surface=!type||type==='plane'||type==='helicopter'?null:
         skate?'wheels':bike?'chain':boat?'surf':'tyres';
       const force=type?clamp(pace/(skate||bike?6:23)):0;
-      stage.bed('tyre',surface,.11*force,.73+force*.71,.17,'effects',.085);
-      if(s.weather==='rain'&&m&&surface==='tyres'&&type!=='motorcycle'&&now>=nextBlade){
+      stage.bed('tyre',surface,s.rideLift>.08?0:.11*force,.73+force*.71,.17,'effects',.085);
+      if(surface && !boat && s.rideImpact?.landed && s.rideImpact.at!==last?.landing) {
+        at('body1',.19+s.rideImpact.force*.4,-.08,.71);
+        at('metal0',.09,.15,.81,.048);
+      }
+      if(s.weather==='rain'&&m&&surface==='tyres'&&type!=='motorcycle'&&now>=nextBlade&&!alpineSnow(s)){
         at('blade',.108,-.24,.96);
         at('blade',.086,.24,1.09,.62);
-        nextBlade=now+2.6;
+        nextBlade=now+2.82-amount*1.13;
       }
       if(last?.type===type&&m){
         if(last.gear!==m.gear&&m.gear>last.gear)at('clutch',.142,.24,flip());
         const accel=(pace-last.pace)/Math.max(.01,now-last.time);
-        if(now>=nextBrakes&&surface&&!boat&&last.pace>7&&accel< -19){
+        if(now>=nextBrakes&&surface&&!boat&&!s.rideLift&&last.pace>7&&(accel< -19||s.slideDistance>1)){
           at('skid',.16+amount*.18,.19,flip());nextBrakes=now+.79;
         }
       }
@@ -319,7 +367,15 @@ export function createSoundscape(stage,records){
     if(last&&!type&&!last.type&&!change&&!s.onTrain&&!s.busRide&&!s.ferry&&!s.crossing&&!s.swing&&
       !s.downhill&&!s.climb&&!s.plunge&&!s.defeat&&!s.arrest&&s.knockedAt==null&&!s.seat&&!s.jumpAge){
       const d=gap(last,s);
+      if(s.footwork?.tripAt!=null && s.footwork.tripAt!==last.tripAt && now-s.footwork.tripAt<.22){
+        at('heel1',.34,-.14,.82);
+        at('cloth2',.38,.23,.79,.19);
+        at('heel2',.32,.27,.72,.3);
+      }
       if(last.airborne) {step(s,true);beat=0;}
+      else if(s.footwork && !s.swimming) {
+        if(pace>.16 && d>.001 && (!last.pace || last.plant!==s.footwork.plant))step(s,false);
+      }
       else if(d<2.5&&pace>.16&&d>.001){
         beat+=d;
         const stride=s.swimming?1.28:pace>5?1.71:1.42;
@@ -357,27 +413,91 @@ export function createSoundscape(stage,records){
     return interval+.88*Math.sin(now*1.81);
   }
 
+  function woods(s,bearing,now,night,quiet){
+    const cue=s.pinewood?.cue;
+    if(cue&&cue!==lastWoods&&now-cue.at<.61){
+      lastWoods=cue;
+      const pan=panFrom(s,cue,bearing);
+      if(cue.id==='knock'){
+        city('paper',.23,pan,.81);
+        for(let i=0;i<3;i++)city('board2',.42,pan,.67+i*.053,.24+.31*i);
+      }else if(cue.id==='ring'){
+        for(let i=0;i<3;i++)city('wardBell',.24,pan+[0,-.19,.19][i],[.83,.64,1.09][i],.7*i);
+      }else if(cue.id==='static')city('breakIn',.3,pan,.68);
+      else if(cue.id==='found'){
+        city('wardBell',.19,pan,1.09);
+        city('radioIn',.25,pan,.86,.25);
+      }else if(cue.id.startsWith('key')){
+        city('switch',.21,pan,1.02);
+        city('wardBell',.194,pan,[.64,.83,1.09][Number(cue.id.at(-1))],.04);
+      }else if(cue.id==='release'){
+        city('latch',.22,pan,1.23);
+        for(let j=0;j<4;j++)city('earth'+j,.18-.027*j,pan-.075*j,1.3,.25+j*.18);
+      }else if(cue.id==='pickup')city('zip',.19,pan,.88);
+      nextWoods=now+4.25;
+    }
+    if(quiet||now<nextWoods||s.inCar)return;
+    const pan=panFrom(s,bell,bearing);
+    if(night){
+      if(s.pinewood?.step===1&&gap(s,bell)<60){
+        for(let j=0;j<3;j++)city('board2',.11,pan,.72,.32*j);
+      }else{
+        city('boardCreak',.093,-.54,.66);
+        city('flutter',.083,.61,.84,1.39);
+      }
+    }else city('flutter',.119,.6*Math.sin(now*.61),.93);
+    nextWoods=now+7.62+1.28*Math.cos(now*.85);
+  }
   function air(s,bearing,windy,now,speaking){
+    if(isSubmerged(s)){
+      stage.bed('floor','surf',.059,.43,-.16);
+      stage.bed('opposite','wash',.028,.39,.29);
+      for(const id of ['rain','locale','siren']) stage.bed(id,null);
+      nextAir=now+.122;
+      return;
+    }
     const {area,night,across,mode,asWater,platform,vinyl,local,covered}=environmentAt(s);
-    const inside=!!s.interior, wet=underground.has(area), snow=!inside&&alpineSnow(s);
+    const inside=!!s.interior||area==='retreat', wet=underground.has(area), snow=!inside&&alpineSnow(s);
     const water=asWater || (!inside&&!mode&&(s.swimming||(s.rideType==='boat'||s.rideType==='jetski')&&s.inCar||area==='coast'||area==='beach'||area==='docks'||
       across&&Math.min(Math.abs(s.x+720),Math.abs(s.z+60),Math.abs(s.z-180))<18));
     const open=windy||s.swing||s.onRoof||s.downhill;
     const cabin=inside||mode&&!water;
-    const bed=cabin?'interior':water?'surf':open||['park','heights','garden'].includes(area)?'wind':'boulevard';
-    const wetWeather=s.weather==='rain'&&!snow;
+    const forest=area==='pinewood';
+    const bed=cabin?'interior':water?'surf':open||forest||['park','heights','garden'].includes(area)?'wind':'boulevard';
+    const wetWeather=s.weather==='rain'&&!snow&&!wet&&mode!=='metro'&&area!=='metro'&&area!=='vault';
     stage.bed('floor',bed,cabin?.045:water?.109:open?.105:s.inCar?.051:night?.073:.103,
-      inside&&wet?.78:open||across?1.12:1,-.26);
-    stage.bed('opposite',wet?'surf':inside?'boulevard':across?'surf':bed==='boulevard'?'wind':'tyres',
-      inside?wet?.058:.02:mode?.019:water?.025:across?.034:open?.027:.041,inside?.64:across?.87:.78,.42);
-    stage.bed('rain',wetWeather?(s.inCar||covered?'wash':'rain'):null,inside?.021:covered||s.inCar?.052:.132,covered?.75:1,.25);
+      forest&&night?.71:inside&&wet?.78:open||across?1.12:1,-.26);
+    if(wetWeather)rainBeds(stage,s,bearing,covered,mode,now,speaking);
+    else {
+      stage.bed('opposite',area==='retreat'?'wind':forest?'wash':wet?'surf':inside?'boulevard':across?'surf':bed==='boulevard'?'wind':'tyres',
+        inside?wet?.058:.02:mode?.019:water?.025:across?.034:open?.027:.041,inside?.64:across?.87:.78,.42);
+      stage.bed('rain',null);
+    }
     stage.bed('locale',local?.sample,local?.level,local?.pitch,local?panFrom(s,local.point,bearing):0);
     const quiet=speaking||s.stars||s.aiming||s.defeat;
+    if(forest)woods(s,bearing,now,night,quiet);
+    if(wetWeather&&!quiet&&!inside&&!mode&&now>=nextSpatter){
+      const shelter=covered&&!s.inCar;
+      const pan=Math.sin(now*1.29-.47);
+      city(shelter?'drip':'singleSplash',shelter?.068:s.inCar?.051:.047,pan*.7,.8+Math.abs(pan)*.39);
+      nextSpatter=now+(shelter?1.9:3.2)+Math.sin(now*.81)*.69;
+    }
     if(!quiet && vinyl && gap(s,vinyl)<7 && now>=nextNeedle){
       city('needle',.103/(1+gap(s,vinyl)*.09),panFrom(s,vinyl,bearing),flip(.91));
       nextNeedle=now+12.7+Math.sin(now)*2.6;
     }
     const arrived=platform && !across && trainAt(now+(s.railOffset||0)).stop===platform;
+    const hit=s.railIncident;
+    if(hit&&hit!==lastRailHit&&!inside&&hit.elapsed<.35){
+      const point=trainAt(now+(s.railOffset||0),trainCars[hit.coach]);
+      const pan=panFrom(s,point,bearing),level=.29/(1+gap(s,point)*.019);
+      city('barrier',level,pan,1.2);
+      if(hit.damage===100&&s.moment?.shot?.id!=='train-brake'){
+        city('skid',level*1.3,pan,.68);
+        city('trainBell',level*.7,pan,.79);
+      }
+    }
+    lastRailHit=hit;
     if(arrived && !lastPlatform && !quiet)city('trainBell',.12,panFrom(s,platform,bearing),.94);
     lastPlatform=arrived?platform:null;
     const p=s.police;
@@ -543,7 +663,8 @@ export function createSoundscape(stage,records){
   function update(s,traffic,people,bearing,speaking){
     if(!stage.ready)return;
     const now=s.time;
-    const change=!last||s.interior!==last.interior||s.unit!==last.unit;
+    const submerged=isSubmerged(s);
+    const change=!last||s.interior!==last.interior||s.unit!==last.unit||last.submerged!==submerged;
     if(change){
       // Retire positional sources when crossing a door. An action just
       // triggered at the threshold may still ring on the effects bus.
@@ -577,10 +698,11 @@ export function createSoundscape(stage,records){
     if(s.fin?.phase==='rush'&&last?.fin!=='rush')city('wade3',.38,panFrom(s,s.fin,bearing),.72);
     travel(s,change,now);
     if(now>=nextAir)air(s,bearing,windy,now,voiceActive);
-    neighbours(s,traffic,people,bearing,now,voiceActive);
+    if(!submerged)neighbours(s,traffic,people,bearing,now,voiceActive);
     drama(s,bearing,now);
-    last={x:s.x,z:s.z,time:now,interior:s.interior,unit:s.unit,transit:!!s.metro?.ride,fin:s.fin?.phase,pace:Math.abs(s.speed||0),
-      type:s.inCar?s.rideType:null,gear:s.inCar?motorAt(s.rideType,s.speed||0)?.gear:0,airborne:!!s.jumpAge};
+    last={x:s.x,z:s.z,time:now,interior:s.interior,unit:s.unit,submerged,transit:!!s.metro?.ride,fin:s.fin?.phase,pace:Math.abs(s.speed||0),
+      type:s.inCar?s.rideType:null,gear:s.inCar?motorAt(s.rideType,s.speed||0)?.gear:0,
+      plant:s.footwork?.plant,tripAt:s.footwork?.tripAt,airborne:!!s.jumpAge,landing:s.rideImpact?.landed?s.rideImpact.at:null};
   }
   return {play,update,reset};
 }

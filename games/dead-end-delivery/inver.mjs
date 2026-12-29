@@ -34,6 +34,10 @@ export function canCatchUp(s){
 export function isRoadCar(s){
   return s.inCar&&['car','van','taxi','truck','police'].includes(s.rideType)&&!s.towId;
 }
+// Cross the painted approach bands to enter. Old saves can already be
+// stopped up against the arm. Never take a detour on a bike or on foot.
+export const motorwayEntry=s=>inverRoute(s)&&!s.film.ring&&isRoadCar(s)&&atBarrier(s)&&s.x<=checkpoint.x+1&&
+  !s.arrest&&!s.detained&&!s.police?.interview&&!s.defeat&&!s.emergency&&s.health>0;
 function nearbyCar(s){
   const car=[s.parked,...s.fleet].find(v=>v.vehicleId==='home-car');
   return car&&car.damage<100&&car.fuel!==0&&distance(s,car)<distance(s,homeGarage)+20?car:null;
@@ -60,7 +64,7 @@ function bridgeLabel(s){
 export function roadAction(s){
   if(canCatchUp(s))return {id:'inver:late',label:'Fahrt nach Inver',detail:'Tobi · Noch ein Auftrag'};
   if(!inverRoute(s))return null;
-  if(isRoadCar(s)&&atBarrier(s)&&Math.abs(s.speed)<=2.6){
+  if(motorwayEntry(s)){
     return {id:'exit-car',label:'Auf die A7',detail:'Westkai verlassen · Inver'};
   }
   if(!onGround(s))return null;

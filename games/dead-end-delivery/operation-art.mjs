@@ -5,7 +5,7 @@ import {createOperationCast,VoxelBatch} from './operation-cast.mjs';
 import {operationCamera,inverFlight} from './operation-camera.mjs';
 import {airSource,expressSpeed} from './operations.mjs';
 import {terminals} from './operation-reflex.mjs';
-import {motorwayArt} from './operation-motorway.mjs';
+import {motorwayArt,motorwayRain,motorwayLight} from './operation-motorway.mjs';
 
 const ink=0x181b32,steel=0x454b62,silver=0x9aa3b4,cream=0xffeed2,aqua=0x71ffec,gold=0xffb43a,red=0xff524d;
 const {sin,cos,PI}=Math;
@@ -62,19 +62,22 @@ function sky(p){
     for(let j=1;j<bands.length;j++)panel(a,b,bands[j-1][0],bands[j][0],189,bands[j-1][1],bands[j][1]);
     panel(a,b,-61,8+pick(i+1)*22,151,p.fog,p.tower);
   }
-  for(let i=0;i<143;i++){
+  if(!p.overcast&&!p.day)for(let i=0;i<143;i++){
     const a=pick(i+43)*2*PI,h=pick(i+84)*126+15;
     panel(a,a+.0026,h,h+.37,139,0xffbda3,cream);
   }
-  for(let i=0;i<12;i++){
+  if(!p.overcast)for(let i=0;i<12;i++){
     const y=19.4+i*1.59;
-    const w=Math.sqrt(1-((i-5.5)/6)**2)*.076;
-    panel(.259-w,.259+w,y,y+1.53,130,i<4?0xffbd7e:0xffdec2);
+    const w=Math.sqrt(1-((i-5.5)/6)**2)*(p.night?.049:.076);
+    const h=p.night?y*.66+20:p.day?y+18:y;
+    panel(.259-w,.259+w,h,h+(p.night?1.06:1.61),130,p.night?0xbde2ee:i<4?0xffbd7e:0xffdec2);
   }
-  for(let i=0;i<34;i++){
+  for(let i=0;i<(p.overcast?67:34);i++){
     const a=pick(i+321)*6.28,w=pick(i+224)*.22,h=13+pick(i+80)*41;
-    panel(a,a+w,h,h+1.66,126,p.tower);
-    panel(a+.031,a+w*.86,h+1.66,h+2.87,126,p.tower);
+    const c=p.cloud||p.tower;
+    panel(a,a+w,h,h+1.66,126,c);
+    panel(a+.031,a+w*.86,h+1.66,h+2.87,126,c);
+    if(p.overcast)panel(a-.016,a+w*1.55,h+2.87,h+4.23,126,c);
   }
   return g;
 }
@@ -1323,8 +1326,8 @@ function materialFor(pc,fog){
   return mat;
 }
 const rgb=(pc,x)=>new pc.Color((x>>16)/255,(x>>8&255)/255,(x&255)/255);
-export function createStageArt(pc,app,r){
-  const id=r.site.id,p=palettes[id];
+export function createStageArt(pc,app,r,city){
+  const id=r.site.id,p=id==='inver'?motorwayLight(city,palettes[id]):palettes[id];
   const root=new pc.Entity('Sperrfeuer · '+r.site.name,app);
   app.root.addChild(root);
   const keep=app.scene.fog;
@@ -1335,7 +1338,7 @@ export function createStageArt(pc,app,r){
   camera.addComponent('camera',{clearColor:rgb(pc,p.sky),nearClip:.071,farClip:273,fov:52});
   const director=operationCamera(pc,camera);
   const lit=materialFor(pc,true),bright=materialFor(pc,false);
-  const show=(g,name,mat=lit)=>g.render(pc,app,root,name,mat);
+  const show=(g,name,mat=lit,parent=root)=>g.render(pc,app,parent,name,mat);
   const g=new SetMesh(),moving=[];
   const horizon=id!=='linie'&&id!=='zentrale'?show(sky(p),'Himmel',bright):null;
   if(horizon&&id!=='express')skyline(g,r,p);
@@ -1369,14 +1372,14 @@ export function createStageArt(pc,app,r){
   }
   show(g,'Schauplatz');
   const cast=createOperationCast(pc,app,root,camera,lit,bright);
-  const loose=new VoxelBatch(pc,app,root,lit,'Requisiten',320);
+  const loose=new VoxelBatch(pc,app,root,lit,'Requisiten',p.rain?448:320);
   function update(r,frame){
     const now=frame.preview?frame.time:r.time+(r.cine?.elapsed||0);
     director.update(r,frame);
     if(horizon)horizon.setPosition(camera.getPosition());
     if(motorway){
       motorway(r.drive,loose,now);
-      keep.end=r.drive?140:86;
+      keep.end=r.drive?86+Math.min(88,Math.max(0,-r.drive.z-5)):86;
     }
     for(const {index,entity} of moving){
       const w=r.walls[index];
@@ -1420,11 +1423,12 @@ export function createStageArt(pc,app,r){
       }
     }
     if(r.inver){
-      chopper.enabled=blades.enabled=r.inver.arrival!==null;
+      chopper.enabled=blades.enabled=r.inver.approachAt!==null;
       if(chopper.enabled){
         const {x,y,z,yaw}=inverFlight(r);
         const elapsed=r.cine?.kind==='lift'?r.cine.elapsed:0;
-        const angle=(r.cine?.kind==='pickup'?r.cine.elapsed:2.82+r.clock-r.inver.arrival+elapsed)*677;
+        const rotorTime=r.cine?.kind==='pickup'?r.cine.elapsed:r.inver.arrival!==null?2.82+elapsed:0;
+        const angle=(r.clock-r.inver.approachAt+rotorTime)*677;
         if(y<6.8&&!r.stillCuts){
           const time=r.clock+elapsed;
           for(let i=0;i<27;i++){
@@ -1469,8 +1473,10 @@ export function createStageArt(pc,app,r){
     }
     if(track)track(r,frame,loose,now);
     if(id==='zentrale')exchangeLights(loose,r,frame,now);
-    looseObjects(loose,r,now);loose.send();
-    if(!r.drive||r.drive.z>-90)cast.update(r,frame);
+    looseObjects(loose,r,now);
+    if(p.rain)motorwayRain(loose,camera,r,now);
+    loose.send();
+    if(!r.drive||r.drive.z>-90)cast.update(r,r.drive?{...frame,first:false}:frame);
   }
   return {update,project:director.project,camera,cast,loose,root,destroy(){
     cast.destroy();root.destroy();lit.destroy();bright.destroy();Object.assign(app.scene.fog,prior);

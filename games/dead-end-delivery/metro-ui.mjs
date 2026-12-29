@@ -1,5 +1,7 @@
 import {departMetro,metroStop,metroStops,metroLine,metroLines,metroRoute,metroSeconds,metroTiming,
-  metroDestination,metroLink,metroOnboard} from './metro.mjs';
+  metroDestination,metroLink,metroOnboard,busConnection} from './metro.mjs';
+import {islandPort,south} from './outer-islands.mjs';
+import {serviceBoard} from './passenger-life.mjs';
 const swatch=line=>'#'+line.color.toString(16).padStart(6,'0');
 
 function badges(node,path,line,here){
@@ -55,8 +57,14 @@ export function metroPanel({state,body,node,button,changed,close}) {
       b.append(codes,name,node('small',selected?'Hier':Math.ceil(metroSeconds(path))+' s'));
       if(p===target){
         b.classList.add('rail-target');
-        const walk=pin.id===p.id?0:Math.round(Math.hypot(p.x-pin.x,p.z-pin.z));
-        name.append(' ',node('span',walk?'Dein Ziel · ca. '+walk+' m zu Fuss':'Dein Ziel','rail-note'));
+        const flight=islandPort(pin.x,pin.z)!==south;
+        const end=flight?south.desk:pin;
+        const walk=end.id===p.id?0:Math.round(Math.hypot(p.x-end.x,p.z-end.z));
+        const foot=flight||pin.id===south.desk.id?'Check-in · '+walk+' m':
+          walk?'Dein Ziel · ca. '+walk+' m zu Fuss':'Dein Ziel';
+        name.append(' ',node('span',(codes.childElementCount>1?'Im Zug bleiben · ':'')+foot,'rail-note'));
+      }else if(p.id==='metro:air'&&!selected){
+        name.append(' ',node('span','Inselflüge','rail-note'));
       }
       list.append(b);
     }
@@ -66,21 +74,34 @@ export function metroPanel({state,body,node,button,changed,close}) {
 }
 
 export function metroHud(element,s){
+  const trip=serviceBoard(s);
+  if(trip){
+    const link=busConnection(s,trip.busStop);
+    const change=link?'\n'+link.walk+' m zur '+link.service.id+' → '+link.to.label:'';
+    routeBar(element,trip.hint+change,trip.color,trip.ratio);
+    return;
+  }
   if(!s.metro||s.unit!=='metro'){
     element.hidden=true;
     return;
   }
   const m=s.metro,t=metroTiming(s),aboard=metroOnboard(s);
   const service=t?.service||metroLine(metroStop(s.interior));
-  const hint=t?service.id+' → '+m.ride.path.at(-1).label+' · '+t.seconds+' s':
-    s.z<-8.82&&!m.arrived?'↓  Treppe hinunter':
-    m.arrived?(aboard?'Türen offen  ·  Aussteigen':'↑  Zum Ausgang'):
+  const target=s.interior==='metro:air'&&m.arrived?' · Check-in':'';
+  const end=m.ride?.path.at(-1),label=end?.id==='metro:air'?south.name:end?.label;
+  const hint=t?service.id+' → '+(t.next===end?label:t.next.label):
+    s.z<-8.82&&!m.arrived?'↓  Zum Zug · Treppe hinunter':
+    m.arrived?(aboard?'Türen offen  ·  Aussteigen':'↑  Zum Ausgang'+target):
     aboard?'Fahrziel wählen':'↑  Durch die mittlere Tür';
-  const color=swatch(service);
+  const k=t?t.ratio:m.arrived?(8.44-s.z)/18.88:(s.z+10.69)/17;
+  const destination=t?(t.next===end?'':'\nZiel · '+label)+' · '+t.seconds+' s':'';
+  routeBar(element,hint+destination,swatch(service),k);
+}
+function routeBar(element,hint,color,k){
   element.hidden=false;
   const [title,line]=element.children;
   if(title.textContent!==hint)title.textContent=hint;
   if(element.style.getPropertyValue('--rail')!==color)element.style.setProperty('--rail',color);
-  const k=t?t.ratio:m.arrived?(8.44-s.z)/18.88:(s.z+10.69)/17;
-  line.style.transform='scaleX('+Math.min(1,Math.max(.01,k)).toFixed(3)+')';
+  const transform='scaleX('+Math.min(1,Math.max(.01,k)).toFixed(3)+')';
+  if(line.style.transform!==transform)line.style.transform=transform;
 }
