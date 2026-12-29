@@ -1,8 +1,20 @@
+import { handDrift } from './injuries.mjs';
+import { roundsLeft } from './rounds.mjs';
+
 // Time dilates around the apex. The primitive has the same area at any
 // frame rate. An ordinary 0.8 s ballistic arc takes 2.55 s of real input.
 export const focusSpan=2.55;
 export const flightSpan=.8;
 const clamp=x=>Math.max(0,Math.min(1,x));
+
+// Only slow deliberate finger motion. A fast swipe must still turn the player
+// immediately, even while a target crosses the centre of the screen.
+export function touchAimGain(pixels,ms,locked){
+  const speed=pixels/Math.max(1,Math.min(48,ms));
+  const f=clamp((speed-.075)/.68);
+  const fine=locked?.39:.68;
+  return fine+(1-fine)*f*f*(3-2*f);
+}
 export function airTime(real){
   const u=clamp(real/focusSpan);
   return flightSpan*u*(1+.96*(1-u)*(1-2*u))+Math.max(0,real-focusSpan);
@@ -20,7 +32,7 @@ export function focusStep(subject,dt){
   return airTime(f.elapsed)-airTime(prev);
 }
 export function canLeap(s){
-  return s.rating==='brutal'&&s.aiming&&!s.scoped&&(s.life?.ammo>0||!!s.leap)&&
+  return s.rating==='brutal'&&s.aiming&&!s.scoped&&(roundsLeft(s)>0||!!s.leap)&&
     ['pistol','compact','sniper','mg'].includes(s.life.item)&&s.life[s.life.item]&&
     (s.film?.scene==='raid'||s.film?.scene==='free')&&
     !s.defeat&&!s.detained&&!s.arrest&&!s.talkTarget&&!s.jail&&!s.police?.interview&&
@@ -53,7 +65,7 @@ export const triggerAge=s=>s.lastShot==null?Infinity:
 export const canAirFire=s=>!doorCleared(s)&&(!s.jumpAge||!!(s.leap&&canLeap(s)));
 export function airSignal(s,target,interval){
   if(doorCleared(s))return 'clear';
-  if(!s.life.ammo)return 'empty';
+  if(!roundsLeft(s))return 'empty';
   if(s.film?.scene==='raid'){
     if(triggerAge(s)<interval||!s.extraPeople?.some(a=>a.raidOfficer&&a.pose!=='down'))return 'wait';
     if(!target?.raidOfficer)return 'aim';
@@ -64,7 +76,7 @@ export const jumpLift=s=>s.leap?s.jumpY||0:0;
 // Lower the sight around a fixed distance as the eye rises. Never query
 // an actor position to steer the camera or turn a miss into a hit.
 export function sightDrop(s){
-  return jumpLift(s)/(s.film?.scene==='raid'?3.45:s.interior?6:12);
+  return handDrift(s)+jumpLift(s)/(s.film?.scene==='raid'?3.45:s.interior?6:12);
 }
 export function aimHeight(s,d,base){
   return base+1.61+jumpLift(s)-((.48+s.aimPitch*9)/13.89+sightDrop(s))*(d-.11);

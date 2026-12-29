@@ -18,7 +18,7 @@ export const reels={
 export const reelKinds=['arrival','squad','alarm','twist','extract'];
 export function sceneTitle(r){
   if(!r.cine)return '';
-  if(r.inver)return r.cine.kind==='lift'?'A7 · Abflug nach Westkai':r.cine.kind==='pickup'?'Helikopter im Anflug · 24 / 24':
+  if(r.inver)return r.cine.kind==='lift'?'A7 · Abflug nach Westkai':r.cine.kind==='pickup'?'Rettung · Tobis Helikopter':
     r.cine.kind==='squad'?'Inver · '+r.site.waves[r.team]:'Die Sperre von Inver';
   return reels[r.site.id][reelKinds.indexOf(r.cine.kind)]||'Zu spät';
 }
@@ -34,8 +34,10 @@ function arrival(r,t){
   if(t<.39){
     if(id==='inver'){
       const x=r.inver.parked;
-      return shot([x*(1-q)+5*q,3.6+q*1.2,-14.55+q*11.5],
-        [.29*x*(1-q),3.8-q*1.82,5+q*3],51+2*q,-2*Math.sin(q*PI));
+      // Continue out of the rear-seat shot at the driver's shoulder, then
+      // rise over the bonnet to reveal the barrier and the entire arch.
+      return shot([(x+3.21)*(1-q)+5.6*q,1.87+q*2.54,-8.15-q*1.24],
+        [(x+1.27)*(1-q),1.52+q*3.72,-4.34+q*12.5],49+14*q,-1.55*Math.sin(q*PI));
     }
     if(id==='zentrale')return shot([4.7-q*2.1,5.72-q*4.78,.91+q*5.74],[0,1.73+q*1.15,22],56,-4+q*4);
     if(id==='express')return shot([5.93+q*.94,-2.13+q*6.36,58-9.83*q],[.63,-1.47+2.73*q,48.42-10.7*q],58,2.2-q*3.81);
@@ -56,8 +58,8 @@ function scene(r){
   const f=smooth(t);
   if(c.kind==='pickup'){
     const {x,y,z}=inverFlight(r);
-    return t<.56?shot([-12+f*4,4.1+4*f,37.5+f*3],[x,y+.45,z],38+8*f,-3+6*f):
-      shot([8.9-f*3.9,.64+1.2*f,42+f*.6],[x,y-.18,z],48,-1.2+f*1.2);
+    return t<.56?shot([-12+f*4,5.2+5.2*f,37.5+f*3],[x,y+.45,z],38+8*f,-3+6*f):
+      shot([-8.9+f*3.9,2.1+.83*f,41.5+f*.6],[x,y-.29,z],50,-1.2+f*1.2);
   }
   if(c.kind==='arrival')return arrival(r,t);
   if(c.kind==='squad'){

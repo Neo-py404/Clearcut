@@ -1,6 +1,6 @@
 // Small world-space details under the already existing falling rain.
 // One reusable mesh. No textures, transparent overlays or particle entities.
-import { BLOCK, greenLink, isRoad, isRunway, isWater, publicSpaceFor } from './map.mjs';
+import { BLOCK, parkSurface, isRoad, isRunway, isWater } from './map.mjs';
 import { surfaceHeight } from './island.mjs';
 import { alpineHeight, inAlps } from './alpen.mjs';
 import { alpineFlagNear, windRibbon } from './alpen-art.mjs';
@@ -25,19 +25,7 @@ function noise(i, k) {
 // Match the actual planted beds, park and unpaved green connections rather
 // than tinting every neighbourhood in the city with the same effect.
 function meadow(x, z) {
-  if (rural(x, z)) return false;
-  if (x > 126 && x < 294 && z > 367 && z < 413) {
-    const court = x < 171 && abs(z - 390) < 13;
-    const play = abs(x - 205) < 14 && abs(z - 392) < 15;
-    return !court && !play;
-  }
-  const u = x / BLOCK, v = z / BLOCK, i = floor(u), k = floor(v);
-  const garden = publicSpaceFor(i, k);
-  if ((garden?.kind === 'grove' || garden?.kind === 'garden') &&
-      abs(garden.x - x) < garden.w * .5 && abs(garden.z - z) < garden.d * .5) return true;
-  const dx = abs(x - Math.round(u) * BLOCK), dz = abs(z - Math.round(v) * BLOCK);
-  return dx < 7 && dz > 8 && greenLink(Math.round(u), k, false) ||
-    dz < 7 && dx > 8 && greenLink(i, Math.round(v), true);
+  return parkSurface(x,z)==='grass';
 }
 
 function contactHeight(x, z) {
@@ -59,7 +47,7 @@ function anchors(cx, cz, wet) {
     const dist = (x - cx) ** 2 + (z - cz) ** 2;
     if (dist > 353) continue;
     if (!wet) {
-      if (meadow(x, z)) points.push({ x, z, y: .31 + .72 * seed, seed, dist });
+      if (meadow(x, z)) points.push({ x, z, y: surfaceHeight(x,z) + .31 + .72 * seed, seed, dist });
       continue;
     }
     const water = isWater(x, z), country = rural(x, z);

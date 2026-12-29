@@ -1,5 +1,5 @@
-// In-world inserts run on simulation time. No timer callbacks or movement
-// locks. A camera request can be dropped, an action outcome cannot.
+// Inserts run on simulation time. A few short, authored gestures keep their
+// framing. Driving, aiming, timed escapes and ordinary speech stay interactive.
 import { shots } from './moment-shots.mjs';
 
 const modes=new Set(['all','story','off']);
@@ -11,6 +11,20 @@ const duos=new Set(['duet','reply','shoulder']);
 const broad=new Set(['fly','wide','rear','door','cab','wheel','saddle']);
 const openAir=new Set(['vista','summit']);
 const departures=new Set(['front-exit','alley','home-lobby','westbound']);
+const uninterrupted=new Set(['booking','loose-bars','long-term','cuffs-out','unseal','safe-home',
+  'blind-side','snatch','shake-down','give-in','caught','till-take','food-theft','shot-call','summit','quiet-exit',
+  'stand-aside','new-life','handover','lift','wardrobe','night-market','daybreak','counter','door-open']);
+export function framing(s) {
+  const m=s.moment;
+  if(!m||m.manual||m.afterFilm||s.stillCuts||s.arrest||s.defeat||s.aiming&&!m.held||s.scoped||
+    s.jumpAge||s.jail?.transition||s.jail?.equipped||s.storyClip||s.film?.keypad||s.film?.talking||
+    s.handsetOpen||m.interior!==s.interior||m.unit!==s.unit||m.inCar!==s.inCar||
+    s.time-m.at>=Math.min(m.shot.seconds,3.3))return false;
+  // board() has transferred ownership already. Gate the controls until the
+  // actor sits down, including the longer approach around the passenger side.
+  if(s.inCar)return m.shot.id.startsWith('pull-')&&Math.abs(s.speed)<.45;
+  return !!m.shot.grip||uninterrupted.has(m.shot.id)||!!m.tower;
+}
 const closeCrime=new Set(['snatch','shake-down','give-in','caught','till-take','food-theft','refusal','resist','draw','counter','close-call','swept']);
 const rad=Math.PI/180;
 const clamp=x=>Math.max(0,Math.min(1,x));
@@ -26,6 +40,7 @@ export function configureCuts(s,mode,reduced=false) {
 export function interruptCut(s,clear=false,source='',dx=0,dy=0) {
   const m=s?.moment;
   if(!m)return;
+  if(source!=='skip'&&framing(s))return;
   if(clear){s.moment=null;return;}
   // Key repeats and a drifting stick are requests to move, not to skip.
   // Judge the actual stride in sampleCut, after collision and input handling.
@@ -210,6 +225,14 @@ export function lensFor(frame,y,portrait=0,turn=0) {
   if(shot.lens==='summit')return summitView(m,t,y,portrait);
   const lens=shot.lens,plan=frames[lens];
   const v=ease(.07+.89*t),heroX=frame.heroX??m.x,heroZ=frame.heroZ??m.z;
+  if(shot.id==='spotter'){
+    // Tight three-quarter view on Milo's phone side. Stay this side of
+    // the counter even when the call is made right next to Juri.
+    const angle=m.heading+turn+mix(shot.start,shot.end,v)*rad;
+    const r=1.68+.38*portrait-.15*v;
+    return {eye:[heroX+Math.sin(angle)*r,y+1.81-.08*v,heroZ+Math.cos(angle)*r],
+      aim:[heroX+.11*Math.cos(m.heading),y+1.43,heroZ-.11*Math.sin(m.heading)],fov:41+portrait*11};
+  }
   if(point(m.door)&&point(m.start)&&point(m.vehicle)){
     const sx=Math.cos(m.heading)*m.side,sz=-Math.sin(m.heading)*m.side;
     const approach=(m.start.x-m.vehicle.x)*sx+(m.start.z-m.vehicle.z)*sz;
@@ -304,7 +327,7 @@ export function frameCut(s,frame,y,portrait,clipEye) {
         const requested=range(eye,[m.x,0,m.z]);
         const reach=range(hit,[m.x,0,m.z]);
         score=Math.min(score,reach/Math.max(.01,requested),range(hit,aim)/Math.max(.01,range(eye,aim)));
-        if(m.shot.lens==='tight'||m.shot.lens==='notice'||m.shot.prop&&m.shot.lens==='hands'&&!m.shot.partner){
+        if(m.shot.grip||m.shot.lens==='tight'||m.shot.lens==='notice'||m.shot.prop&&m.shot.lens==='hands'&&!m.shot.partner){
           const angle=Math.atan2(eye[0]-m.x,eye[2]-m.z)-m.heading;
           // Profile views work in a tight corner. A view behind the cap
           // loses both the prop and the hand as it rises to eye level.

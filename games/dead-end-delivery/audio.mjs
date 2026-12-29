@@ -8,6 +8,7 @@ import {musicFor} from './score.mjs';
 import { inLicht } from './licht.mjs';
 import { alpineHeight, inAlps } from './alpen.mjs';
 import { alpineSnow } from './street-art.mjs';
+import { digBeat } from './underworks.mjs';
 
 const grainSeconds = 2; // Longest surf and harbour washes last 1.82 s.
 // Fractions of the actual gesture, never a chain of timers. A cancelled
@@ -39,6 +40,7 @@ const foley={
   'pull-car':cabin,'pull-side':cabin,'pull-low':cabin,'pull-cab':cabin,'pull-argument':cabin,
   'pull-moto':[[.12,'fabric'],[.36,'latch']],'pull-bike':[[.13,'latch'],[.38,'fabric']],
   evicted:cabin,'thrown-clear':cabin,'dragged-out':cabin,'seat-belt':cabin,
+  'blind-side':[[.105,'bump'],[.232,'fabric'],[.36,'breath'],[.565,'fabric'],[.821,'thud']],
   snatch:scrap,'shake-down':scrap,caught:[[.24,'fabric'],[.61,'fold']],
   'give-in':paper,'till-take':paper,'street-shove':[[.39,'knock']],
   'street-hit':[[.34,'knock']],'street-kick':[[.4,'thud']],counter:[[.31,'knock']],
@@ -180,9 +182,11 @@ export function createEffects(host) {
   let nextNote, previousBeat, musician, noteIndex;
   let nextMotion, nextLatch, flight, gliding, districtBeat, lastGate;
   let currentTake, beatIndex, beats=[];
+  let lastScrape;
   // Menu clicks and voice use separate outputs. Only the current scene
   // is retired on pause, so suspended echoes cannot follow us indoors.
   function detach(){
+    lastScrape=undefined;
     worldBus?.disconnect();
     cityBus?.disconnect();
     worldBus=cityBus=undefined;
@@ -318,7 +322,7 @@ export function createEffects(host) {
   }
   function play(cue, variant = 0) {
     if (!enabled || !audio || audio.state === 'closed' || audio.state === 'interrupted') return;
-    if(scape.play(cue,variant))return;
+    if(scape.play(cue,variant)||cue.startsWith('bench-'))return;
     const previousOutput=output;
     if(mixGroup(cue)==='menu')output=menuBus;
     try{synthetic(cue,variant);}finally{output=previousOutput;}
@@ -706,7 +710,21 @@ export function createEffects(host) {
       output = undefined;
     }
   }
+  function scrape(cell){
+    const t=digBeat(cell),beat=Math.floor(t),previous=lastScrape;
+    lastScrape=beat;
+    // Never backfill missed strokes after a gap. Leave quiet strokes between
+    // contacts so the guard warning remains clear during the entire minute.
+    if(previous!==beat-1||t-beat>.2||!gainFor(prefs,'effectsMix'))return;
+    const accent=beat%5===0;
+    if(beat%3===1&&!accent)return;
+    noise(.247,1740+264*(beat%4),accent?.059:.041,0,.138+.017*(beat%3));
+    if(accent)tone(1370+19*(beat%7),.112,'sine',.035,.008,1180);
+    else if(beat%3===2)noise(.046,1380,.05,.29);
+  }
   function surroundings(state,now) {
+    if(state.jail?.digging)scrape(state.jail);
+    else lastScrape=undefined;
     if (!stage.ready && state.collision && impact !== state.collision) {
       impact = state.collision;
       if (now - impact.at < .16 && Math.hypot(impact.x - state.x, impact.z - state.z) < 31) {

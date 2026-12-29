@@ -1,4 +1,6 @@
 import { BLOCK, berths, cityRoadWidth, isRoad, isRunway, isWater, gateX } from './map.mjs';
+import {skiBays} from './strand.mjs';
+import {helipad} from './summit.mjs';
 import { cut, cycle } from './moments.mjs';
 import { canalAxis, canalDepth, inLicht, lichtSurface } from './licht.mjs';
 import { boxHit, clamp, crushProp, distance, groundFits, insideWorld, nearbyProps } from './habitat.mjs';
@@ -20,6 +22,7 @@ export const types = {
   bike: vehicle('Fahrrad', 11, 7, 22, 0.35, 0.72, 2.75),
   skate: vehicle('Skateboard', 8, 6, 15, 0.34, 0.26, 3.1),
   motorcycle: vehicle('Motorrad', 33, 16, 37, 0.51, 0.78, 2.6),
+  jetski: vehicle('Jetski', 29, 15, 18, .65, .86, 2.27),
   boat: vehicle('Motorboot', 21, 7.5, 11, 1.12, 1.4, 1.35),
   helicopter: vehicle('Helikopter', 29, 10, 18, 1.52, 1.8, 1.6),
   plane: vehicle('Sportflugzeug', 39, 8.8, 19, 1.33, 2.73, 1.05)
@@ -30,8 +33,10 @@ export const paints = [
   ['Mitternacht', 0x3e5288], ['Flieder', 0xb68ddb], ['Kreide', 0xffecbd]
 ];
 export const isAir = type => type === 'plane' || type === 'helicopter';
-export const isRider = type => ['bike', 'skate', 'motorcycle'].includes(type);
-export const usesFuel = type => !['bike','skate','plane','helicopter','boat'].includes(type);
+export const isRider = type => ['bike', 'skate', 'motorcycle','jetski'].includes(type);
+export const isVessel = type => type==='boat'||type==='jetski';
+export const usesFuel = type => !['bike','skate','plane','helicopter','boat','jetski'].includes(type);
+export const hasCabin = type => usesFuel(type) && type !== 'motorcycle' && validRide(type);
 export const isEmergency = type => ['police', 'fire', 'ambulance'].includes(type);
 export const validRide = type => Object.hasOwn(types, type);
 const trafficIds = 100;
@@ -66,11 +71,17 @@ const lots = [
   ['bike',-488.4,25], ['motorcycle',-488.4,35], ['car',-534,34], ['taxi',-552,5.1,Math.PI/2],
   ['van',-834.6,-98], ['bike',-653,387], ['motorcycle',-667,389], ['car',-652,92],
   ['truck',-612,-235,Math.PI/2], ['bike',-785,260], ['skate',-524,193,Math.PI/2],
-  ['boat',-509,-60,-Math.PI/2], ['boat',-720,97,0]
+  ['boat',-509,-60,-Math.PI/2], ['boat',-720,97,0],
+  ...skiBays.map(b=>['jetski',b.x,b.z,b.heading]),
+  ['helicopter',helipad.x,helipad.z,helipad.heading]
 ];
 
-export const depots = lots.map(([rideType, x, z, heading = 0], i) =>
-  ({ vehicleId: 'lot-' + rideType + '-' + i, rideType, x, z, heading, paint: null, damage: 0 }));
+// The small mint coupé is a real parked vehicle, including before the first
+// mission. Saved, stored and active cars replace this bay by persistent ID.
+export const homeCar = { vehicleId:'home-car', rideType:'car', x:-42.5, z:6.4, heading:-Math.PI/2,
+  paint:0x298f83, damage:0, fuel:100 };
+export const depots = [...lots.map(([rideType, x, z, heading = 0], i) =>
+  ({ vehicleId: 'lot-' + rideType + '-' + i, rideType, x, z, heading, paint: null, damage: 0 })), homeCar];
 const depotIds = new Set(depots.map(v => v.vehicleId));
 export const starter = () => ({ x: 2.2, z: -4, heading: 0, rideType: 'van', vehicleId: null, paint: null, damage: 0 });
 
@@ -93,16 +104,16 @@ function checkFootprint(ride, x, z, heading, fits) {
 // bridges into water for maps, pedestrians, or wheeled vehicles.
 const waterway = (x, z) => isWater(x, z) || lichtSurface(x, z) === 'bridge';
 const inChannel = (x, z) => !!canalAxis(x, z) && (inLicht(x, z) || canalDepth(x, z) > 0);
-export const isCanalBoat = v => v.rideType === 'boat' && inChannel(v.x, v.z);
+export const isCanalBoat = v => isVessel(v.rideType) && inChannel(v.x, v.z);
 function differentDeck(ride, x, z, other) {
-  if (ride === 'boat') return other.rideType !== 'boat' && inChannel(x, z);
+  if (isVessel(ride)) return !isVessel(other.rideType) && inChannel(x, z);
   return isCanalBoat(other) && (!!ride || !isWater(x, z));
 }
 
 export function footprintFree(ride, x, z, heading, state, altitude = 0, ignoreProps = null) {
   const { radius } = types[ride];
   return checkFootprint(ride, x, z, heading, (cx, cz) => {
-    if (ride === 'boat') return insideWorld(cx, cz, radius) && waterway(cx, cz) && groundFits(state, cx, cz, radius, 0, true)
+    if (isVessel(ride)) return insideWorld(cx, cz, radius) && waterway(cx, cz) && groundFits(state, cx, cz, radius, 0, true)
       && waterway(cx - radius, cz) && waterway(cx + radius, cz) && waterway(cx, cz + radius) && waterway(cx, cz - radius);
     return groundFits(state, cx, cz, radius, altitude, false, ignoreProps);
   });
@@ -123,7 +134,8 @@ function readVehicle(raw, state, altitude = 0) {
   const heading = Number.isFinite(raw.heading) ? raw.heading : 0;
   if (!footprintFree(rideType, raw.x, raw.z, heading, state, altitude)) return null;
   return { x: raw.x, z: raw.z, heading, rideType, vehicleId: validId(raw.vehicleId) ? raw.vehicleId : null,
-    paint: paints.some(([, hex]) => hex === raw.paint) ? raw.paint : null,
+    paint: paints.some(([, hex]) => hex === raw.paint) ? raw.paint :
+      raw.vehicleId===homeCar.vehicleId ? homeCar.paint : null,
     damage: clamp(Number.isFinite(raw.damage) ? raw.damage : 0, 0, 100),
     ...(usesFuel(rideType) && Number.isFinite(raw.fuel) ? {fuel:clamp(raw.fuel,0,100)} : {}),
     ...readTuning(raw),
@@ -164,6 +176,8 @@ export function restoreFleet(saved, world) {
     fleet.find(v => v.vehicleId === saved.towId && towable(v) && distance(parked, v) < 8);
   const boardingQuay = saved.inCar ? nearbyQuay(saved.boardingQuay, parked) : null;
   return { parked, fleet, garage, boardingQuay, vehicleId: parked.vehicleId, rideType: parked.rideType,
+    mirror: saved.inCar === true && hasCabin(parked.rideType) && saved.mirror !== false,
+    westMerge: saved.westMerge === true && saved.inCar === true && parked.vehicleId === homeCar.vehicleId,
     towId: trailer?.vehicleId || null, steering: 0, braking: false, slip: 0, rideBounce: 0,
     altitude: isAir(parked.rideType) ? altitude : 0, lights: saved.lights === true, bank: 0, tilt: 0, hornUntil: 0 };
 }
@@ -171,6 +185,8 @@ export function restoreFleet(saved, world) {
 export function saveFleet(state) {
   const boardingQuay = state.inCar && nearbyQuay(state.boardingQuay, state.parked);
   return { fleet: state.fleet.map(v => ({ ...v })), garage: state.garage.map(v => ({ ...v })),
+    ...(state.inCar && hasCabin(state.rideType) && state.mirror === false ? { mirror:false } : {}),
+    ...(state.inCar && state.westMerge ? { westMerge:true } : {}),
     ...(boardingQuay ? { boardingQuay } : {}),
     altitude: state.altitude, lights: state.lights, towId: state.towId ?? null };
 }
@@ -246,8 +262,8 @@ export function canalLandings(state, traffic = []) {
   const clear = [];
   for (const bank of candidates) {
     const { x, z } = bank.mooring;
-    if (!footprintFree('boat', x, z, heading, state) ||
-        !vehicleClear(state, 'boat', x, z, heading, traffic, state.parked)) continue;
+    if (!footprintFree(state.rideType, x, z, heading, state) ||
+        !vehicleClear(state, state.rideType, x, z, heading, traffic, state.parked)) continue;
     clear.push(bank);
     if (clear.length === 6) break;
   }
@@ -258,12 +274,12 @@ export function parkAction(state, vehicleVisible = () => true) {
   let best = Infinity, result = null, quay = null;
   for (const v of [state.parked, ...state.fleet]) {
     const d = distance(state, v);
-    if (d > 14.5 || state.swimming && v.rideType !== 'boat' || !vehicleVisible(v)) continue;
+    if (d > 14.5 || state.swimming && !isVessel(v.rideType) || !vehicleVisible(v)) continue;
     const channel = isCanalBoat(v);
     if (d >= best && !channel) continue;
     if (channel && !isWater(state.x, state.z)) {
       if (!atQuay(state, v)) continue;
-    } else if (d > (v.rideType === 'boat' ? 5.9 : v.rideType === 'plane' ? 6.5 : v === state.parked ? 4.8 : 3.45)) continue;
+    } else if (d > (v.rideType === 'boat' ? 5.9 : v.rideType==='jetski'?4.7: v.rideType === 'plane' ? 6.5 : v === state.parked ? 4.8 : 3.45)) continue;
     const action = { id: v === state.parked ? 'enter-car' : 'board:' + v.vehicleId, label: channel ? 'Boot besteigen' : isRider(v.rideType) ? 'Aufsteigen' : 'Einsteigen',
       detail: types[v.rideType].name, car: v, distance: d };
     if (channel && (!quay || d < quay.distance)) quay = action;
@@ -293,10 +309,11 @@ export function board(state, vehicle, fromTraffic = false) {
   state.boardingQuay = nearbyQuay(state, parked);
   state.mountFrom = null;
   Object.assign(state, { x, z, heading, vehicleId, rideType, parked, inCar: true, speed: 0, altitude: 0,
+    mirror:hasCabin(rideType), westMerge:false,
     jumpAge: 0, jumpY: 0, vehicleClaim: null, vehicleDoorAt: state.time, swimming: false, aiming: false,
     bank: 0, tilt: 0, steering: 0, slip: 0, braking: false, rideBounce: 0, rideImpact: null });
   if (!fromTraffic) {
-    const film = {bike:'mount',motorcycle:'visor',skate:'skate',boat:'helm',helicopter:'rotor',plane:'wing'};
+    const film = {bike:'mount',motorcycle:'visor',skate:'skate',boat:'helm',jetski:'mount',helicopter:'rotor',plane:'wing'};
     const side=film[rideType]?1:Math.sign((approach.x-x)*Math.cos(heading)-(approach.z-z)*Math.sin(heading))||1;
     cut(state,film[rideType]||'seat-belt',null,{vehicle:parked,heading,start:approach,side});
   }
@@ -464,7 +481,7 @@ export function garageAction(state, action) {
     cut(state,'spray-booth',null,{vehicle:v,heading:v.heading});
     return true;
   }
-  if (isAir(v.rideType) || v.rideType === 'boat' || state.towId) return false;
+  if (isAir(v.rideType) || isVessel(v.rideType) || state.towId) return false;
   const index = action === 'store' ? -1 : Number(action.slice(4));
   const available = action === 'store' ? state.fleet.find(f => f.rideType === 'bike') : state.garage[index];
   if (!available || (action === 'store' && state.garage.length >= 6)) return false;
@@ -671,6 +688,19 @@ export function applyVehicleHit(state, vehicle, amount, from, { stop = false } =
     vehicle.wreckAt = state.time;
     vehicle.speed = 0;
     vehicle.braking = true;
+    // Emit once at the intact -> wreck transition. Defer secondary blasts
+    // until the traffic pass finishes, so a chain cannot recurse into itself.
+    if(state.rating==='brutal'&&!state.interior&&validRide(vehicle.rideType)&&usesFuel(vehicle.rideType)&&
+       Number.isFinite(vehicle.x)&&Number.isFinite(vehicle.z)){
+      const radius=5.5,origin={kind:'vehicle',at:state.time,x:vehicle.x,z:vehicle.z,radius,
+        vehicleId:vehicle.vehicleId??vehicle.id??'starter'};
+      if(vehicle.kind==='car'&&vehicle.visible&&!vehicle.argument&&!vehicle.abandoned&&!isEmergency(vehicle.rideType)){
+        const id='driver-'+vehicle.id;
+        const dest=!state.down?.[id]&&driverExit(state,vehicle,[],1);
+        if(dest)origin.driver={...driverProfile(vehicle),id,...dest};
+      }
+      (state.pendingWrecks??=[]).push(origin);
+    }
     if (vehicle === state.parked && state.inCar && !state.altitude) {
       state.speed = 0;
       towMessage(state, 'Motorschaden. Im Stand kannst du den Pannendienst rufen.');
@@ -761,12 +791,49 @@ function suspension(state, specs, road, before, speed, steeringRoll, dt) {
   state.bank = moveToward(state.bank || 0, steeringRoll + roll + kick * (impulse?.side || 0) * 14, dt * 82);
 }
 
+// Keep a small cone of accidental thumb motion out of the steering while
+// accelerating. Preserve fine control at low speed and full lock at any speed.
+export function touchSteer(x,y,speed){
+  const axis=Math.abs(x);
+  const dead=.045+.13*Math.min(1,Math.abs(y))+.04*Math.min(1,Math.abs(speed)/18);
+  if(axis<=dead)return 0;
+  const t=Math.min(1,(axis-dead)/(1-dead));
+  return Math.sign(x)*t*(.70+.30*t);
+}
+
+const mergeLength=22, eastStop=-BLOCK-9;
+function pulloutZ(u){
+  return homeCar.z - (homeCar.z+laneOffset)*u*u*(3-2*u);
+}
+
+// Use the same curve as the driving model instead of snapping the route to
+// the street centre. Stay on the marked lane until the checkpoint.
+export function mergeRoute(s,goal){
+  if(!s.inCar||goal.id!=='inver'||!inverPriority(s)||isAir(s.rideType)||isVessel(s.rideType)||
+    s.x>homeCar.x+.1||s.x<=goal.x+.5)return null;
+  const points=[{x:s.x,z:s.z}];
+  if(s.westMerge&&s.vehicleId===homeCar.vehicleId){
+    const start=Math.max(0,Math.floor((homeCar.x-s.x)/mergeLength*10)+1);
+    for(let i=start;i<=10;i++)points.push({x:homeCar.x-mergeLength*i/10,z:pulloutZ(i/10)});
+  }else if(Math.abs(s.z+laneOffset)>4)return null;
+  else if(s.x-goal.x>14)points.push({x:s.x-10,z:-laneOffset});
+  points.push({x:goal.x,z:goal.z});
+  let range=0;
+  for(let i=1;i<points.length;i++)range+=distance(points[i-1],points[i]);
+  const next=points.find(point=>distance(s,point)>=7)||goal;
+  return {points,distance:range,next,hint:s.westMerge?'Gas halten · Ausfahrt':range<38?'Bremsen':'A7 · West'};
+}
+
 export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
   if (state.mountFrom) {
     if (state.time - state.mountFrom.at < state.mountFrom.duration) return;
     state.mountFrom = null;
   }
   const ride = state.rideType, specs = types[ride];
+  if(state.police?.jamUntil>state.time&&usesFuel(ride)){
+    throttle=0;
+    state.speed=moveToward(state.speed,0,dt*9);
+  }
   if(usesFuel(ride)) {
     const tank=state.parked.fuel??100;
     const remaining=Math.max(0,tank-Math.abs(state.speed)*dt*(.011+Math.abs(throttle)*.002));
@@ -776,7 +843,7 @@ export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
     if(!remaining) throttle=0;
   }
   const aircraft = isAir(ride), helicopter = ride === 'helicopter', plane = ride === 'plane';
-  const land = !aircraft && ride !== 'boat', road = !land || isRoad(state.x, state.z);
+  const land = !aircraft && !isVessel(ride), road = !land || isRoad(state.x, state.z);
   const load = state.towId && ride === 'truck' && state.fleet.find(v => v.vehicleId === state.towId);
   const { engine = 0, brakes = 0, grip = 0 } = state.parked;
   const traction = land ? (road ? 1 : .84 + .06 * grip) * (state.weather === 'rain' ? .76 + .09 * grip : 1) : 1;
@@ -805,15 +872,35 @@ export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
   state.steering = land ? moveToward(state.steering || 0, turn, dt * (turn ? 5.9 : 8.1)) : turn;
   // Low-speed rudder assist lets touch players turn inside a narrow canal
   // and back off a quay without needing a run-up.
-  const pivot = ride === 'boat' && !wreck && speed < 2.2 && inChannel(state.x, state.z);
+  const pivot = !wreck && speed < 2.2 && (ride==='jetski'||ride==='boat'&&inChannel(state.x,state.z));
   const steer = helicopter ? 1 : pivot ? (state.speed < 0 ? -1 : 1) : clamp(speed / 2.2, 0, 1) * Math.sign(state.speed);
   const yaw = state.steering * steer * specs.steering * (1 - Math.min(.55, speed * .019)) * (load ? .75 : 1);
-  const heading = state.heading - yaw * dt;
+  let heading = state.heading - yaw * dt;
   const drift = land ? yaw * clamp((speed - 4) * .003, 0, .08) *
     (state.braking ? 1.6 : 1) * (traction < 1 || !road ? 2.1 : 1) * (1 - .13 * grip) : 0;
   state.slip = moveToward(state.slip || 0, drift, dt * (traction < 1 ? .79 : 1.53));
-  const x = state.x + Math.sin(heading + state.slip) * state.speed * dt;
-  const z = state.z + Math.cos(heading + state.slip) * state.speed * dt;
+  let x = state.x + Math.sin(heading + state.slip) * state.speed * dt;
+  let z = state.z + Math.cos(heading + state.slip) * state.speed * dt;
+  // The first throttle input pulls out of the parking bay on a smooth arc.
+  // This is a steering aid only. Keep the real drivetrain, collisions, brakes
+  // and fuel in charge. Any steering or reversing hands control straight back.
+  if(state.westMerge){
+    const distance = homeCar.x - state.x, length = mergeLength;
+    const t=Math.min(1,distance/length), span=homeCar.z+laneOffset;
+    if(!inverPriority(state) || state.vehicleId !== homeCar.vehicleId || distance < -.1 || distance >= length ||
+       Math.abs(state.z-pulloutZ(t))>.1 ||
+       Math.abs(turn) > .13 || throttle < 0 || state.speed < 0)state.westMerge=false;
+    else if(state.speed > 0){
+      const dx = speed * dt / Math.hypot(1,6 * t * (1 - t) * span / length);
+      x = state.x - dx;
+      const u = Math.min(1,(distance + dx) / length);
+      z = pulloutZ(u);
+      heading = -halfPi - Math.atan(6 * u * (1 - u) * span / length);
+      state.steering = .74*(1-2*u);
+      state.slip = 0;
+      if(u === 1){state.westMerge=false;state.steering=0;}
+    }
+  }
   let altitude = state.altitude;
   const lift = Number(!!input.up) - Number(!!input.down);
   if (aircraft && lift) {
@@ -850,11 +937,12 @@ export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
     Object.assign(state.parked, { x, z, heading });
     if (load) Object.assign(load, next);
     const lean = aircraft ? turn * steer * 14 : state.steering * steer * Math.min(1, speed / 10) *
-      (ride === 'motorcycle' ? 19 : isRider(ride) ? 10 : -3.2);
+      (ride === 'jetski' ? 16 : ride === 'motorcycle' ? 19 : isRider(ride) ? 10 : -3.2);
     if (land) suspension(state, specs, road, Math.abs(before), Math.abs(state.speed), lean, dt);
     else {
       state.bank = moveToward(state.bank, lean, dt * 75);
-      state.tilt = moveToward(state.tilt, altitude ? -lift * 9 : 0, dt * 54);
+      const trim=ride==='jetski' ? -Math.min(5,speed*.27)*(1+.27*Math.sin(6*state.time)) : 0;
+      state.tilt = moveToward(state.tilt, altitude ? -lift * 9 : trim, dt * 54);
     }
     return;
   }
@@ -899,7 +987,7 @@ export function inverPriority(s) {
 
 function onWestApproach(v) {
   return v.x > gateX - 5 && v.x < 12 &&
-    (v.horizontal ? v.sign < 0 && Math.abs(v.z) < 8 : Math.abs(v.z) < 12);
+    (v.horizontal ? (v.sign < 0 || (v.x > eastStop && v.x < -37)) && Math.abs(v.z) < 8 : Math.abs(v.z) < 12);
 }
 
 const laneOffset = 2.74, bendStart = 6.95, halfPi = Math.PI / 2;
@@ -1062,7 +1150,8 @@ function trafficCrash(v, hit, state) {
     state.collision = { kind: 'vehicle', at: state.time, x: (v.x + hit.x) / 2, z: (v.z + hit.z) / 2,
       otherId: hit.id ?? hit.vehicleId, speed: closing, wreck: first || second };
   }
-  if (distance(state, v) < 25) state.disturbance = { x: v.x, z: v.z, at: state.time, kind: 'crash' };
+  if (distance(state, v) < 25) state.disturbance = { x: v.x, z: v.z, at: state.time,
+    kind: 'crash', ambient: !(hit===state.parked && state.inCar) };
 }
 
 // Two opposing lanes per road, with a bounded pool. A car can only be recycled
@@ -1191,7 +1280,13 @@ export function createTraffic() {
         blocked(state.parked, 2, types[state.rideType].axle) && state.altitude <= 3.5;
       const roadClosed = state.film?.scene==='inver' && horizontal && Math.abs(v.z)<8 &&
         (gateX-v.x)*sign>=0 && (gateX-v.x)*sign<=ahead+5;
-      const stop = roadClosed || (!risk && (pedestrian || offerRide)) || trafficLight || obstructions || planned?.end;
+      // From the garage Milo has to cross the eastbound lane before
+      // turning west. A van spawned outside the junction can reach the
+      // turn mid-arc even on a green signal. Reserve the same stop line
+      // used at spawn until the player has actually cleared the crossing.
+      const mergeGap=priority && state.x>homeCar.x-mergeLength && horizontal && sign>0 &&
+        !v.bend && Math.abs(v.z)<8 && v.x<=eastStop ? eastStop-v.x : Infinity;
+      const stop = roadClosed || mergeGap<=ahead || (!risk && (pedestrian || offerRide)) || trafficLight || obstructions || planned?.end;
       const cruise = Math.min(v.cruise * (1 - v.damage * .004) * (state.weather === 'rain' ? .91 : 1),
         planned || v.bend ? 5.8 : Infinity);
       v.braking = !!stop || v.speed > cruise + 1;
@@ -1203,6 +1298,10 @@ export function createTraffic() {
         if (v.argument) continue;
       }
       let stepLength = v.speed * step;
+      if(stepLength>mergeGap){
+        stepLength=mergeGap;
+        v.speed=0;
+      }
       // Attentive drivers also emergency-brake for a sudden step into
       // their lane. Impatient drivers in the adult campaign can hit Mina.
       if(!risk && pedestrian && !v.bend) {

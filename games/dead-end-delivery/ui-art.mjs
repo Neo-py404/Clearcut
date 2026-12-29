@@ -1,5 +1,8 @@
 // Original geometric line icons. Keep every button's accessible label in the DOM.
 const icons = {
+  gear: 'M9.5 2h5l.6 2.8 2 .9 2.4-1.3 2.4 4.2-2.1 1.9v3l2.1 1.9-2.4 4.2-2.4-1.3-2 .9-.6 2.8h-5l-.6-2.8-2-.9-2.4 1.3-2.4-4.2 2.1-1.9v-3L2.1 8.6l2.4-4.2 2.4 1.3 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0z',
+  reset: 'M3 5v6h6M3.4 10a9 9 0 1 1 1.8 8',
+  check: 'M4 12l5 5L20 6',
   anchor: 'M12 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0 0v13M8 11h8m-13 2q1 8 9 8t9-8m-3 2 3-2 1 4M6 15l-3-2-1 4',
   radio: 'M4 7h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V9q0-2 2-2zm0 0 14-5M6 11h12m-4-1v2m-8 4h4m-4 2h4m7-4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z',
   back: 'M20 12H4m7-7-7 7 7 7',

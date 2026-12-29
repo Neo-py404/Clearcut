@@ -1,0 +1,81 @@
+/* The transparent half of the modal shows the existing 3D renderer. */
+#game:has(#menu.fitting) #hud { visibility:hidden }
+#menu.fitting[open] {
+  --wear-width:clamp(315px,43vw,530px);
+  --wear-gap:clamp(8px,1.5vw,22px);
+  padding:max(68px,env(safe-area-inset-top)) max(env(safe-area-inset-right),var(--wear-gap))
+    max(var(--wear-gap),env(safe-area-inset-bottom)) max(var(--wear-gap),env(safe-area-inset-left));
+  position:fixed; inset:0; width:100%; max-width:none; height:100dvh; max-height:none;
+  margin:0; border:0; box-sizing:border-box; border-radius:0; box-shadow:none;
+  background:linear-gradient(90deg,#060a1cbf,transparent 74%);
+}
+#menu.fitting::backdrop { background:transparent }
+#menu.fitting .status-strip { display:none }
+#menu.fitting .phone-bar {
+  width:var(--wear-width); box-sizing:border-box; padding:10px 16px;
+  background:#1a2140f5; border-radius:18px 18px 0 0; border:1px solid #ffffff25;
+}
+#menu.fitting .phone-bar h1 { font-size:clamp(1.15rem,2vw,1.55rem); color:#fff2d1 }
+#menu.fitting #menu-body {
+  flex:1; display:grid; grid-template-columns:var(--wear-width) 1fr; grid-template-rows:minmax(0,1fr);
+  padding:0; overflow:hidden;
+}
+.wear-panel {
+  min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr) auto auto;
+  gap:12px; padding:16px; border-radius:0 0 18px 18px;
+  background:linear-gradient(165deg,#1a2140f5,#090e24fa); border:1px solid #ffffff25; border-top:0;
+}
+.wear-tabs,.wear-grid { display:grid; gap:8px; min-width:0 }
+.wear-grid { grid-template-columns:repeat(3,1fr); grid-auto-rows:minmax(91px,1fr); overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
+.wear-tabs { grid-template-columns:repeat(4,1fr) }
+.wear-panel canvas,.wear-receipt canvas { image-rendering:pixelated; width:48px; height:48px; object-fit:contain; flex-shrink:1; min-height:24px }
+.wear-tabs canvas { width:30px; height:30px }
+#menu.fitting .wear-panel .game-button {
+  display:flex; min-width:0; flex-direction:column; align-items:center; justify-content:center;
+  gap:4px; padding:6px 2px; min-height:44px; line-height:1.15; white-space:normal;
+  font-size:clamp(.76rem,1.35vw,.94rem); border-radius:12px; box-shadow:none;
+}
+#menu.fitting .wear-panel [aria-pressed=true] {
+  background:#17504f; border-color:#63f3d8; color:#f9fffd; box-shadow:inset 0 0 0 1px #63f3d8;
+}
+.wear-grid small { color:#ffcd67; font-size:.83rem; font-weight:800 }
+.wear-grid .wearing small { color:#61f2da }
+.wear-record { display:flex; justify-content:space-between; align-items:center; font-weight:800; color:#63efcf }
+.wear-record strong { font-size:1.06rem; color:#fff1d6 }
+#menu.fitting .wear-action .game-button { width:100%; flex-direction:row; font-size:1rem; gap:8px }
+.wear-stage { position:relative; min-height:0; min-width:0; touch-action:none; cursor:grab; user-select:none }
+.wear-stage:active { cursor:grabbing }
+.wear-turns,.wear-receipt {
+  position:absolute; left:50%; transform:translateX(-50%); display:flex; align-items:center; justify-content:space-between;
+}
+.wear-turns { bottom:0; width:min(84%,300px) }
+.wear-turns .game-button { border-radius:50%; padding:0; width:48px; height:48px; font-size:1.65rem; background:#0c1436f0 }
+.wear-receipt:not([hidden]) {
+  top:0; background:#0c1436f7; color:#71fbd7; font-weight:900; padding:6px 12px;
+  white-space:nowrap; border-radius:14px; border:1px solid #71fbd7; gap:8px;
+}
+.wear-receipt[hidden] { display:none }
+@media(prefers-reduced-motion:no-preference) {
+  .wear-receipt:not([hidden]) { animation:wear-sold .32s ease-out }
+  @keyframes wear-sold { from { opacity:0;transform:translate(-50%,18px) scale(.83) } }
+}
+@media(max-height:560px), (max-width:685px) {
+  #menu.fitting[open] { --wear-width:min(54vw,355px); --wear-gap:7px; padding-top:max(54px,env(safe-area-inset-top)) }
+  #menu.fitting .phone-bar { padding:4px 8px }
+  #menu.fitting .wear-tabs .game-button { flex-direction:row; font-size:.76rem; min-height:41px; gap:1px }
+  .wear-panel { gap:6px; padding:6px }
+  .wear-tabs,.wear-grid { gap:5px }
+  .wear-tabs canvas { width:21px; height:21px }
+  .wear-grid { grid-auto-rows:minmax(78px,1fr) }
+  .wear-grid canvas,.wear-receipt canvas { width:32px; height:32px }
+  .wear-turns .game-button { width:44px; height:44px }
+  .wear-turns { width:94% }
+}
+@media(max-aspect-ratio:4/5) {
+  #menu.fitting[open] { --wear-width:100%; background:linear-gradient(0deg,#080b1c,transparent 60%) }
+  #menu.fitting #menu-body { grid-template-columns:1fr; grid-template-rows:minmax(0,1fr) minmax(234px,43%) }
+  .wear-stage { grid-row:1 }
+  .wear-panel { border-radius:13px; border-top:1px solid #ffffff25 }
+  #menu.fitting .phone-bar { border-radius:13px }
+  .wear-turns { bottom:6px }
+}

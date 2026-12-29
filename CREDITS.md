@@ -12,6 +12,8 @@ The city, dialogue, original score, pixel lettering and six tracks on the Nachts
 
 [Caminandes · Gran Dillama](https://www.caminandes.com/) © Blender Foundation, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The tablet edition compresses picture and audio. That edition of the film is distributed under the same licence.
 
+[Spring (2019)](https://studio.blender.org/projects/spring/pages/about/) by Andy Goralczyk, © Blender Foundation. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Original movie](https://commons.wikimedia.org/wiki/File:Spring_-_Blender_Open_Movie.webm) resized to 960 × 402 and encoded as H.264/AAC. Full film and original credits retained.
+
 ## Books
 
 Project Gutenberg editions, including the original headers and licence notices. [Die Verwandlung](https://www.gutenberg.org/ebooks/22367) by Franz Kafka, [Der Schimmelreiter](https://www.gutenberg.org/ebooks/74008) by Theodor Storm and [Wilhelm Tell](https://www.gutenberg.org/ebooks/77182) by Friedrich Schiller.

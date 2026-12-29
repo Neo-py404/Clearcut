@@ -32,7 +32,8 @@
   display:flex;gap:8px;align-items:center;
 }
 #story-film h2,#story-film p {
-  position:absolute;text-align:center;max-width:92vw;margin:0; text-shadow:0 2px 5px #03081a;
+  position:absolute;text-align:center;max-width:92vw;margin:0;text-wrap:balance;
+  text-shadow:0 2px 5px #03081a;
 }
 #story-film h2 {
   top:max(7%,calc(var(--top) + 55px));color:#ffd886;
@@ -40,24 +41,48 @@
   padding:.4em .8em;background:#0b1023cf;letter-spacing:.055em;
 }
 #story-film p {
-  bottom:max(6%,env(safe-area-inset-bottom));padding:.48em .82em;
-  font-weight:650;line-height:1.42;font-size:clamp(17px,2.1vw,32px);
-  background:#080c1fe6;border-radius:5px;
+  bottom:max(5%,env(safe-area-inset-bottom));padding:.34em .68em;
+  font-weight:650;line-height:1.31;
+  font-size:calc(var(--caption-size) + clamp(0px,2.1vw - 1rem,1rem));
+  background:var(--caption-bg);border-radius:5px;
 }
 .spoken-key {color:#ffd276;font-weight:850}
 @media (max-width:540px) {
-  #story-film h2 {top:23%;font-size:12px}
-  #story-film p {bottom:18%}
+  #story-film h2 {font-size:12px}
   #story-film div {gap:3px}
   #story-film button {font-size:12px;padding:4px 7px}
-  .game:has(#story-film:not([hidden])) .study-return {font-size:12px;padding:4px 7px}
+}
+/* Keep both lines near the 9:4 picture when tall screens have wide letterboxes. */
+@media (min-height:520px) and (max-aspect-ratio:1/1) {
+  #story-film h2 {top:auto;bottom:calc(50% + 22.222vw + 1.25em)}
+  #story-film p {bottom:auto;top:calc(50% + 22.222vw + .75em)}
 }
 @media (max-height:490px) {
-  #story-film h2 {top:var(--top);font-size:11px}
-  #story-film p {font-size:16px;bottom:3%}
+  #story-film p {font-size:clamp(14px,var(--caption-size),22px);bottom:max(3%,env(safe-area-inset-bottom))}
   #story-film button {font-size:12px}
 }
-@media(max-height:490px) and (max-width:640px) {#story-film h2{display:none}}
+@media(max-width:540px),(max-height:490px) {
+  .game:has(#story-film:not([hidden])) #study-return {
+    width:122px;max-width:39vw;font-size:12px;line-height:1.15;padding:4px 7px;gap:5px;
+  }
+  .game:has(#story-film:not([hidden])) #study-return::after {content:none}
+}
+/* At phone height give the heading the space between the two controls.
+   Its width follows the actual Pause / Skip group, including protected clips. */
+@media (max-height:490px) and (min-width:480px) {
+  #story-film:not([hidden]) {
+    grid-template-columns:calc(var(--side) + 130px) minmax(0,1fr) max-content;
+    grid-template-rows:var(--top) max-content minmax(0,1fr);
+  }
+  #story-film video,#story-film canvas {grid-area:1/1/-1/-1}
+  /* In WebKit a playing video otherwise paints over static grid items. */
+  #story-film h2,#story-film div {position:relative;inset:auto;z-index:1}
+  #story-film h2 {
+    grid-area:2/2;max-width:100%;font-size:11px;
+    padding:.3em .5em;border-radius:4px;
+  }
+  #story-film div {grid-area:2/3;margin:0 max(var(--side),env(safe-area-inset-right)) 0 8px}
+}
 #mouse-view[aria-pressed=true] {background:#ffe192;color:#121428}
 @media (hover:hover) and (pointer:fine) {
   .mouse-play .move-group {opacity:.32;transition:opacity .2s}
@@ -192,7 +217,7 @@ button.pack-slot {cursor:pointer;touch-action:manipulation}
 #cutaway b, #cutaway span {display:block; padding:5px 9px; font-weight:750}
 #cutaway b {text-transform:uppercase; font-size:11px; letter-spacing:.095em; color:#8dffda}
 #cutaway b::before {content:'▶'; font-size:.82em; padding-right:7px}
-#cutaway span {overflow-wrap:anywhere}
+#cutaway span {overflow-wrap:anywhere;font-size:clamp(12px,var(--caption-size) * .8,18px)}
 @media(prefers-reduced-motion:no-preference){
   #cutaway:not([hidden]) {animation:aside-in 125ms ease-out}
 }

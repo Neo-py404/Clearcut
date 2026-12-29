@@ -52,8 +52,9 @@ export function nearbyGames(state) {
   if (state.inCar || state.onTrain || state.swimming || state.climb || state.onRoof || state.altitude>2) return [];
   const local=state.interior?.startsWith('b:licht:')?buildingFor(state.interior)?.kind:null;
   const sisterVenue=['arcade','cinema','gym'].includes(local)?local:null;
-  return sideGames.filter(g=>state.interior ? inside[g.venue]===state.interior || sisterVenue===g.venue :
-    Math.hypot(state.x-g.x,state.z-g.z)<=(['sports','beach','playground'].includes(g.venue) ? 15 : 8));
+  return sideGames.filter(g=>!(g.venue==='bank'&&state.film?.scene==='evade') &&
+    (state.interior ? inside[g.venue]===state.interior || sisterVenue===g.venue :
+    Math.hypot(state.x-g.x,state.z-g.z)<=(['sports','beach','playground'].includes(g.venue) ? 15 : 8)));
 }
 export function loadSideGames(saved) {
   const load=(name,max)=>Object.fromEntries(sideGames.map(({id})=>{

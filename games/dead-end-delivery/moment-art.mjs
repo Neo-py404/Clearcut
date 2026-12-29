@@ -493,8 +493,17 @@ export function perform(b,a){
     case 'dash-bag':case 'check-bag':{
       const grip=ease((1-t)/.13);
       arm(1,-.13-.21*drive,-.43,.36,-.13,grip);
+      if(a.unmask!=null){
+        // The free hand catches the brow, peels the hood back and drops
+        // to the shoulder. The other hand stays on the case throughout.
+        const pull=ease((t-.21)/.34),follow=ease((t-.54)/.25);
+        const reach=ease(t/.19)*ease((.94-t)/.21);
+        arm(-1,-1.59-1.47*pull+.77*follow,-1.81+1.22*pull-1.08*follow,.16+.06*follow,.12,reach);
+        head.pitch+=.34*reach;
+        head.roll-=.14*pull*reach;
+      }
       if(act==='dash-bag'){
-        arm(-1,-1.73,-1.17,.41,.49);
+        if(a.unmask==null)arm(-1,-1.73,-1.17,.41,.49);
         head.pitch-=.27*power;bow(.12*drive);
       }else{
         head.yaw+=1.18*power;chest.yaw+=.53*draw;
@@ -551,6 +560,27 @@ export function perform(b,a){
       both(-1.62+1.09*drive,-.14-1.27*drive,.14,.27);
       chest.yaw+=(act==='drag'?-.7:.33)*drive;
       bow((act==='tug'?.72:.44)*impact-.34*drive);break;
+    case 'clasp':{
+      const lock=ease((t-.09)/.18)*ease((.81-t)/.18),lower=pulse(t,.46,.72,.98);
+      const effort=Math.sin(23*t)*lock;
+      arm(1,-1.51+.18*lower,-.51-1.25*lock,.18,-.86,lock);
+      arm(-1,-1.17+.16*lower,-1.09,-.31,.51,lock);
+      chest.yaw+=(-.34+.09*effort)*lock;
+      chest.roll+=.12*effort;
+      bow(.33*impact+.52*lower-.14*lock);
+      bend(.36*lock+.47*lower,1);bend(.28*lock+.28*lower,-1);
+      head.pitch+=.32*lock;break;
+    }
+    case 'struggle':{
+      const strain=ease((t-.16)/.12)*ease((.74-t)/.22);
+      const twist=Math.sin(t*26)*strain;
+      head.yaw+=twist*.54;
+      chest.roll+=.23*twist;
+      bow(-.24*strain+.26*twist);
+      both(-.77-.36*twist,-1.85,.13,.38,strain);
+      bend(.56*strain,1);bend(.23*strain,-1);
+      break;
+    }
     case 'hook': case 'snatch':
       arm(1,.12-1.68*impact,-1.36+1.18*impact,.82-.99*impact,-.36);
       arm(-1,-.69,-1.62,.07,.47);
@@ -634,6 +664,12 @@ export function perform(b,a){
     case 'wipe':arm(1,-1.71,-1.26,-.41+.61*draw,-.2);bow(.17*drive);break;
     case 'water':arm(1,-1.18,-.61,.23+.42*wave);bow(.46*drive);head.pitch+=.35*draw;break;
   }
+  if(a.performance.grip){
+    const reach=pulse(t,.035,a.performance.grip,a.performance.grip+.26);
+    bend(.39*reach);bend(.23*reach,-1);bow(.24*reach);
+    arm(1,-1.23,-.13,.05,-.12,reach);
+    head.pitch+=.27*reach;
+  }
   if(a.performance.transfer){
     // Meet at the centre of the line of action. The old holder lets go
     // on the same frame that the other character closes their hand.
@@ -670,6 +706,10 @@ export function perform(b,a){
     }
     if(act==='unfold'||act==='read'||act==='open-pay'&&t<.56)b.cueItem.pitch-=.54;
     if(act==='count'||act==='inspect')b.cueItem.yaw=.35*wave;
+    if(act==='sling'){
+      b.cueItem.pitch-=.41*drive;
+      b.cueItem.roll=-.33*Math.sin(t*tau);
+    }
     if(act==='turn-disc'){
       b.cueItem.roll=tau*.62*drive;
       b.cueItem.yaw=.63*wave;
@@ -911,11 +951,11 @@ export function handheld({joint,box,bevel},prop){
     case 'coin':case 'crest':
       bevel(0,.092,.02,.161,.163,.034,gold);box(0,.09,.047,.074,.079,.024,prop==='coin'?white:blue);break;
     case 'bag':case 'parcel':case 'supply':
-      bevel(-.062,.043,.046,.414,.266,.241,prop==='bag'?ink:prop==='supply'?green:0xb57a49);
+      bevel(-.062,.043,.046,.414,.266,.241,prop==='bag'?0x287067:prop==='supply'?green:0xb57a49);
       box(-.07,.05,.044,.077,.282,.251,gold);box(.064,.073,.176,.108,.06,.014,white);
       if(prop==='bag'){
         for(const k of [-1,1]){
-          box(-.06+k*.117,.04,.046,.039,.29,.263,0x38646a);
+          box(-.06+k*.117,.04,.046,.039,.29,.263,ink);
           box(-.06+k*.076,.203,.051,.035,.097,.034,ink);
           box(-.06+k*.117,.064,.185,.041,.054,.018,gold);
         }
@@ -980,6 +1020,22 @@ export function directFigures(frame,figures,player){
       player.heading+=Math.atan2(Math.sin(delta),Math.cos(delta))*frame.amount;
     }
     player.performance={act:shot.act,t:door&&shot.lens!=='saddle'?Math.min(1,t/.69):t};
+    if(shot.grip)player.performance.grip=shot.grip;
+    if((shot.id==='front-exit'||shot.id==='alley')&&t<.94){
+      player.mask=1;
+      player.unmask=ease((t-.2)/.61);
+    }
+    if(shot.id==='spotter'){
+      player.pose='phone';
+      player.atEar=true;
+      player.phoneMix=ease(t/.21)*ease((1-t)/.22);
+    }
+    if(shot.id==='blind-side'&&i>=0&&Number.isFinite(player.x)&&Number.isFinite(player.z)){
+      const approach=ease(t/.23)*ease((1-t)/.29);
+      const step=Math.max(0,frame.d-.41)*approach;
+      player.x+=Math.sin(m.heading)*step;
+      player.z+=Math.cos(m.heading)*step;
+    }
     if(shot.id==='sink'&&m.partner&&Number.isFinite(player.x)&&Number.isFinite(player.z)){
       const lean=Math.min(.32,Math.max(0,frame.d-.89))*ease(t/.17)*ease((.63-t)/.24);
       player.x+=Math.sin(m.heading)*lean;
@@ -1006,13 +1062,21 @@ export function directFigures(frame,figures,player){
       if(t>.44&&t<.91)player.cueProp=shot.prop;
     }else if(shot.act==='open-pay'){
       if(t>.04&&t<.93)player.cueProp=t<.56?'letter':'cash';
-    }else if(shot.prop&&!shot.speakerProp&&!motes.has(shot.prop)){
-      const wait=shot.prop==='wallet'||shot.prop==='cash'?.31:shot.prop==='file'&&shot.id==='found-file'?.28:.04;
-      if(t>wait&&t<(shot.act==='crumple'?.74:.94))player.cueProp=shot.prop;
+    }else if(shot.prop&&!shot.speakerProp&&!motes.has(shot.prop)&&!player.atEar){
+      const wait=shot.grip??(shot.prop==='wallet'||shot.prop==='cash'?.31:shot.prop==='file'&&shot.id==='found-file'?.28:.04);
+      if(t>=wait&&t<(shot.act==='crumple'?.74:.94))player.cueProp=shot.prop;
+      if(player.cueProp==='bag')player.loot=false;
     }
   }
   if(i<0)return;
   const a={...figures[i],performance:{act:shot.partner,t}};
+  if(shot.id==='blind-side'){
+    // Keep the victim standing through the hold. Hand back to the regular
+    // fall rig at release, even though medical ownership changed on contact.
+    a.heading=m.heading;
+    if(t<.66)a.pose='idle';
+    else if(a.pose==='down')a.injuredAt=m.at+shot.seconds*.66;
+  }
   if(shot.speakerProp&&t>.06&&t<.94)a.cueProp=shot.prop;
   if((contact||a.local||shot.speakerProp||shot.chapter==='Zellenpost')&&!m.held&&a.pose!=='down'&&a.pose!=='sit'){
     const delta=m.heading+Math.PI-(a.heading||0);
@@ -1038,6 +1102,13 @@ export function directFigures(frame,figures,player){
     a.heading=m.heading+Math.PI;
     if(t<.67)a.pose='idle';
   }
+  if(shot.id==='street-call'&&a.pose!=='down'){
+    // A local witness turned to face Milo above. Keep the phone rig
+    // attached while they bring the receiver up and speak into it.
+    a.pose='phone';
+    a.atEar=true;
+    a.phoneMix=ease(t/.24);
+  }
   figures[i]=a;
 }
 
@@ -1055,10 +1126,13 @@ export function liveReactions(s,figures,player){
         !a.animal&&!a.protected&&!a.responder&&!a.family&&!a.teacher&&a.kind!=='medic');
       if(i<0)continue;
       const actor=figures[i];
+      // Later impacts can change the injury, never rewind a prone figure to
+      // its standing pose or turn it away from its crawl path.
+      if(actor.injuredAt<hit.at-.01 || actor.injuryCrawl)continue;
       const settled=actor.raidOfficer?ease((t-.14)/.6):0;
       const turn=Math.atan2(Math.sin(actor.heading-hit.heading),Math.cos(actor.heading-hit.heading));
       figures[i]={...actor,heading:hit.heading+(settled?turn*settled:0),injuredAt:hit.at,
-        injury:((s.graphicHits!==false&&hit.fragment)||(hit.height<.82?'leg':hit.height>1.41?'shoulder':'chest'))+(hit.side<0?'-':'+'),
+        injury:s.graphicHits===false?undefined:actor.injury||(hit.fragment||(hit.height<.82?'leg':hit.height>1.41?'shoulder':'chest'))+(hit.side<0?'-':'+'),
         performance:t<1?{act:'impact',t,impact:hit}:undefined};
     }
   }

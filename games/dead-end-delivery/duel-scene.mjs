@@ -1,7 +1,11 @@
-// Close-up voxel fighters and three Westkai arenas. Stage and all moving
-// geometry each use one draw call, sharing the city's graphics device.
+// The duel camera shares the city and its character rigs. Only a prison
+// match (or an isolated preview) needs a separate stage.
 import {Geometry} from './world.mjs';
 import {VoxelBatch} from './operation-cast.mjs';
+import {createCast} from './cast-art.mjs';
+import {playerFigure} from './scene-life.mjs';
+import {duelSite,stagePoint} from './duel-site.mjs';
+import {duelFocus} from './duel-core.mjs';
 
 const {sin,cos,PI}=Math;
 const ink=0x19192e,black=0x0f1429,mint=0x73ffdc,amber=0xffb445,cream=0xffefd3,red=0xff5244;
@@ -109,152 +113,139 @@ function stage(kind){
   return g;
 }
 
-const outfits={
-  hero:[0x2e3855,0x252840,0x4cb4b0,0xcb7654,0x903d38,0x2d1e2c],
-  street:[0x97434e,0x292237,0xffaf3b,0xf0a26d,0xb05643,0x532634],
-  police:[0x406096,0x232541,0x76d7ee,0xc9815e,0x8f473c,0x231d2c],
-  prison:[0xdd5937,0x993447,0xffd091,0xa95740,0x693142,0x2a1a28]
-};
-function fighter(batch,a,b,s,kind,still){
-  const hero=a===s.hero,sign=hero?1:-1;
-  const [coat,pants,trim,skin,shade,hair]=outfits[kind];
-  const scale=kind==='prison'?1.09:kind==='street'?1.04:1;
-  const fall=a.hp?0:smooth(s.fall/.54),win=a.hp&&s.outcome?smooth((s.fall-.17)/.53):0;
-  const t=s.time,attack=a.move&&a.move!=='dodge';
-  const p=attack?unit(a.age/a.wind):0;
-  const hold=1-smooth((a.age-a.wind-.045+s.fall)/.22);
-  const wind=sin(PI*unit(p/.97))**.75,extend=smooth((p-.6)/.4)*hold;
+// Animate the actual resident and the player's wardrobe, including their
+// accessories and proportions. Positive Z is forward in the city's rigs.
+export function strikePose(b,a,s,still) {
+  const {hips,chest,head}=b;
+  const hero=a===s.hero, direction=hero?1:-1;
+  const fall=a.hp?0:smooth(s.fall/.58), fold=sin(PI*fall);
+  const victory=a.hp&&s.outcome?smooth((s.fall-.16)/.48):0;
+  const attacking=a.move&&a.move!=='dodge';
+  const p=attacking?unit(a.age/a.wind):0;
+  const hold=1-smooth((a.age-a.wind-.062+s.fall)/.24);
+  const wind=sin(PI*unit(p/.95))**.82;
+  const reach=smooth((p-.61)/.39)*hold;
   const kick=a.move==='kick'||a.move==='sweep',hook=a.move==='hook';
-  const guard=a.guard?1:0,dodge=a.move==='dodge'?sin(PI*a.age/a.duration):0;
-  const stun=unit(a.stagger*4.8),step=a.walking*sin(a.stride);
-  const distance=Math.hypot(b.x-a.x,b.z-a.z)/scale;
-  const angle=attack?Math.atan2(a.dz,a.dx*sign):Math.atan2(b.z-a.z,(b.x-a.x)*sign);
-  const sweep=a.move==='sweep';
-  // The roundhouse loads on the far hip, then crosses the centre line.
-  const twist=sweep?wind*1.22-.28*extend:hook?-.37*wind:0;
-  const yaw=angle*.94+.075+twist,tx=cos(yaw)*sign,tz=sin(yaw);
-  const lean=fall*1.48+(.19*stun+.27*dodge+.11*wind+(kick?.31:-.22)*extend-.09-.05*guard)*(1-fall);
-  const lift=(still?0:.019*sin(t*5+sign))+.042*Math.abs(step);
-  const hips=mix(.91+lift-.085*guard-.13*stun-.19*dodge-.075*wind,.2,fall);
-  const transfer=extend*.135-.16*wind;
-  const cx=a.x+tx*(transfer-.29*fall),cz=a.z+tz*(transfer-.29*fall);
-  const point=(x,y,z)=>[cx+(x*tx-z*tz*sign)*scale,(hips+y)*scale,cz+(x*tz+z*tx*sign)*scale];
-  const box=(x,y,z,w,h,d,c,r=0)=>{
-    const u=cos(r),v=sin(r);
-    batch.box(...point(x,y,z),w*scale,h*scale,d*scale,c,[tx*u,v,tz*u,-tx*v,u,-tz*v,-tz*sign,0,tx*sign]);
-  };
-  const beam=(u,v,w,c)=>batch.beam(...point(...u),...point(...v),w*scale,c);
-  const torso=(x,y,z)=>[x*cos(lean)-y*sin(lean),x*sin(lean)+y*cos(lean),z];
-  const part=(x,y,z,...args)=>box(...torso(x,y,z),...args,lean);
-  // Ground contact shadows and each side's corner colour.
-  for(let i=-3;i<=3;i++)batch.box(a.x,.013,a.z+i*.093,(1.19+fall*.92)*Math.sqrt(1-i*i/13),.009,.095,0x2d2440);
-  if(!fall)batch.box(a.x,.022,a.z+.21,.45,.012,.047,hero?mint:red);
-  // Jacket, collar, shoulder panels and side zip.
-  part(0,.02,0,.37,.21,.49,pants);
-  part(0,.32,0,.42,.55,.54,coat);
-  part(0,.52,0,.39,.24,.61,coat);
-  part(.217,.32,0,.028,.52,.08,trim);
-  part(.01,.1,0,.435,.074,.55,black);
-  part(0,.63,0,.42,.113,.5,black);
-  part(-.18,.54,0,.23,.22,.55,coat);
-  if(hero){
-    part(-.269,.36,0,.176,.46,.51,0x255063);
-    part(-.278,.42,0,.177,.04,.515,trim);
-  }
-  // The eyes and cap brim stay readable in profile and three-quarter views.
-  part(.025,.825,0,.43,.416,.445,skin);
-  part(-.128,.84,0,.19,.455,.46,hair);
-  part(.24,.8,0,.086,.077,.163,skin);
-  part(.237,.725,0,.037,.031,.145,hair);
-  part(.047,.663,0,.38,.078,.445,shade);
-  for(const side of [-1,1]){
-    part(-.031,.81,.234*side,.096,.12,.047,shade);
-    part(.205,.863,.166*side,.09,.056,.133,cream);
-    part(.225,.86,.176*side,.058,.06,.07,black);
-    part(.2,.908,.159*side,.11,.038,.159,hair);
-    if(hero){
-      part(-.064,.87,side*.239,.065,.29,.052,ink);
-      part(-.063,.814,side*.257,.19,.203,.094,black);
-      part(-.063,.814,side*.307,.126,.132,.033,amber);
-      part(-.063,.814,side*.329,.088,.093,.021,0x723843);
-    }
-  }
-  if(hero||kind==='police'){
-    part(.027,1.007,0,.505,.123,.51,hero?red:0x28395b);
-    part(.047,1.088,0,.398,.065,.442,hero?0xd73345:coat);
-    part(.257,.954,0,.381,.049,.49,hero?0xc92c41:ink);
-    part(.289,1.018,0,.023,.072,.106,hero?cream:amber);
-  }else{
-    part(-.007,1.044,0,.47,.103,.486,hair);
-    part(.01,1.112,0,.371,.091,kind==='prison'?.135:.389,kind==='prison'?ink:hair);
-    part(.113,.683,0,.307,.113,.459,hair);
-    part(.032,.74,0,.115,.112,.457,hair);
-  }
-  for(const side of [-1,1]){
-    const active=side===(a.move==='cross'||a.move==='sweep'?-1:1);
-    const strike=active&&!kick?extend:0,load=active&&!kick?wind:0;
-    const raise=side===1?win:0;
-    const shoulder=torso(.02,.535,.324*side);
-    const reach=Math.min(1.01,Math.max(.41,distance-.585));
-    const fist=torso(mix(.362+.086*side,reach,strike)-.464*load-.23*raise-.13*guard-.31*fall,
-      .552+.092*side+.21*guard+(hook?.34:.16)*strike+(hook?-.28*load:0)+raise*.72-.25*stun-.51*fall,
-      side*(.275-.19*strike+.132*load-.064*guard+.265*fall));
-    const elbow=torso(.064+reach*.46*strike-.348*load,.241+.36*strike+.19*load+.577*raise,
-      side*(.358+.199*load-.18*strike+.099*fall));
-    beam(shoulder,elbow,.188,kind==='prison'?skin:coat);
-    beam(shoulder,shoulder.map((x,i)=>mix(x,elbow[i],.46)),.2,coat);
-    beam(elbow,fist,.145,kind==='police'?coat:skin);
-    beam(elbow,elbow.map((x,i)=>mix(x,fist[i],.36)),.163,hero?coat:trim);
-    box(...fist,.205,.184,.177,hero?ink:shade,lean);
-    box(fist[0]+.027,fist[1]+.027,fist[2],.171,.148,.193,hero?trim:skin,lean);
-    // Feet stay planted during a strike. The leading knee chambers first.
-    const thrust=active&&kick?extend:0,coil=active&&kick?wind:0;
-    const hip=[0,0,.133*side];
-    const fullKick=Math.min(1.42,distance-.375);
-    const planted=side*(Math.min(.297,distance*.23)+step*.27)-transfer;
-    const foot=[mix(planted,fullKick,thrust)+coil*.158+fall*.86,
-      .106-hips+Math.max(0,step*side)*.199+thrust*(sweep?1.38:1.05)+coil*.38+fall*.07,
-      side*(.185-.14*thrust)+(sweep?.34*thrust:0)];
-    const knee=[mix(.168+side*(.102+step*.151),fullKick*.6,thrust)+.279*coil+fall*.31,
-      (-hips+.11)*.48+.65*thrust+.54*coil+fall*(.11+.16*side),side*.162];
-    beam(hip,knee,.22,pants);beam(knee,foot,.188,pants);
-    box(...knee,.212,.195,.202,pants);
-    const tip=thrust*.8+fall*.92;
-    box(foot[0]+.043,foot[1],foot[2],.324,.18,.204,ink,tip);
-    box(foot[0]+.043+sin(tip)*.08,foot[1]-.072*cos(tip),foot[2],.343,.056,.211,cream,tip);
-    box(foot[0]+.065,foot[1]+.032,foot[2],.079,.047,.211,trim,tip);
-    if(!still&&active&&extend>.32&&(sweep||hook)){
-      const end=hook?fist:foot;
-      for(let i=1;i<=5;i++){
-        const t=i/6;
-        box(end[0]-.38*t*t,end[1]-.51*t,end[2]+.08,.082-t*.038,.041,.048,i<3?cream:amber);
-      }
-    }
+  const armSide=(a.move==='cross'||a.move==='sweep'?1:-1)*direction;
+  const step=a.walking*sin(a.stride);
+  const brace=a.guard?1:0, hit=unit(a.stagger*4.6);
+  // Pull the head and shoulders behind the back foot. A forward crouch
+  // would put the cap through an incoming fist at arm's length.
+  const slip=a.move==='dodge'?sin(PI*unit(a.age/a.duration))**.67:0;
+  const sway=still?0:sin(s.time*5+direction)*(1-fall);
+  const twist=kick?armSide*.46*reach:armSide*(.49*wind-.55*reach);
+  const upright=1-fall;
+  hips.y=mix(.767+.012*sway-.047*wind-.04*brace-.08*hit-.152*slip+.05*victory,.196,fall)-.075*fold;
+  hips.pitch=-1.47*fall;
+  hips.yaw=(twist*.43+.07*step-.11*direction)*upright;
+  hips.roll=direction*.057*slip;
+  hips.z=(.21*reach-.089*wind-.105*hit-.2*slip)*upright-.23*fall;
+  chest.y=.045;
+  chest.pitch=(.14+.027*sway+.09*brace-.58*slip-.41*hit+wind*.1+
+    (kick?-.37:hook?.04:.23)*reach-.19*victory)*upright+.28*fold;
+  chest.roll=(.105*wind*armSide-.14*twist-.11*hit+.16*slip)*upright;
+  chest.yaw=(twist*.73+.27*direction+.1*step)*upright;
+  head.pitch=-chest.pitch*.76+.046*brace-.15*hit+.06*slip+.19*fold;
+  // Open the face slightly towards the side camera. Recoil briefly
+  // turns the cheek towards it before the fighter refocuses.
+  head.yaw=-chest.yaw-hips.yaw-(.34+.29*hit)*direction*upright;
+  head.roll=-chest.roll*.6+.1*hit;
+  for(const side of [-1,1]) {
+    const arm=b['arm'+side],elbow=b['elbow'+side];
+    const thigh=b['thigh'+side],shin=b['shin'+side],foot=b['foot'+side];
+    const front=side===-direction,active=side===armSide;
+    const extend=!kick&&active?reach:0, pull=!kick&&active?wind:0;
+    const raise=front?victory:0;
+    // Half-turned guarding stance. Load behind the shoulder, then extend
+    // the elbow just before contact. The other fist stays near the chin.
+    const guard=-.54-(front?.19:0)-.28*brace-.05*sway;
+    arm.pitch=mix(guard+.54*pull+.15*slip+.39*hit+(kick?.55*reach:0),
+      (hook?-1.39:-1.58)-chest.pitch,extend)*upright-.49*fold-2.23*raise;
+    arm.roll=side*((.14+.31*pull+.15*hit+.22*kick*reach)*upright+.35*fall+.34*fold);
+    arm.yaw=-side*(.12+.19*extend+.12*brace);
+    elbow.pitch=mix(-1.61-.13*brace-.22*pull+.42*hit,hook?-.89:-.08,extend)*upright
+      -.33*fold+1.24*raise;
+    elbow.roll=-side*.18*(1-extend)*upright;
+    const coil=kick&&active?wind:0,thrust=kick&&active?reach:0;
+    const flex=(.38*wind+.36*hit+.72*slip+.19*brace);
+    const gait=step*side;
+    thigh.pitch=mix((front?-.58:-.035)-.48*flex+.43*gait+.04*victory-1.06*coil,
+      a.move==='sweep'?-2.21:-1.96,thrust)*upright-.68*fold;
+    thigh.roll=side*((.17+.12*slip+.19*thrust)*upright+.13*fall);
+    shin.pitch=mix((front?.52:.56)+flex+.26*Math.max(0,-gait)+.91*coil,
+      .2,thrust)*upright+1.02*fold;
+    foot.pitch=-(thigh.pitch+shin.pitch)*(.91-.84*thrust);
   }
 }
 
-export function createDuelScene({pc,app,canvas},kind,still){
+function participant(base,still) {
+  const actor={...base,emotion:'neutral',pose:'duel',gameGear:'none',speed:0,
+    counter:null,performance:null,cueProp:null,supply:null,tilt:0,bank:0};
+  const canBruise=(base.kind==='player'||base.adult===true)&&base.kind!=='child'&&!base.protected;
+  let fighter,match;
+  actor.duelPose=joints=>strikePose(joints,fighter,match,still);
+  return (a,b,s,y)=>{
+    fighter=a;match=s;
+    // Keep the hit mark on this local rig. A block costs no HP and
+    // should never add a bruise or create a patient in the street.
+    actor.injury=base.injury||(canBruise&&a.hp<a.max?'bruise':undefined);
+    actor.x=a.x;actor.y=y;actor.z=a.z;
+    actor.heading=a.move&&a.move!=='dodge'?Math.atan2(a.dx,a.dz):Math.atan2(b.x-a.x,b.z-a.z);
+    return actor;
+  };
+}
+
+export function createDuelScene({pc,app,canvas,profile,world},challenge,still){
+  const {kind,opponent}=challenge;
+  const site=world && kind!=='prison' && duelSite(profile,opponent,world.ambient);
+  const hero=participant(profile?playerFigure(profile):{id:'hero',kind:'player',variant:0},still);
+  const rival=participant(opponent || world?.people.find(a=>a.id==='cell-dario') ||
+    {id:'cell-dario',kind:'person',variant:4},still);
   const root=new pc.Entity('Westkai · Duell',app);
   app.root.addChild(root);
   const mat=new pc.StandardMaterial();
   mat.vertexColorGamma=true;mat.diffuse=new pc.Color(0,0,0);mat.emissive=new pc.Color(1,1,1);
   mat.emissiveVertexColor=true;mat.useLighting=false;mat.useSkybox=false;mat.useTonemap=false;
   mat.useFog=false;mat.cull=pc.CULLFACE_NONE;mat.update();
+  let cast,release;
+  function dispose(){
+    cast?.destroy();
+    root.destroy();
+    mat.destroy();
+    release?.();
+  }
   try{
     const camera=new pc.Entity('Kamera',app);
     root.addChild(camera);
-    camera.addComponent('camera',{clearColor:new pc.Color(.19,.19,.31),nearClip:.06,farClip:111,fov:36});
-    stage(kind).render(pc,app,root,'Schauplatz',mat);
-    const batch=new VoxelBatch(pc,app,root,mat,'Duell',320);
+    camera.addComponent('camera',{clearColor:site?world.camera.camera.clearColor:new pc.Color(.19,.19,.31),
+      nearClip:.1,farClip:site?370:111,fov:36});
+    if(site) {
+      release=world.stageDuel(site,opponent.id);
+      root.setPosition(site.x,0,site.z);
+      root.setLocalEulerAngles(0,site.yaw*180/PI,0);
+    }else stage(kind).render(pc,app,root,'Schauplatz',mat);
+    cast=createCast(pc,app,root,mat,Geometry);
+    const batch=new VoxelBatch(pc,app,root,mat,'Duell',80);
     let flash;
     function draw(s){
       const {hero:a,rival:b,time}=s;
-      fighter(batch,a,b,s,'hero',still);fighter(batch,b,a,s,kind,still);
+      const ay=site?stagePoint(site,a.x,a.z).y:0,by=site?stagePoint(site,b.x,b.z).y:0;
+      const middle=(ay+by)/2;
+      cast.update([hero(a,b,s,ay),rival(b,a,s,by)],time,{x:0,y:2,z:5});
+      for(const f of [a,b]){
+        if(!f.hp)continue;
+        const y=(f===a?ay:by)+.028;
+        const color=f===a?mint:red;
+        for(let i=0;i<6;i++){
+          const k=.4+i*.39;
+          batch.beam(f.x+.55*cos(k),y,f.z+.405*sin(k),f.x+.55*cos(k+.39),y,f.z+.405*sin(k+.39),.03,color);
+        }
+      }
       for(const e of s.events){
         if(!['hit','block','parry'].includes(e.type))continue;
         const target=e.type==='parry'?a:e.hero?b:a;
         flash={time,x:target.x+(target===a?.265:-.265),z:target.z+.31,
-          y:e.move==='kick'?1.18:1.56,
+          y:(target===a?ay:by)+(['kick','sweep'].includes(e.move)?1.09:1.45),
           color:e.type==='hit'?amber:mint,strong:e.damage>=16};
       }
       if(flash&&time<flash.time)flash=null;
@@ -266,19 +257,37 @@ export function createDuelScene({pc,app,canvas},kind,still){
           batch.beam(x+cos(r)*k,y+sin(r)*k,z,x+cos(r)*l,y+sin(r)*l,z,.036*(1-phase),i%2?color:cream);
         }
       }
-      if(kind==='police'&&!still)batch.box(.1+.32*Math.sign(sin(time*9)),1.58,-2.832,.48,.078,.04,cream);
+      if(!site&&kind==='police'&&!still)batch.box(.1+.32*Math.sign(sin(time*9)),1.58,-2.832,.48,.078,.04,cream);
+      if(!still && a.move==='dodge'){
+        const f=unit(a.age/a.duration), arc=sin(f*PI);
+        for(let i=0;i<6;i++){
+          const x=a.x-.21+.023*i,y=ay+1.15+i*.088,z=a.z-.21;
+          batch.beam(x,y,z,x+(.32+.047*i)*arc,y+.31*arc,z,.019*arc,i%2?cream:mint);
+        }
+      }
       batch.send();
       const aspect=canvas.width/Math.max(1,canvas.height);
       const end=smooth(s.fall/.57);
-      const height=Math.max(4.08,(b.x-a.x+2.52+end*.61)/aspect+Math.abs(b.z-a.z)*.33);
-      const zoom=still||aspect<1.2?0:end*.28;
+      const height=Math.max(3.86+Math.abs(by-ay),(b.x-a.x+2.35+end*.61)/aspect+Math.abs(b.z-a.z)*.33);
+      const focusWeight=still?0:duelFocus(s);
+      const zoom=still||aspect<1.2?0:end*.28+focusWeight*.32;
       const shake=!still&&flash?.strong&&phase<.54&&phase>=0?.054*(1-phase)*cos(phase*28):0;
       const cx=(a.x+b.x)/2+end*(a.hp?.377:-.377),cz=(a.z+b.z)/2;
-      const focus=Math.max(-.24,Math.min(.24,(b.z-a.z)*.14));
-      const distance=height*1.52-zoom;
-      camera.setPosition(cx+shake-focus*distance,1.65+shake,cz+distance);
-      camera.lookAt(cx,1.01,cz);
+      const focus=Math.max(-.17,Math.min(.17,(b.z-a.z)*.14-.105*focusWeight));
+      if(site){
+        const distance=site.eye-zoom;
+        const target=stagePoint(site,cx,cz);
+        const sight=middle+Math.min(site.ceiling,1.76)+shake;
+        const x=cx*.72+shake-focus*distance,z=cz*.7+distance;
+        camera.camera.fov=Math.atan(height/(2*(z-cz+zoom)))*360/PI;
+        camera.setLocalPosition(x,sight,z);
+        camera.lookAt(target.x,middle+.974,target.z);
+      }else{
+        camera.setPosition(cx+shake-focus*height*1.52,1.65+shake,cz+height*1.52-zoom);
+        camera.lookAt(cx,.974,cz);
+      }
     }
-    return {draw,destroy(){root.destroy();mat.destroy();}};
-  }catch(error){root.destroy();mat.destroy();throw error;}
+    return {draw,destroy:dispose,place:site?.name,
+      streetPosition:fighter=>site?stagePoint(site,fighter.x,fighter.z):null};
+  }catch(error){dispose();throw error;}
 }

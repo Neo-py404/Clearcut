@@ -9,9 +9,19 @@ export function scaleFootStick(controls) {
   // remaining travel so the first millimetres above it start from rest.
   const magnitude = Math.hypot(controls.moveX,controls.moveY);
   if (magnitude) {
-    const gain = Math.max(0,magnitude-.12)/(.88*magnitude);
-    controls.moveX *= gain;
-    controls.moveY *= gain;
+    // A long push commonly lands a few pixels away from the stick's axis.
+    // Keep deliberate diagonals intact and ease out of the straight lane.
+    const x=controls.moveX/magnitude,y=controls.moveY/magnitude;
+    const soften=v=>{
+      if(magnitude<.5||Math.abs(v)>=.21)return v;
+      const t=Math.max(0,(Math.abs(v)-.067)/.143);
+      const blend=Math.min(1,(magnitude-.5)*4);
+      return v*(1-blend*(1-t*t*(3-2*t)));
+    };
+    const u=soften(x),v=soften(y);
+    const gain=Math.max(0,magnitude-.12)/(.88*Math.hypot(u,v));
+    controls.moveX=u*gain;
+    controls.moveY=v*gain;
   }
 }
 

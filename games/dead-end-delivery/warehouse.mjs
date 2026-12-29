@@ -1,5 +1,6 @@
 // Story encounter in the actual Kanalhof room. No ambient tenants or cloned
 // second play space. Coordinates use the room's entrance as the local origin.
+import { injureHero } from './injuries.mjs';
 import { roomLayout } from './premises.mjs';
 import { recordDispatch, storyInsert } from './story-player.mjs';
 import { reportIncident } from './living.mjs';
@@ -26,18 +27,19 @@ export function loadRaid(data,time) {
 
 function officer(s,index,down) {
   const age=elapsed(s);
-  const walk=down?(s.film.raid.drops?.[index]??1):clip((age-.86)/2.64);
+  const walk=down?(s.film.raid.drops?.[index]??1):clip((age-.86)/1.84);
   const side=index===0?-1:1;
   const fallAge=down?age+(s.film.raid.hits-index-1)*4:0;
   const slip=clip((fallAge-.14)/.6),settled=slip*slip*(3-2*slip);
   const x=side*(.065+walk*walk*.96+settled*(1-walk)*.411);
   const z=doorZ-.55+walk*1.76+settled*(1-walk)*(.22+index*.206);
-  const firing=!down&&age>=6.35&&age<6.62;
+  const firedAt=s.film.raid.shotAt;
+  const firing=!down&&Number.isFinite(firedAt)&&s.time-firedAt<.36;
   return {id:'kanal-'+index,name:squad[index],kind:'police',role:'Streife',variant:index?5:2,
     visible:true,adult:true,interior:refuge,unit:'',y:.05,x,z,raidOfficer:true,
     heading:down?-side*(.194+.43*walk):Math.atan2(s.x-x,s.z-z),
     emotion:down?'tired':'angry',emotionAge:Math.max(0,age-.86),
-    pose:down?'down':walk<1?'walk':firing?'shoot':'aim',speed:walk<1?1.6:0,
+    pose:down?'down':walk<1?'run':firing?'shoot':'aim',speed:walk<1?2.8:0,
     injuredAt:down?s.time-Math.max(0,fallAge):undefined,
     gameGear:down?'none':'pistol'};
 }
@@ -48,6 +50,19 @@ export function warehouseCast(s) {
   }
   s.customCast=true;
   if(s.warehouseAfter)return s.warehouseAfter;
+  if(s.film.scene==='hideout') {
+    // Keep the same actors throughout the exchange so a conversation or
+    // a gesture never loses its target on the next simulation tick.
+    if(!s.canalCrew)s.canalCrew=[
+      ['kira-garage','Kira',0,3.22,6,'talk'],
+      ['tobi-garage','Tobi',-3.1,1.51,1,'phone'],
+      ['canal-driver','Mara',3.04,1.87,4,'read']
+    ].map(([id,name,x,z,variant,pose])=>({id,name,x,z,y:.04,variant,pose,adult:true,kind:'person',
+      interior:refuge,unit:'',role:'Kanalhof',visible:true,storyActor:true,personality:'aufmerksam',
+      heading:Math.atan2(-x,.12-z),emotion:'neutral',emotionAge:0,speed:0}));
+    return s.canalCrew;
+  }
+  if(s.canalCrew)delete s.canalCrew;
   if(s.film.scene!=='raid'||!s.film.raid)return [];
   const {hits}=s.film.raid;
   const actors=squad.slice(0,hits).map((_,i)=>officer(s,i,true));
@@ -78,7 +93,7 @@ export function takePosition(s) {
   s.speed=0;
   s.saveDue=true;
   if(first) {
-    s.heading=Math.PI;
+    s.heading=Math.atan2(-s.x,doorZ-s.z);
     s.film.raid={hits:0,drops:[],at:s.time,warned:false,fired:false};
     storyInsert(s,'knock');
   }else cut(s,'supply');
@@ -93,7 +108,8 @@ export function respondToShot(s,actor) {
     return true;
   }
   if(actor.id!=='kanal-'+raid.hits)return true;
-  raid.drops[raid.hits]=clip((elapsed(s)-.86)/2.64);
+  raid.drops[raid.hits]=clip((elapsed(s)-.86)/1.84);
+  delete raid.shotAt;
   // The next silhouette steps in sooner on an airborne hit. There is still
   // a second manual shot to make.
   const overlap=s.leap&&raid.hits===0 ? .628 : 0;
@@ -103,7 +119,7 @@ export function respondToShot(s,actor) {
   s.film.bloodless=false;
   s.saveDue=true;
   reportIncident(s,actor.name,'Einsatz im Kanalhof',3);
-  notice(s,raid.hits===1?'Da ist noch jemand an der Tür!':
+  notice(s,raid.hits===1?'Noch einer!':
     s.leap?.hits===1?'Scheisse. Zwei auf einen Sprung.':'Das waren beide.');
   return true;
 }
@@ -122,13 +138,17 @@ export function stepRaid(s) {
   const easy=s.difficulty==='easy',hard=s.difficulty==='hard';
   if(age>=(easy?8.1:hard?4.85:6.35)&&!raid.fired) {
     raid.fired=true;
+    raid.shotAt=s.time;
     const a=officer(s,raid.hits,false);
     const dodge=easy&&Math.abs(s.speed)>2.5;
     const cover=Math.abs(s.x)>4.12||dodge;
     const damage=easy?13:hard?32:24;
     s.shot={x:a.x,z:a.z,heading:a.heading,at:s.time,interior:refuge,unit:s.unit,
       hit:cover?null:{x:s.x,z:s.z},blood:!cover,hitId:cover?undefined:'hero'};
-    if(!cover)s.health=Math.max(0,s.health-damage);
+    if(!cover){
+      s.health=Math.max(0,s.health-damage);
+      injureHero(s,'arm',12);
+    }
     s.events.push({type:'notification',text:dodge?'Knapp ausgewichen!':cover?'Am Regal abgeprallt!':'Getroffen · −'+damage+' Leben'});
     s.saveDue=true;
   }

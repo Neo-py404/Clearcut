@@ -27,14 +27,14 @@
   transition:opacity .14s ease-out;
 }
 #hud.insert::before {opacity:1;}
-@media(min-width:760px){
-  .insert #speech {max-width:min(270px,27vw);}
-}
 .insert #focus-action:disabled,.insert #reticle {visibility:hidden;}
 .survey-site .interaction-group,.survey-site #belt,.survey-site .on-road {visibility:hidden;}
 .approached #focus-action {visibility:hidden;}
 .insert .on-road:not(:focus-within),.insert .quick-actions:not(:focus-within) {opacity:.48;}
 .insert .on-road:hover,.insert .quick-actions:hover {opacity:1;}
+.framed :is(.interaction-group,#belt,#focus-action,#quick-held,#shoot,#scope,#equip) {
+  visibility:hidden;pointer-events:none;
+}
 #escape-charge {
   position:absolute; z-index:4; right:var(--side); top:44%; pointer-events:auto; touch-action:manipulation;
   min-height:56px; max-width:44vw; padding:9px 15px; box-shadow:0 3px 0 #441629;

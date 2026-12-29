@@ -1,0 +1,169 @@
+// The projector is loaded only in the auditorium. A separate, user-initiated
+// screening can take over the same playhead with sound and transport controls.
+import { showing,keepPlace,cuePlace } from './screenings.mjs';
+export function projector(pc,app,parent,room){
+  const wall=room.fixtures.find(f=>f.kind==='screen');
+  if(!wall)return null;
+  const video=document.createElement('video');
+  video.playsInline=true;
+  video.muted=video.defaultMuted=true;
+  video.loop=true;
+  video.setAttribute('playsinline','');
+  let texture,material,screen,disposed=false,ready=false;
+  let last=-1,held=true,blocked=false,loaded=null,cued=false;
+  const width=Math.min(7.7,wall.w*.9),height=width*9/16,half=width/2;
+  function build(){
+    const device=app.graphicsDevice;
+    texture=new pc.Texture(device,{
+      name:'Cinema print',width:video.videoWidth,height:video.videoHeight,
+      format:pc.PIXELFORMAT_SRGBA8||pc.PIXELFORMAT_RGBA8,
+      mipmaps:false,minFilter:pc.FILTER_LINEAR,magFilter:pc.FILTER_LINEAR,
+      addressU:pc.ADDRESS_CLAMP_TO_EDGE,addressV:pc.ADDRESS_CLAMP_TO_EDGE
+    });
+    texture.setSource(video);
+    material=new pc.StandardMaterial();
+    material.useLighting=material.useSkybox=material.useFog=material.useTonemap=false;
+    material.diffuse=new pc.Color(0,0,0);
+    material.emissive=new pc.Color(1,1,1);
+    material.emissiveMap=texture;
+    material.cull=pc.CULLFACE_NONE;
+    material.update();
+    const mesh=new pc.Mesh(device);
+    const visible=Math.min(height,width*video.videoHeight/video.videoWidth);
+    mesh.setPositions([half,0,0,-half,0,0,-half,visible,0,half,visible,0]);
+    mesh.setUvs(0,[0,1,1,1,1,0,0,0]);
+    mesh.setIndices([0,1,2,0,2,3]);
+    mesh.update();
+    screen=new pc.Entity('Lichtspielhaus',app);
+    screen.addComponent('render',{meshInstances:[new pc.MeshInstance(mesh,material,screen)],castShadows:false,receiveShadows:false});
+    parent.addChild(screen);
+    screen.setLocalPosition(wall.x,.54+(height-visible)/2,wall.z-wall.d/2-.14);
+  }
+  function clearPrint(){
+    video.onerror=video.onloadedmetadata=null;
+    screen?.destroy();material?.destroy();texture?.destroy();
+    screen=material=texture=null;
+    ready=cued=false;last=-1;
+  }
+  function stop(){
+    held=true;
+    if(!video.paused)video.pause();
+  }
+  function project(city){
+    if(disposed||blocked||held||document.hidden)return;
+    if(!loaded){
+      const film=loaded=showing(city);
+      video.onloadedmetadata=()=>{
+        if(!disposed&&film===loaded){cuePlace(city,film,video);cued=true;}
+      };
+      video.onerror=()=>{if(film===loaded)blocked=true;};
+      video.src='./assets/'+film.file;
+      video.play()?.catch(()=>{if(film===loaded&&!held&&!disposed)blocked=true;});
+    }
+    // WebKit can expose the first frame before dispatching loadedmetadata.
+    // Do not save that frame over the user's bookmark.
+    if(!cued||video.readyState<2||!video.videoWidth||video.seeking)return;
+    const sample=Math.floor(video.currentTime*24);
+    if(last===sample)return;
+    try {
+      if(!ready){build();ready=true;}
+      else texture.upload();
+      last=sample;
+      keepPlace(city,loaded,video);
+    } catch {
+      // Keep the illustrated curtain and the explicit watch button available
+      // when a codec, texture format or browser policy prevents in-world video.
+      if(screen)screen.enabled=false;
+      stop();blocked=true;
+    }
+  }
+  return {
+    update(city,active){
+      if(!active){if(!held)stop();return;}
+      if(loaded&&loaded!==showing(city)){
+        stop();
+        clearPrint();
+        loaded=null;
+        blocked=false;
+      }
+      if(held){
+        held=false;
+        if(loaded&&!blocked){
+          const film=loaded;
+          if(video.readyState>0)cuePlace(city,film,video);
+          video.play()?.catch(()=>{if(loaded===film&&!held&&!disposed)blocked=true;});
+        }
+      }
+      project(city);
+    },
+    pause:stop,
+    dispose(){
+      disposed=true;
+      stop();
+      clearPrint();
+      video.removeAttribute('src');
+      if(loaded)video.load();
+    }
+  };
+}
+
+// The audience sees both the front and back of the seats, but only one side
+// of the fabric and wall trim. Fold single quads for those parts instead of
+// stacking hundreds of intersecting boxes behind the curtains.
+function facing(g,x,y,z,w,h,bottom,top=bottom){
+  const l=x-w/2,r=x+w/2;
+  g.quad([l,y,z],[r,y,z],[r,y+h,z],[l,y+h,z],bottom,top);
+}
+
+export function auditorium(g,x,z,w){
+  const red=0xb6314c,shade=0x5a1b3a,deep=0x270f2e,light=0xde525c,brass=0xedac5c;
+  const width=Math.min(7.7,w*.9),height=width*9/16,clear=width/2;
+  facing(g,x,0,z,w,.53,deep);
+  facing(g,x,.335,z-.08,width+.42,height+.378,0x0c172c);
+  facing(g,x,.212,z-.114,width+.31,.055,brass);
+  for(const side of [-1,1]){
+    const drape=Math.max(.21,(w-width-.33)/2);
+    const n=Math.ceil(drape/.44);
+    const step=drape/n;
+    const edge=(k,h)=>[x+side*(clear+.165+k*step),h,z-.011-(k%2)*.124];
+    for(let k=0;k<n;k++)g.quad(edge(k,.1),edge(k+1,.1),edge(k+1,5.16),edge(k,5.16),k%2?shade:deep,k%2?light:red);
+    facing(g,x+side*(clear+.165+drape/2),.115,z-.156,drape,.067,brass);
+    for(let k=0;k<4;k++)facing(g,x+side*(clear+.11),1.15+k*.92,z-.113,.048,.091,0xffdb8c);
+    g.box(x+side*(w/2-.614),.114,z-.261,.846,1.31,.52,0x161627);
+  }
+}
+
+export function aisle(g,w,d){
+  const brass=0xc7834c;
+  g.floor(0,.018,0,w-.24,d-.23,0x2f243e);
+  g.floor(0,.021,0,2.075,d-.48,0x82243e);
+  for(const edge of [-1,1]){
+    const side=edge*(w/2-.24);
+    for(const z of [-8.1,-4.2,-.3,3.6,7.5]){
+      const trim=(depth,y,h,width,c,t=c)=>{
+        const x=side-edge*depth,a=z-width/2,b=z+width/2;
+        g.quad([x,y,a],[x,y,b],[x,y+h,b],[x,y+h,a],c,t);
+      };
+      trim(0,0,5.27,.6,0x211a34);
+      trim(.05,1.46,1.44,.44,0x55304d);
+      trim(.064,1.58,1.21,.31,0xffa959,0xffeaba);
+    }
+    for(const x of [.907,.966])g.floor(edge*x,.024,0,.027,d-.55,brass);
+    for(let i=0;i<4;i++) {
+      const z=-5.97+i*3.2;
+      g.floor(edge*6,.026,z,9.54,1.295,0x201c32);
+      g.floor(edge*1.17,.029,z,.17,.05,0xffd786);
+      g.floor(edge*1.17,.031,z+.1,.17,.05,0xffd786);
+    }
+  }
+}
+
+export function cinemaSeat(g,x,z,w,d,h){
+  g.box(x,.25,z-d*.39,w*.927,.99,.163,0xad384d,.55);
+  g.floor(x,h+.017,z,w*.89,.725,0xa1314c);
+  for(const side of [-1,1]){
+    const px=x+side*w*.431;
+    g.quad([px-.074,.626,z-.23],[px+.074,.626,z-.23],[px+.074,.49,z+.39],[px-.074,.49,z+.39],0x191728,0x392740);
+  }
+  if(Math.abs(x)<3||Math.abs(x)>9)facing(g,x,.91,z-d*.512,.076,.061,0xf5b359);
+}

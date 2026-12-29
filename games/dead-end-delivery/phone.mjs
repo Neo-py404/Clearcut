@@ -2,26 +2,35 @@ import { buildingFor, places, buildingDirectory, entranceAt, entranceFor, busSto
 import { technician } from './voice-cast.mjs';
 import {mountDesktop} from './desk-ui.mjs';
 import {mountLibrary} from './library.mjs';
+import { mountPlan } from './underworks-ui.mjs';
 import {assignment} from './desk.mjs';
 import { mountPocketArcade } from './pocket-arcade.mjs';
 import { pocketLogo } from './pocket-art.mjs';
 import {missionGuide,missionTile,fillPictures} from './shift-guide.mjs';
+import {missionFocus,renderFocus} from './mission-focus.mjs';
 import {workIcon} from './shift-art.mjs';
 import {revealBrief,voiceNote,activityTicket} from './shift-ui.mjs';
 import {renderTrip} from './trip-ui.mjs';
 import { taxiQuote, rideTaxi, taxiRestriction } from './simulation.mjs';
 import { busDuty, chooseRailExit, expressStops, localLine, travelPlan } from './transit.mjs';
+import {strandGate} from './strand.mjs';
+import {metroStops} from './metro.mjs';
+import {metroPanel} from './metro-ui.mjs';
 import { drawDistrictMap, islandSites, quarterPins, navigationRoute } from './district-map.mjs';
 import { WORLD_LIMIT } from './island.mjs';
-import { renderDistrictLife } from './district-life.mjs';
+import { renderDistrictLife, favourRoute, bookGoal, byShelf } from './district-life.mjs';
+import { nearestDispute } from './street-peace.mjs';
+import { trustBenefit, trustScore, standing } from './social-credit.mjs';
 import { getMissions, getObjective, packSave, unpackSave, saveFileLimit, localStop, busRestriction, rideBus } from './simulation.mjs';
-import { activityList, activitySummary, activityTitle, doActivity, postProgress } from './activities.mjs';
+import { activitiesOnHold, activityList, activitySummary, activityTitle, doActivity, postProgress } from './activities.mjs';
 import { streetGames, streetChallenge, finishChallenge } from './street.mjs';
 import { venueFor, mountVenue } from './venues.mjs';
 import { OUTFIT_OPTIONS } from './cast-art.mjs';
 import { clamp, distance, homes, buyHome, furniture, furnish, takeBackFurniture, roomFor,
   useOutfit, wardrobePrices, timeLabel, finishes, decorate } from './habitat.mjs';
-import { gymSummary, homeLifestyleAction, isClothesShop, restaurantStatus, restaurantStep, useRestaurant } from './housing.mjs';
+import { mountBoutique } from './boutique.mjs';
+import { mountPress } from './bench-press.mjs';
+import { gymSummary, restaurantStatus, restaurantStep, useRestaurant } from './housing.mjs';
 import { renderHighStreet } from './high-street.mjs';
 import { cut } from './moments.mjs';
 import { recipes, cook } from './living.mjs';
@@ -57,7 +66,7 @@ import { renderRadio } from './radio.mjs';
 import { towerFloors, rideLift, streetExit } from './premises.mjs';
 import { myRoom } from './premises.mjs';
 import { eat } from './living.mjs';
-import { filmCue, filmPoint, inOpening, coveredRide } from './campaign.mjs';
+import { filmCue, filmPoint, inOpening, coveredRide, initialTake } from './campaign.mjs';
 import { availableFilms } from './story-player.mjs';
 import { worldName } from './world-slots.mjs';
 import { mixDefaults } from './sound-stage.mjs';
@@ -128,6 +137,29 @@ function destination(raw, label = raw.name) {
   return { id: raw.id || 'pin', x: raw.x, z: raw.z, name: label, label };
 }
 function formatDistance(origin, target) { return Math.round(distance(origin, target)) + ' m'; }
+
+// Use the planner's real doorstep, never a teleport to a mission marker.
+// Keep the final destination separate so the walking leg still leads there.
+export function taxiSuggestions(state) {
+  if(state.jail||state.arrest||state.detained||state.defeat)return [];
+  const origin={...position(state),time:state.time,railOffset:state.railOffset};
+  const routes=[];
+  for(const [kind,point] of [['mission',getObjective(state)],['waypoint',state.journal.waypoint]]){
+    if(!point||point.air)continue;
+    // A balcony objective is observed from the lookout, not its front door.
+    const goal=point.balcony?point.lookout:point;
+    if(!goal||!Number.isFinite(goal.x)||!Number.isFinite(goal.z))continue;
+    const building=buildingFor(goal.id==='quarter:kanal'?'b:-3:1:1':goal.id);
+    if(!building&&(state.interior||isAcross(goal)||isAcross(origin)))continue;
+    const door=building?entranceFor(building):travelPlan(origin,goal).door;
+    const walk=distance(door,goal);
+    if(!taxiQuote(origin,door.id)||!building&&walk+4>=distance(origin,goal))continue;
+    if(routes.some(r=>r.door.id===door.id&&distance(r.goal,goal)<4))continue;
+    routes.push({kind,door,walk:Math.round(walk),goal:destination(goal,goal.name||goal.label||door.name)});
+  }
+  return routes;
+}
+
 export function archive(state, speaker, text, person) {
   const log = state.journal.history;
   if (!text || log.at(-1)?.text === text && log.at(-1)?.speaker === speaker && log.at(-1)?.person === person) return;
@@ -215,11 +247,19 @@ const apps = [
   ['home','Wohnung'], ['wardrobe','Kleidung'], ['garage','Garage'], ['guide','Spielhilfe'], ['settings','Einstellungen'],
   ['save','Speichern']
 ];
-const titles = { phone: 'Handy', railway:'Hochbahn L', profession:'Beruf', trip:'Anfahrt', hoops:'Basketball', food: 'Speisekarte', 'high-street':'Laden', venue: 'Freizeit', passport: 'Stadtpass', photos: 'Fotoalbum', bus: 'Stadtbus',
-  gardens:'Gartenbuch', market: 'Markt', stash:'Versteck',sideplay:'Inselspiele',lift:'Aufzug', kitchen:'Meine Küche',books:'Buchladen Fina',
+// Keep the main eight within thumb reach. The title of an app stays the
+// same on every page and the back arrow returns to the group it came from.
+export const phonePages=[
+  ['Start',['map','missions','messages','taxi','inventory','police','calls','radio']],
+  ['Stadt',['locations','neighbourhood','discover','voyage','journeys','coast','walks','careers']],
+  ['Freizeit',['arcade','sidegames','friends','contacts','photos','passport']],
+  ['Ich',['home','garage','wardrobe','guide','settings','save']]
+];
+const titles = { phone: 'Handy', metro:'Fahrziel wählen', railway:'Hochbahn L', profession:'Beruf', trip:'Anfahrt', hoops:'Basketball', food: 'Speisekarte', 'high-street':'Laden', venue: 'Freizeit', passport: 'Stadtpass', photos: 'Fotoalbum', bus: 'Stadtbus',
+  gardens:'Gartenbuch', standing:'Dein Ruf',market: 'Markt', stash:'Versteck',sideplay:'Inselspiele',lift:'Aufzug', kitchen:'Meine Küche',books:'Buchladen Fina',
   ...Object.fromEntries(apps.map(([id, title]) => [id, title])) };
 
-const handsetPanels=new Set(['phone','arcade','contacts','messages','police','discover','save','calls','profession','radio','missions','careers','trip']);
+const handsetPanels=new Set(['phone','arcade','contacts','messages','police','discover','save','calls','profession','radio','missions','careers','trip','standing']);
 export function isPhonePanel(kind){return handsetPanels.has(kind);}
 export function createPhone(ctx) {
   const { state, world, prefs, save, done, say, refresh, applySettings, pause, restore, manualSave, backupInfo } = ctx;
@@ -256,7 +296,7 @@ export function createPhone(ctx) {
     else if(target.matches('.shift-tab,.job-tile,.mission-lead,.mission-tile,.shift-info summary,.duty-heading,[data-app=profession]'))
       ctx.effect?.('work-page');
   },true);
-  let current = '', origin, dispose, lastMap, messageId, arcadeTrack;
+  let current = '', origin, dispose, lastMap, messageId, arcadeTrack, missionBack;
   const panel = (name, payload) => open(name, null, payload);
   const message = text => {
     clearTimeout(messageId);
@@ -302,6 +342,48 @@ export function createPhone(ctx) {
     dispose=()=>receiver.leaveRoom?.();
   };
   const friends = () => renderDistrictLife(state,tools);
+  function reputation(){
+    const score=trustScore(state),rank=trustBenefit(state);
+    const overview=node('section',null,'standing-overview');
+    const title=node('strong',standing(state));
+    title.append(node('b',score+' SC'));
+    const meter=node('meter');
+    meter.min=0;
+    meter.max=100;
+    meter.value=score;
+    meter.setAttribute('aria-label','Social Credits');
+    overview.append(title,meter);
+    const perk=node('div');
+    perk.append(gearArt(rank.icon),node('span',rank.label));
+    overview.append(perk);
+    if(score<100)overview.append(node('small','Noch '+(rank.next-score)+' bis '+rank.next+' SC · '+rank.benefit));
+    body.append(overview);
+    const add=(picture,label,detail,action)=>{
+      const row=line(label,detail,action);
+      row.classList.add('standing-task');
+      row.prepend(picture);
+      body.append(row);
+    };
+    const canHelp=state.film?.scene==='free'&&!state.jail&&!state.detained&&!state.customCast&&!state.stars&&!state.arrest;
+    if(canHelp){
+      const origin=position(state);
+      const active=favourRoute(state);
+      if(active)add(gearArt('heart'),'Offener Gefallen',active.name,routeButton(active));
+      const pair=nearestDispute(state,origin);
+      if(pair){
+        const nearby=!state.interior&&pair.distance<3.6;
+        add(workIcon('talk'),'Streit schlichten · +6',pair.name+' · '+pair.reason,
+          nearby?node('small',state.inCar?'Aussteigen':'Vor Ort','standing-here'):routeButton(pair));
+      }
+      const stage=state.districtLife.project.stage;
+      const goal=byShelf(state)?button('Regal',()=>panel('friends','project'),'book'):routeButton(bookGoal);
+      add(gearArt('book'),stage===3?'Büchertausch':'Tauschregal · '+stage+'/3',
+        stage===3?'Nordbahnhof · Lesen und zurückgeben':'Nordbahnhof · +2 je Schritt',goal);
+    }else{
+      body.append(caption(state.stars?'Erst die Fahndung abschütteln.':'Im freien Spiel findest du hier Aufgaben im Viertel.'));
+    }
+    add(gearArt('heart'),'Freunde','Besuche und Gefallen',button('Öffnen',()=>panel('friends'),'phone'));
+  }
   function lift() {
     const b=buildingFor(state.interior),floors=towerFloors(b);
     const level=Number(state.unit.split(':')[1])||0;
@@ -319,6 +401,7 @@ export function createPhone(ctx) {
     }
     body.append(caption('Die Türen sind links im Treppenhaus nummeriert. Auf jeder Etage führt dich die Treppe rechts zur nächsten.'));
   }
+  let homePage=0;
   function phone() {
     const s = activitySummary(state);
     // The phone uses one static frame. Browsing the apps must never start
@@ -350,29 +433,57 @@ export function createPhone(ctx) {
     const account = node('div',null,'phone-account');
     account.append(node('span','KAI 03','phone-wordmark'),node('strong', s.rank + ' · ' + s.xp + ' XP'));
     const rewards = awards(state).filter(a => a.ready && !a.claimed).length;
-    const pass = button('Stadtpass' + (rewards ? ' · ' + rewards : ''), () => panel('passport'));
-    pass.prepend(pocketLogo('passport'));
-    pass.classList.toggle('prize', !!rewards);
-    const album = button('Fotoalbum', () => panel('photos'));
-    album.prepend(pocketLogo('photos'));
     const jobs=['profession','free','pay','end'].includes(state.film.scene)&&!state.jail;
     if(jobs){
       const shift=button('Beruf',()=>panel('profession'));
       shift.dataset.app='profession';
       shift.prepend(pocketLogo('profession'));
       account.append(node('span','Tag '+state.day,'phone-day'));
-      bar.append(account,shift,pass,album);
-    }else bar.append(account, node('span', 'Tag ' + state.day, 'phone-day'), pass, album);
+      bar.append(account,shift);
+    }else bar.append(account, node('span', 'Tag ' + state.day, 'phone-day'));
     body.append(bar);
-    const grid = node('div', null, 'app-grid');
-    for (const [id, text] of apps) {
-      const tile = button('', () => panel(id), null, 'app-button');
-      tile.dataset.app = id;
-      tile.append(pocketLogo(id), node('span',text));
-      if (id === 'missions' && state.activities.offer) tile.classList.add('pending');
-      grid.append(tile);
-    }
-    body.append(grid);
+    const strip=node('nav', null, 'app-switch');
+    strip.setAttribute('aria-label','App-Gruppen');
+    const grid=node('div',null,'app-grid');
+    grid.setAttribute('role','group');
+    const showGroup=index=>{
+      homePage=index;
+      const [title,ids]=phonePages[index];
+      strip.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+      grid.setAttribute('aria-label',title);
+      grid.replaceChildren();
+      for(const id of ids){
+        const tile=button('',()=>panel(id),null,'app-button');
+        tile.dataset.app=id;
+        const name=id==='photos'?'Fotoalbum':id==='passport'?'Stadtpass':titles[id];
+        tile.append(pocketLogo(id),node('span',name));
+        if(id==='missions'&&state.activities.offer&&!activitiesOnHold(state)||id==='passport'&&rewards)tile.classList.add('pending');
+        if(id==='passport'&&rewards)tile.title=rewards+' Prämien verfügbar';
+        grid.append(tile);
+      }
+    };
+    phonePages.forEach(([title],i)=>{
+      const b=button(title,()=>showGroup(i));
+      b.dataset.appGroup=String(i);
+      if(title==='Freizeit'&&rewards)b.classList.add('prize');
+      strip.append(b);
+    });
+    let swiping;
+    grid.addEventListener('touchstart',e=>{
+      swiping=e.touches.length===1?e.touches[0]:null;
+    },{passive:true});
+    grid.addEventListener('touchend',e=>{
+      if(!swiping||!e.changedTouches.length)return;
+      const delta=e.changedTouches[0].clientX-swiping.clientX;
+      const rise=e.changedTouches[0].clientY-swiping.clientY;
+      swiping=null;
+      if(Math.abs(delta)>55&&Math.abs(delta)>Math.abs(rise)*1.6){
+        if(e.cancelable)e.preventDefault();
+        showGroup((homePage+phonePages.length-Math.sign(delta))%phonePages.length);
+      }
+    },{passive:false});
+    body.append(strip,grid);
+    showGroup(homePage);
     const goal = getObjective(state);
     if (goal) body.append(line(goal.label, (goal.name || 'Ziel') + ' · ' + formatDistance(position(state), goal), button('Zeigen', () => panel('map', goal))));
   }
@@ -427,7 +538,7 @@ export function createPhone(ctx) {
 
   function cityMap(center) {
     const here = {...position(state),time:state.time,railOffset:state.railOffset};
-    const categories = {Quartiere:'quarter',Inselbahn:'train',Untergrund:'passage',Minispiele:'game',Stadtleben:'civic',Natur:'nature',Küstenwache:'coast','Läden & Freizeit':'workshops',Werkhof:'roadwork'};
+    const categories = {Quartiere:'quarter',Metro:'metro',Inselbahn:'train',Untergrund:'passage',Minispiele:'game',Stadtleben:'civic',Natur:'nature',Küstenwache:'coast','Läden & Freizeit':'workshops',Werkhof:'roadwork'};
     const scenes=mapScenes(state),stills=new Map();
     const showPlaces=center?.showPlaces;
     if(showPlaces)center=scenes.find(p=>p.id===center.id);
@@ -442,7 +553,7 @@ export function createPhone(ctx) {
     const plots=gardens.map(p=>({...p,name:crops[gardenPhase(state,p).crop].name+' · '+p.name}));
     const market=[...plots,...kitchens];
     const otherShore=[westMapLabels[0],...pilotPins,...travelPins,...parkSites,...market,...descentPins,...buildingDirectory('licht')];
-    const nearbyPins=()=>layer==='scenes'?scenes:layer==='operations'?dispatch:layer==='gardens'?market:layer==='parks'?parkSites:layer==='licht'?otherShore:layer==='workshops'?workshops:layer==='roadwork'?roadwork:layer==='pump'?pumps:layer==='walks'?leisure:null;
+    const nearbyPins=()=>layer==='metro'?metroStops:layer==='scenes'?scenes:layer==='operations'?dispatch:layer==='gardens'?market:layer==='parks'?parkSites:layer==='licht'?otherShore:layer==='workshops'?workshops:layer==='roadwork'?roadwork:layer==='pump'?pumps:layer==='walks'?leisure:null;
     const coastPins=coastList(state).map(p=>({...p,id:'coast-'+p.id}));
     let layer='';
     const wrapper = node('div', null, 'atlas'), tools = node('div', null, 'map-tools');
@@ -452,7 +563,10 @@ export function createPhone(ctx) {
     canvas.height = 690;
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', 'Stadtkarte mit Standort, Fahrzeug und aktiven Zielen');
-    const goal = getObjective(state);
+    // The parked car has an action label rather than a building name.
+    const objective=getObjective(state);
+    const goal=objective&&!objective.name?{...objective,name:objective.id==='inver-car'?'Dein Wagen':objective.label||'Ziel'}:objective;
+    if(center&&goal&&!center.name&&center.id===goal.id)center=goal;
     const scaleLabel = node('strong');
     let focus = center ? { x: center.x, z: center.z } : lastMap?.center;
     let zoom = center ? 3 : lastMap?.zoom ?? 1;
@@ -503,7 +617,7 @@ export function createPhone(ctx) {
     const sights = places.filter(p => !p.id.startsWith('trial-')).map(p=>
       p.id==='cinema'?entranceFor(buildingFor('b:-1:6:landmark')):
       p.id==='home'?{...entranceFor(home),name:'Zuhause · '+home.name}:p);
-    const all = [...dispatch,goal,state.journal.waypoint,...rides,homeGarage,technician,court,...sights,...busStops,...state.journal.saved,...islandSites,...coastPins,...quarterPins,...workshops,...roadwork,...pumps,...leisure,westMapLabels[0],...pilotPins,...travelPins,...parkSites,...market,...descentPins].filter(Boolean);
+    const all = [...dispatch,goal,state.journal.waypoint,...rides,homeGarage,technician,court,strandGate,...metroStops,...sights,...busStops,...state.journal.saved,...islandSites,...coastPins,...quarterPins,...workshops,...roadwork,...pumps,...leisure,westMapLabels[0],...pilotPins,...travelPins,...parkSites,...market,...descentPins].filter(Boolean);
     function select(point) {
       const scene=layer==='scenes'&&scenes.find(s=>s.id===point.id);
       if(scene)point=scene;
@@ -630,6 +744,7 @@ export function createPhone(ctx) {
     };
     function filters() {
       legend.textContent=category.value==='Schauplätze'?'Wähle ein Titelbild für Hinweise und eine Route zum Schauplatz.':
+        category.value==='Metro'?'M · Station wählen und zu Fuss zum Eingang. Die Fahrt ist kostenlos.':
         category.value==='Sperrfeuer'?'Blitz · Einsatz vor Ort zu Fuss starten, sobald die Fahndung vorbei ist.':
         'Filter · '+category.value+'   /   H Stadtbus · L Hochbahn · Türkis für Fahrten';
       const newLayer=category.value==='Schauplätze'?'scenes':categories[category.value] || '';
@@ -730,6 +845,7 @@ export function createPhone(ctx) {
   }
 
   function takeJob(job) {
+    if(activitiesOnHold(state))return panel('missions');
     if(state.ferry||state.crossing||state.swing){message('Starte nach der Ankunft.');return;}
     if (state.profession?.active && !state.activities.active) { message('Beende zuerst deinen Einsatz unter Beruf.'); return; }
     if (state.careers.active && !state.careers.active.paused) { message('Pausiere zuerst unter „Schichten“.'); return; }
@@ -739,12 +855,23 @@ export function createPhone(ctx) {
     done();
   }
   function missions(selected) {
+    const focus=missionFocus(state);
+    if(selected?.notice)body.append(node('p',selected.notice,'brief-notice'));
+    if(focus)renderFocus(tools,focus);
+    if(state.jail)return;
     const story = filmCue(state), point = filmPoint(state);
     const opening=inOpening(state);
+    const priority=story&&!opening&&!focus&&!['pay','end'].includes(state.film.scene);
     const onDuty=professionGoal(state);
-    const onJob=!opening&&!state.jail&&['profession','free','pay','end'].includes(state.film.scene);
+    const onJob=['profession','free','pay','end'].includes(state.film.scene);
     const role=roles[state.profession.role]?.[0];
-    if(story)body.append(missionGuide(tools,{story,point}));
+    const options=node('div',null,'brief-actions story-actions');
+    if(story&&!focus&&state.film.scene!=='profession'){
+      const goal=priority&&!point&&!state.interior&&getObjective(state);
+      const destination=goal&&state.film.scene==='home'?{...goal,label:'Wohnung 101 · Marktgasse 17'}:goal;
+      body.append(missionGuide(tools,{story,point:point||destination}));
+      if(goal)options.append(button('Auf Karte',()=>panel('map',{...goal,fromMission:true}),'map','gold'));
+    }
     if(onJob)body.append(missionGuide(tools,{role,onDuty}));
     const reels=node('div',null,'mission-reels');
     const clips=availableFilms(state);
@@ -759,7 +886,11 @@ export function createPhone(ctx) {
       }
       reels.append(reel);
     }
-    if(opening){body.append(reels);return;}
+    if(activitiesOnHold(state)){body.append(reels);return;}
+    const compact=priority&&!selected&&!state.activities.active;
+    if(compact)options.append(button('Weitere Aufträge',()=>panel('missions','Geschichte'),'flag'));
+    if(options.childElementCount)body.append(options);
+    if(compact){body.append(reels);return;}
     if(state.rating==='brutal'&&ctx.openOperation&&state.film.scene==='free'){
       const count=operations.filter(o=>state.operations?.[o.id]?.wins).length;
       const list=node('details',null,'story-reel');
@@ -918,6 +1049,19 @@ export function createPhone(ctx) {
     for (const entry of [...source].reverse()) body.append(line(entry.speaker, entry.text, node('small', entry.when || '')));
   }
   function inventory(selected) {
+    if (state.unit==='tunnel'||selected==='sewerPlan') {
+      heading.textContent='Inventar · Kanalskizze';
+      mountPlan(body,state);
+      return;
+    }
+    const take=initialTake(state);
+    if(take){
+      const inside=state.unit==='vault'||state.unit==='bank'||state.unit==='service';
+      const target=!state.interior&&getObjective(state);
+      body.append(itemRow(line('Banktasche · $'+take,inside?'Raus aus der Bank':'Kira · Kanalhof, Tor 10',
+        target?routeButton(target,'Zu Kira'):node('small',state.film.bundles+'/3')),'take'));
+    }
+    if(state.life.finds.sewerPlan)body.append(button('Kanalskizze',()=>panel('inventory','sewerPlan'),'map'));
     const unlocked=extras.bag(selected);
     const packageDrop=packageGoal(state);
     if(packageDrop)body.append(itemRow(line(packageDrop.label,packageDrop.name,routeButton(packageDrop)),'parcel'));
@@ -974,6 +1118,7 @@ export function createPhone(ctx) {
     changed('Ort gespeichert.');
   }
   function transportJob(id,title,detail) {
+    if(activitiesOnHold(state))return;
     const run=state.activities.active;
     if(run && run.id!==id)return;
     const action=run ? button('Zum Auftrag',()=>panel('missions','Aktiv')) :
@@ -985,38 +1130,53 @@ export function createPhone(ctx) {
     const fare=taxiQuote(state,id);
     const lock=taxiRestriction(state);
     if(lock||!fare||state.money<fare.price)return message(lock||(!fare?'Ziel zu nah.':'Geld fehlt.'));
-    if (!rideTaxi(state,id,world.ambient))return message('Der Eingang ist blockiert.');
+    if (!rideTaxi(state,id,world.ambient,plan?.door.id===id?plan.goal:null))return message('Der Eingang ist blockiert.');
+    let arrival=name;
     if (plan?.door.id===id) {
       const {goal}=plan;
-      state.journal.waypoint=distance(state,goal)>4&&getObjective(state)?.id!==goal.id?destination(goal):null;
+      const walk=distance(state,goal);
+      state.journal.waypoint=walk>4&&getObjective(state)?.id!==goal.id?destination(goal):null;
+      if(walk>4)arrival=(goal.name||goal.label||'Ziel')+' · Weiter zu Fuss';
       onward=null;
     }
     ctx.arrive();
     changed();
     close();
-    say({type:'notification',text:name+(fare.voucher?' · Kira hat bezahlt':' · Fahrt $'+fare.price)+' · '+timeLabel(state)});
+    say({type:'notification',text:arrival+(fare.voucher?' · Kira hat bezahlt':' · Fahrt $'+fare.price)+' · '+timeLabel(state)});
   }
-  function taxi(plan) {
+  function taxi() {
     const lock = taxiRestriction(state);
-    const goal = getObjective(state)?.id;
-    const waypoint=state.journal.waypoint?.id;
-    const destinationIds = new Set([plan?.door.id,coveredRide(state),goal, waypoint==='quarter:kanal'?'b:-3:1:1':waypoint, ...state.apartments,
+    const routes=taxiSuggestions(state);
+    const destinationIds = new Set([coveredRide(state),...state.apartments,
       civicSites.hospital, civicSites.nightMarket, civicSites.museum, civicSites.bank, 'b:1:-1:landmark']);
     body.append(section('Westkai Taxi · $' + state.money), caption(lock ||
-      'Die Fahrt endet vor der Tür. Dein Fahrzeug bleibt hier. Weitere Ziele kannst du auf der Karte markieren.'));
-    for (const id of destinationIds) {
-      if (!id?.startsWith('b:')) continue;
+      'Sofort zum Eingang. Nur die Uhr der Stadt springt vor. Dein Fahrzeug bleibt hier.'));
+    function stop(id,plan) {
       const fare = taxiQuote(state, id);
-      if (!fare) continue;
+      if (!fare) return;
       const name = (id==='b:-3:1:1'?'Kanalhof · ':'')+buildingFor(id).name;
+      const indirect=plan&&plan.walk>=4;
+      const title=indirect?plan.goal.name:name;
       const ride = button(fare.voucher?'Auf Kira':'Fahren · $' + fare.price,
-        () => takeTaxi(id,name,plan),'car',id === goal ? 'gold' : '');
+        () => takeTaxi(id,name,plan),'car',plan?.kind==='mission'||fare.voucher?'gold':'');
       ride.disabled = Boolean(lock) || state.money < fare.price;
-      ride.setAttribute('aria-label', 'Taxi nach ' + name + (fare.voucher?' · Auf Kira':' · $' + fare.price));
-      const tip = id===plan?.door.id ? plan.goal.name+' · danach '+formatDistance(plan.door,plan.goal)+' zu Fuss · ' :
-        id===goal ? 'Dein Ziel · ' : '';
-      body.append(line(name, tip + fare.minutes + ' Min. · '+(fare.voucher?'Kiras Gutschein · $0':state.money<fare.price?'Geld fehlt':'Rückfahrt separat'), ride));
+      ride.setAttribute('aria-label', 'Taxi nach ' + title + (fare.voucher?' · Auf Kira':' · $' + fare.price));
+      const tip=indirect?name+' · '+plan.walk+' m zu Fuss · ':'';
+      const fee=fare.voucher?' · Kiras Gutschein':state.money<fare.price?' · Geld fehlt':'';
+      const row=line(title,tip+'+'+fare.minutes+' Stadtmin.'+fee,ride);
+      if(plan){
+        row.dataset.taxi=plan.kind;
+        const tag=node('small',plan.kind==='mission'?'Missionsziel':'Dein Wegpunkt');
+        tag.prepend(icon(plan.kind==='mission'?'flag':'pin'));
+        row.firstChild.prepend(tag);
+      }
+      body.append(row);
     }
+    for(const route of routes){
+      stop(route.door.id,route);
+      destinationIds.delete(route.door.id);
+    }
+    for(const id of destinationIds)if(id?.startsWith('b:'))stop(id);
     body.append(line('Stadtbus', 'Kostenlos ab Haltestelle', button('Fahrplan', () => panel('bus'))));
     transportJob('taxi','Selbst Taxi fahren','Wechselnde Fahrgäste · ab $61 · +$20 bei Ankunft in 85 s');
   }
@@ -1048,10 +1208,10 @@ export function createPhone(ctx) {
     const fare=taxiQuote({...start,money:state.money,film:state.film},p.door.id);
     const last=distance(goal,p.door);
     const taxiLock=taxiRestriction(state)||(!fare?'Der Eingang ist gleich hier.':state.money<fare.price?'Geld fehlt.':'');
-    modes.push({id:'taxi',name:'Taxi',icon:'taxi',time:fare&&fare.minutes+Math.ceil(last/4.4),
+    modes.push({id:'taxi',name:'Taxi',icon:'taxi',time:fare&&(last<4?0:Math.ceil(last/4.4)),
       cost:fare?'$'+fare.price:null,walk:formatDistance(goal,p.door),via:[p.door],
       steps:[['taxi','Taxi'],...(last>=4?[['run',formatDistance(goal,p.door)]]:[]),[picture||'map','Ziel']],
-      detail:fare?p.door.name+' · '+fare.minutes+' Min. Fahrt. Dein Fahrzeug bleibt hier.':'Weniger als 8 m bis zum Eingang.',
+      detail:fare?p.door.name+' · +'+fare.minutes+' Stadtmin. Dein Fahrzeug bleibt hier.':'Weniger als 8 m bis zum Eingang.',
       lock:taxiLock,action:!taxiLock&&button(fare.voucher?'Auf Kira':'Taxi rufen · $'+fare.price,
         ()=>takeTaxi(p.door.id,p.door.name,{goal,door:p.door}),'car')});
     const stops=(a,b)=>[a,...expressStops(a,b)].map(stop=>stop.title).join(' → ');
@@ -1059,18 +1219,19 @@ export function createPhone(ctx) {
     const busAction=(to,transfer,exit)=>atStop?button('Einsteigen · Gratis',()=>takeBus(to,{to,goal,transfer,exit}),'bus'):
       guide(p.from,'Zum Bus',exit);
     const walking=(a,b)=>Math.round(distance(start,a)+distance(b,goal))+' m';
-    modes.push({id:'bus',name:'Stadtbus',short:'Bus',icon:'bus',time:p.busTime,cost:'Gratis',
+    modes.push({id:'bus',name:'Stadtbus',short:'Bus',icon:'bus',time:p.bus&&p.busTime-p.bus.minutes,cost:'Gratis',
       walk:walking(p.from,p.to),via:p.bus?[p.from,...expressStops(p.from,p.to)]:[],
       steps:[atStop?['bus',p.from.title]:['run',formatDistance(start,p.from)],['bus',atStop?p.to.title:p.from.title],['run',formatDistance(p.to,goal)]],
-      detail:p.bus?stops(p.from,p.to)+' · '+p.bus.minutes+' Min. Fahrt.':'Beide Orte liegen am selben Halt.',
+      detail:p.bus?stops(p.from,p.to)+' · +'+p.bus.minutes+' Stadtmin.':'Beide Orte liegen am selben Halt.',
       lock:p.bus?busRestriction(state):'Am selben Halt. Geh zu Fuss.',action:p.bus&&busAction(p.to)});
     const access=p.transfer ? 'Bus '+stops(p.from,p.transfer)+' · 38 m nach Norden zum Zug · ' :
       formatDistance(start,p.entry)+' zum Zug · ';
-    modes.push({id:'rail',name:'Inselbahn',short:'Bahn',icon:'train',time:p.railTime,cost:'Gratis',
+    const skipped=p.transfer?busTrip(p.from,p.transfer).minutes:0;
+    modes.push({id:'rail',name:'Inselbahn',short:'Bahn',icon:'train',time:p.railTime==null?null:p.railTime-skipped,cost:'Gratis',
       walk:Math.round(distance(start,p.transfer?p.from:p.entry)+(p.transfer?distance(p.transfer,p.entry):0)+distance(p.exit,goal))+' m',
       via:[...(p.transfer?[p.from,...expressStops(p.from,p.transfer)]:[]),p.entry,...p.rail],
       steps:[p.transfer?['bus',p.from.title]:['run',formatDistance(start,p.entry)],['train',p.entry.title],['run',formatDistance(p.exit,goal)]],
-      detail:access+[p.entry,...p.rail].map(stop=>stop.title).join(' → ')+' · ca. '+p.wait+' Min. Wartezeit. Ruf den Zug am Bahnsteig. Er hält 10 Sekunden.',
+      detail:access+[p.entry,...p.rail].map(stop=>stop.title).join(' → ')+' · ca. '+p.wait+' s Wartezeit. Ruf den Zug am Bahnsteig. Er hält 10 Sekunden.',
       lock:!p.rail.length?'Am selben Bahnhof. Geh zu Fuss.':p.transfer?busRestriction(state):state.stars?'Fahndung aktiv.':'',
       action:p.transfer?busAction(p.transfer,p.entry,p.exit):guide(p.entry,'Zum Zug',p.exit)});
     renderTrip(tools,start,goal,modes,onward&&(()=>{onward=null;panel('map',goal);}));
@@ -1124,7 +1285,7 @@ export function createPhone(ctx) {
     for (const { to, minutes, stops } of routes) {
       const control = from && !lock ? button('Fahren',()=>takeBus(to,plan),'bus',to===closest?'gold':'') : routeButton(to);
       control.setAttribute('aria-label', control.textContent + ' · ' + to.title);
-      const detail = (to === closest ? 'Nahe am Ziel · ' : '') + minutes + ' Min.' +
+      const detail = (to === closest ? 'Nahe am Ziel · ' : '') + '+' + minutes + ' Stadtmin.' +
         (stops === 1 ? ' · direkt' : ' · via ' + expressStops(here,to).slice(0,-1).map(p=>p.title).join(' → '));
       options.append(line(to.title, detail, control));
     }
@@ -1183,45 +1344,7 @@ export function createPhone(ctx) {
     }
   }
   function wardrobe() {
-    const shop = isClothesShop(state);
-    const closet = homeLifestyleAction(state)?.id === 'home:wardrobe';
-    const clothingStore = buildingFor('b:1:0:store');
-    heading.textContent = shop ? 'Kleiderladen' : closet ? 'Kleiderschrank' : 'Kleidung';
-    body.append(caption('Guthaben · $' + state.money));
-    if (!shop && !closet) body.append(line('Deine Sammlung', 'Zieh dich an einem eigenen Kleiderschrank um. Neue Teile bekommst du im Laden.',
-      routeButton({ ...clothingStore.door, id: clothingStore.id, name: clothingStore.name }, 'Zum Laden')));
-    const jacketSwatches = ['#eb4849', '#188d9a', '#ffc340', '#8a539a', '#48b895', '#314669'];
-    const shoeSwatches = ['#fff4dc', '#eb4849', '#4084b8', '#d78a32', '#29233b'];
-    for (const [key, title] of [['hair', 'Frisur'], ['top', 'Jacke'], ['shoes', 'Schuhe'], ['accessory', 'Accessoires']]) {
-      const group = node('div', null, 'phone-tabs');
-      body.append(section(title), group);
-      for (const [i, name] of OUTFIT_OPTIONS[key].entries()) {
-        const owned = state.clothes[key].includes(i);
-        const unlock = key === 'accessory' && !owned && streetGames.find(game => game.bag === i);
-        if (unlock) {
-          group.append(button(name + ' · Zu ' + unlock.name, () => target(unlock), 'pin'));
-          continue;
-        }
-        const selected = state.outfit[key] === i;
-        const detail = selected ? ' · An' : owned ? '' : shop ? ' · $' + wardrobePrices[key] : ' · Im Laden';
-        const b = button(name + detail, () => {
-          if (!b.isConnected || !isClothesShop(state) && (!owned || homeLifestyleAction(state)?.id !== 'home:wardrobe')) return;
-          if (!useOutfit(state, key, i)) { message('Zu wenig Geld.'); return; }
-          cut(state, 'outfit');
-          const scroll = body.scrollTop;
-          panel('wardrobe');
-          body.scrollTop = scroll;
-          changed(name + (owned ? ' angezogen.' : ' gekauft und angezogen.'));
-        });
-        b.setAttribute('aria-pressed', String(selected));
-        b.disabled = selected || key === 'top' && state.highStreet?.laundry?.top === i ||
-          (owned ? !shop && !closet : !shop || state.money < wardrobePrices[key]);
-        const swatch = key === 'top' ? jacketSwatches[i] : key === 'shoes' ? shoeSwatches[i] : null;
-        if (swatch) b.style.borderLeft = '8px solid ' + swatch;
-        group.append(b);
-      }
-    }
-    if (shop || closet) body.append(button('Outfit ansehen', close, 'shirt'));
+    dispose = mountBoutique(tools,{world,target,effect:ctx.effect});
   }
 
   function kitchen() {
@@ -1345,7 +1468,8 @@ export function createPhone(ctx) {
       body.append(line(closest.name,station?'Vor Ort · 8 % pro Dollar':formatDistance(v,closest)+' · 8 % pro Dollar vor Ort, 5 % beim Tankservice',station?null:routeButton(closest)));
     }
     const here=!state.interior && !state.inCar && distance(homeGarage,state)<5.5;
-    const available=![v,...state.garage,...state.fleet].some(c=>c.vehicleId==='home-car');
+    const available=![v,...state.garage,...state.fleet].some(c=>c.vehicleId==='home-car')||
+      state.fleet.some(c=>c.vehicleId==='home-car'&&distance(c,homeGarage)<5.5);
     body.append(line(homeGarage.name,available?'Kleinwagen bereit · Zu Fuss vor das Tor gehen.':'Stell deinen Wagen vor das Tor, um ihn einzulagern.',here && available?
       button('Kleinwagen holen',()=>{
         if(!getHomeCar(state,world.ambient))return message('Ausfahrt blockiert oder Fahndung aktiv.');
@@ -1478,6 +1602,17 @@ export function createPhone(ctx) {
       body.append(wrap);
       return input;
     }
+    if(ctx.deviceSettings){
+      const device=button('Grafik & Ton',()=>ctx.deviceSettings(device,()=>{
+        if(menu.open&&current==='settings'){
+          panel('settings');
+          body.querySelector('.open-settings')?.focus({preventScroll:true});
+        }
+      }),'gear','open-settings');
+      device.setAttribute('aria-haspopup','dialog');
+      device.setAttribute('aria-controls','quick-settings');
+      body.append(device);
+    }
     body.append(section('Steuerung'));
     select('Schwierigkeit','difficulty',[['easy','Leicht'],['normal','Normal'],['hard','Schwer']]);
     const hints = node('label', 'Spieltipps einblenden', 'preference'), help = node('input');
@@ -1492,7 +1627,8 @@ export function createPhone(ctx) {
     toggle('Joystick rechts', 'lefty');
     select('Kameradistanz', 'zoom', [[0.75, 'Nah'], [1, 'Standard'], [1.32, 'Weit'], [1.6, 'Übersicht']]);
     select('Kurze Spielszenen','cuts',[['all','Alle'],['story','Nur Höhepunkte'],['off','Aus']]);
-    body.append(caption('Zieh die Kamera oder geh weiter, um selbst zu übernehmen. Rückblicke laufen am Bildrand, wenn genug Platz ist. Unter Missionen → Filmarchiv siehst du sie in voller Grösse.'));
+    toggle('Videomeldungen am Bildrand','liveNews');
+    body.append(caption('Rückblicke findest du unter Missionen → Filmarchiv.'));
     select('Drehgeschwindigkeit', 'sensitivity', [[0.65, 'Langsam'], [1, 'Normal'], [1.45, 'Schnell']]);
     body.append(section('Untertitel und Ton'));
     select('Schriftgrösse', 'captions', [[0.87, 'Klein'], [1.02, 'Standard'], [1.25, 'Gross'], [1.5, 'Sehr gross']]);
@@ -1501,7 +1637,8 @@ export function createPhone(ctx) {
     const spoken=toggle(ctx.voiceAvailable ? 'Dialoge vorlesen' : 'Vorlesen nicht verfügbar', 'voice', ctx.voiceAvailable);
     if(ctx.voiceAvailable){
       const speed=select('Sprechtempo','speechTempo',[[.86,'Ruhig'],[1,'Normal'],[1.13,'Schnell']]);
-      const volume=select('Lautstärke der Stimmen','voiceVolume',[[25,'25 %'],[50,'50 %'],[75,'75 %'],[100,'100 %']]);
+      const levels=[...new Set([0,25,50,75,100,prefs.voiceVolume])].sort((a,b)=>a-b);
+      const volume=select('Lautstärke der Stimmen','voiceVolume',levels.map(n=>[n,n+' %']));
       const system=toggle('Gerätestimme für weitere Texte','deviceVoice');
       const credits=caption(ctx.voiceRecorded?
         'Deutsche KI-Stimmen von Kyutai und Supertone.':'Lokale deutsche Stimmen deines Geräts.');
@@ -1582,7 +1719,7 @@ export function createPhone(ctx) {
     const lastTest = ctx.report.result();
     const score = lastTest || (!ctx.report.active && ctx.reports.at(-1));
     const benchmark = ctx.report.active ? button('Beenden', () => {
-      ctx.report.stop();
+      ctx.report.finish();
       applySettings();
       panel('settings');
     }) : button('FPS-Test starten', () => { close(); ctx.startReport(); }, 'display');
@@ -1598,7 +1735,7 @@ export function createPhone(ctx) {
         item.append(node('span', name), node('strong', value));
         values.append(item);
       }
-      body.append(caption(score.title), values);
+      body.append(caption(score.partial ? score.title + ' · Vorzeitig beendet' : score.title), values);
       if (!ctx.report.active) {
         const share = node('div', null, 'phone-tabs');
         share.append(button('Messwerte kopieren', async () => {
@@ -1743,13 +1880,23 @@ export function createPhone(ctx) {
   }
 
   function open(kind, trigger, payload) {
+    if(kind==='phone'&&!menu.open)homePage=0;
+    if(state.jail&&['taxi','bus','trip','careers','coast','journeys','profession','walks','voyage'].includes(kind)){
+      payload={notice:titles[kind]+' · Erst nach der Haft verfügbar'};
+      kind='missions';
+    }else if(activitiesOnHold(state)&&['careers','coast','journeys','walks'].includes(kind)){
+      kind='missions';
+      payload={notice:'Schliess zuerst die aktuelle Mission ab.'};
+    }
+    if(kind==='map'&&state.unit==='tunnel')kind='inventory';
+    const sketch=kind==='inventory'&&(state.unit==='tunnel'||payload==='sewerPlan');
     if ((state.jail || inOpening(state) || state.construction?.operating || state.onTrain || state.busRide || state.ferry || state.crossing || state.swing || state.downhill) &&
       ['sideplay','sidegames','bus','trip','garage','home','wardrobe','high-street','venue','challenge','market','careers','journeys','coast'].includes(kind)) {
       if (menu.open) message('Hier gerade nicht verfügbar.');
       return;
     }
-    if (state.unit === 'cell' && kind === 'missions') return;
     if (trigger) origin = trigger;
+    missionBack=current==='missions'&&(sketch||kind==='map'&&payload?.fromMission);
     const openingBag=kind==='inventory'&&(!menu.open||current!==kind);
     const raisePhone=isPhonePanel(kind)&&!isPhonePanel(current)||openingBag;
     endLift();
@@ -1761,16 +1908,21 @@ export function createPhone(ctx) {
     current = kind;
     arcadeTrack = kind === 'arcade' ? payload : null;
     menu.dataset.kind = kind;
-    menu.toggleAttribute('data-handset',isPhonePanel(kind)||kind==='inventory');
+    menu.toggleAttribute('data-handset',!sketch&&(isPhonePanel(kind)||kind==='inventory'));
+    menu.toggleAttribute('data-sketch',sketch);
     el('phone-time').textContent = timeLabel(state);
     ctx.handset?.(kind === 'arcade' ? 'phone' : kind);
     heading.textContent = titles[kind];
-    back.hidden = kind === 'phone' || kind==='entry' || kind==='desktop' || kind==='library';
-    back.setAttribute('aria-label',arcadeTrack ? 'Zur Spieleauswahl' : 'Zur Handy-Übersicht');
+    back.hidden = kind === 'phone' || kind==='entry' || kind==='desktop' || kind==='library'||kind==='metro';
+    back.setAttribute('aria-label',missionBack?'Zur Mission':arcadeTrack ? 'Zur Spieleauswahl' : 'Zur Handy-Übersicht');
     status.hidden = true;
     body.replaceChildren();
     body.scrollTop = 0;
-    if(kind==='entry')dispose=renderDoor(tools,ctx);
+    if(kind==='standing')reputation();
+    else if(kind==='friends'&&payload==='project')renderDistrictLife(state,tools,'project');
+    else if(kind==='entry')dispose=renderDoor(tools,ctx);
+    else if(kind==='metro')metroPanel(tools);
+    else if(kind==='bench')dispose=mountPress(tools,ctx,payload);
     else if(kind==='library')dispose=mountLibrary(tools,ctx);
     else if(kind==='arcade')dispose=mountPocketArcade(tools,payload);
     else if(kind==='desktop'){
@@ -1830,9 +1982,9 @@ export function createPhone(ctx) {
       render?.(payload);
     }
     heading.focus({ preventScroll: true });
-    if(raisePhone)raiseHandset();
+    if(raisePhone&&!sketch)raiseHandset();
   }
-  back.addEventListener('click', () => current==='trip'?tripBack():panel(current === 'sideplay' ? 'sidegames' : arcadeTrack ? 'arcade' : 'phone'));
+  back.addEventListener('click', () => current==='trip'?tripBack():panel(missionBack?'missions':current === 'sideplay' ? 'sidegames' : arcadeTrack ? 'arcade' : 'phone'));
   el('close-menu').addEventListener('click', close);
   function finishClose() {
     if (menu.open || !current) return;

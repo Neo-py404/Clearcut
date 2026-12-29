@@ -1,4 +1,7 @@
-import { placeInside, sites, streetExit, portals } from './premises.mjs';
+import { dressWounds } from './injuries.mjs';
+import { placeInside, sites, streetExit } from './premises.mjs';
+import { climbPose, discoveryAt, drainStart, ladderOffer, patrolEdge, patrolPosition, pursue,
+  searchShot, surfaceLanding, shaftForCode } from './underworks.mjs';
 import { eat, reportIncident } from './living.mjs';
 import { recordDispatch, storyInsert } from './story-player.mjs';
 import { cut } from './moments.mjs';
@@ -15,6 +18,9 @@ const near = (s,x,z,r) => Math.hypot(s.x-x,s.z-z) <= r;
 const finite = (n,max) => Number.isFinite(n) ? Math.max(0,Math.min(n,max)) : 0;
 const say = (s,text,speaker='Liv') => s.events.push({type:'subtitle',speaker,text});
 const library={x:-5.1,z:-5.48}, kitchen={x:5.15,z:-5.48}, table={x:-4.76,z:.91};
+export const poster={x:-7.35,z:1.84};
+const digTime=60, inspection=3;
+const atPoster=s=>near(s,poster.x,poster.z,1.64);
 const readingCorner={x:-6.87,z:-4.45}, gate={x:0,z:-5.8}, fightSpot={x:5.55,z:1.45};
 const stockCredit=35,stockInterval=40,stockLimit=5;
 const stockLists=[['Becher',12,5,8],['Schalen',10,4,5],['Löffel',16,5,12],['Tabletts',9,3,7],
@@ -79,6 +85,9 @@ export function loadCustody(data,cell) {
     work:Math.floor(finite(data?.work,6)), search:data?.search===true,
     stockRounds,stockStep:term>=480&&stockRounds<stockLimit?Math.floor(finite(data?.stockStep,3)):0,
     stockReadyAt:finite(data?.stockReadyAt,term+stockInterval),
+    spoon:data?.spoon===true,spoonHint:data?.spoonHint===true,dug:finite(data?.dug,digTime),exposed:data?.exposed===true,
+    inspect:finite(data?.inspect,inspection),escapeAge:finite(data?.escapeAge,86400),
+    pursuit:data?.pursuit?patrolEdge(data.pursuit):null,
     duelWon:data?.duelWon===true,duelReadyAt:finite(data?.duelReadyAt,term+fightLimit) };
 }
 export function beginCustody(s) {
@@ -91,6 +100,7 @@ export function beginCustody(s) {
   clearCase(s);
   s.speed=0;
   s.life.item='none';
+  dressWounds(s);
   s.life.food=100;
   s.life.drink=100;
   s.life.deprived=0;
@@ -109,32 +119,43 @@ export function beginCustody(s) {
   say(s,(s.jail.term/60)+' Minuten Haft. $'+lost+' eingezogen. Essen und Wasser aufgefüllt. Rosi und Kenan helfen dir beim Entlassungsantrag.');
   s.saveDue=true;
 }
-function exit(s,why,findLanding) {
+function exit(s,why,findLanding,code) {
   const c=s.jail;
   const gate=streetExit(sites.jail);
-  const manhole=portals.find(p=>p.id==='sewer');
-  const base = why==='ladder'? { x:manhole.x,z:manhole.z,heading:Math.PI } :
+  const base = code?surfaceLanding(code):
     {x:gate.x+gate.normalX,z:gate.z+gate.normalZ,heading:Math.PI};
   const landing=findLanding(base);
   if (!landing) return;
-  if (why==='ladder') {
+  if (code) {
     s.emergedAt=s.time;
-    storyInsert(s,'hatch');
+    s.life.finds.sewerPlan=1;
+    if (c&&shaftForCode(code).street.id==='sewer')storyInsert(s,'hatch');
   }
   const breakOut=why==='ladder'||why==='key';
-  Object.assign(s,landing,{jail:null,cellmates:null,seat:null,interior:null,unit:'',speed:0,aiming:false,
+  Object.assign(s,landing,{jail:null,shaftMove:null,cellmates:null,seat:null,interior:null,unit:'',speed:0,aiming:false,
     escapeRoute:null,customCast:false,talkTarget:null,roomCache:null,
     doorAnimation:null,jumpAge:0,jumpY:0});
-  if(why!=='ladder')cut(s,breakOut?'unlock':'freedom');
+  if(!code)cut(s,breakOut?'unlock':'freedom');
+  if(!c){s.saveDue=true;return;}
   if (breakOut) {
     beginEscape(s);
     reportIncident(s,'Wache Liv','Ausbruch aus Trakt B');
-    say(s,why==='ladder'?'Der Markt! Zehn Sekunden Vorsprung.':'Das Haupttor ist offen. Zehn Sekunden Vorsprung.','Du');
+    say(s,(code?shaftForCode(code).title+'!':'Das Haupttor ist offen.')+' Zehn Sekunden Vorsprung.','Du');
   } else if(c.reviewed) {
     s.life.reputation=Math.min(100,s.life.reputation+4);
     say(s,'Entlassung bestätigt. Rosi und Kenan haben für dich gebürgt. Ansehen +4.');
   } else say(s,'Zeit um. Deine Sachen liegen am Ausgang. Die Rechnung schicken wir dir.');
   s.saveDue=true;
+}
+export function riseFromDrain(s,findLanding){
+  const move=s.shaftMove,age=s.time-move.at;
+  move.climbY=climbPose(s,move,age);
+  if(age<2.3)return;
+  exit(s,'street',findLanding,move.code);
+  if(s.shaftMove){
+    s.shaftMove=null;
+    say(s,'Der Deckel klemmt. Versuch eine andere Leiter.','Du');
+  }
 }
 function confiscate(s,c) {
   cut(s,'caught-file',s.cellmates?.find(a=>a.id==='cell-liv'));
@@ -154,18 +175,32 @@ function confiscate(s,c) {
 // either animation puts the player on the same side with the action available.
 function passage(s,c,findLanding) {
   const move=c.transition;
+  if(move.kind==='pursuit'){
+    if(c.elapsed-move.at>=searchShot){
+      c.transition=null;
+      c.pursuit=patrolEdge();
+      s.saveDue=true;
+    }
+    return;
+  }
   const ladder=move.kind==='ladder', duration=ladder?2.3:1.15;
   const t=Math.min(1,(c.elapsed-move.at)/duration);
   const u=Math.min(1,t*(ladder?4:1.3));
   s.speed=0;
-  s.heading=0;
-  s.x=move.x*(1-u);
-  s.z=move.z+((ladder?10.72:5.8)-move.z)*u;
-  if(ladder)c.climbY=Math.max(0,t-.21)*2.55;
-  else c.open=Math.min(1,t*1.25);
+  if(ladder)c.climbY=climbPose(s,move,c.elapsed-move.at);
+  else if(move.kind==='burrow'){
+    s.heading=-Math.PI/2;
+    s.x=move.x+(-7.94-move.x)*u;
+    s.z=move.z+(poster.z-move.z)*u;
+  } else {
+    s.heading=0;
+    s.x=move.x*(1-u);
+    s.z=move.z+(5.8-move.z)*u;
+    c.open=Math.min(1,t*1.25);
+  }
   if(t<1)return;
   if(ladder) {
-    exit(s,'ladder',findLanding);
+    exit(s,'ladder',findLanding,move.code);
     if(s.jail){
       c.transition=null;
       c.climbY=0;
@@ -174,10 +209,69 @@ function passage(s,c,findLanding) {
   } else {
     placeInside(s,sites.jail,'tunnel');
     storyInsert(s,'drain');
+    c.exposed=move.kind==='burrow';
     c.transition=null;
+    c.escapeAge=0;
+    c.pursuit=null;
+    c.digging=c.spoon=false;
+    s.life.finds.sewerPlan=1;
     if(c.file && s.life.file>0)s.life.file--;
     c.file=c.equipped=false;
-    say(s,'Folge den grünen Lampen. Die Leiter führt zum Markt.','Kenan');
+    say(s,'Skizze im Inventar. Such eine gelbe Leiter!','Kenan');
+    s.saveDue=true;
+  }
+}
+function underWatch(s,c,dt){
+  c.escapeAge+=dt;
+  if(!c.pursuit && c.escapeAge>=discoveryAt) {
+    s.speed=0;
+    if(s.rating==='brutal'&&s.film){
+      // The video replaces the live discovery. Persist the start of the chase
+      // now so reloading during the movie does not replay or skip the search.
+      c.pursuit=patrolEdge();
+      storyInsert(s,c.exposed?'vanish':'barred');
+    }else{
+      c.transition={kind:'pursuit',at:c.elapsed};
+      say(s,c.exposed?'Ein Loch hinter dem Poster! Ich gehe runter.':'Das Gitter ist offen! Ich gehe runter.');
+    }
+  } else if(c.pursuit && pursue(c.pursuit,s,dt)){
+    placeInside(s,sites.jail,'cell');
+    Object.assign(c,{elapsed:Math.min(c.elapsed,1560),pursuit:null,escapeAge:0,penalty:true,
+      open:0,scores:0,dug:0,spoon:false,exposed:false,inspect:0,key:false,file:false,search:false,marked:true,refillAt:0});
+    c.term=Math.min(1800,Math.max(c.term+60,c.elapsed+c.credit+120));
+    if(secondsLeft(c)<120)c.elapsed=Math.max(0,c.term-c.credit-120);
+    s.cellmates=null;
+    s.saveDue=true;
+    say(s,'Erwischt! Zurück in die Zelle. Die Durchgänge sind wieder zu.');
+  }
+}
+function digStep(s,c,dt){
+  if(c.digging && (!atPoster(s)||Math.abs(s.speed)>.1||s.jumpAge||c.duel))c.digging=false;
+  if(c.digging){
+    s.heading=-Math.PI/2;
+    const pull=Math.min(1,dt*6);
+    s.x+=(-7.51-s.x)*pull;
+    s.z+=(poster.z-s.z)*pull;
+    const previous=c.dug;
+    c.dug=Math.min(digTime,c.dug+dt);
+    if(Math.floor(previous/5)!==Math.floor(c.dug/5))s.saveDue=true;
+    if(c.dug>=digTime){
+      c.digging=false;
+      say(s,'Geschafft. Dahinter rauscht Wasser!','Du');
+    }
+  }
+  if(!c.exposed || !onDuty(c)){
+    c.inspect=0;
+    return;
+  }
+  c.inspect+=dt;
+  if(c.inspect>=inspection) {
+    c.inspect=0;
+    c.digging=c.spoon=c.exposed=false;
+    c.dug=Math.max(0,c.dug-15);
+    c.penalty=true;
+    c.term=Math.min(1800,c.term+45);
+    say(s,'Loch entdeckt! Löffel weg, 45 Sekunden mehr Haft.');
     s.saveDue=true;
   }
 }
@@ -189,7 +283,8 @@ export function custodyStep(s,dt,findLanding) {
   if(c.transition)return passage(s,c,findLanding);
   // Past the grate the player is already escaping. Do not teleport them
   // back to the prison entrance if their sentence ends mid-walk.
-  if(s.unit==='tunnel')return;
+  if(s.unit==='tunnel')return underWatch(s,c,dt);
+  if(c.digging||c.exposed)digStep(s,c,dt);
   if(c.reach) {
     const r=c.reach,t=Math.min(1,(c.elapsed-r.at)/.27);
     s.x=r.x*(1-t);
@@ -205,7 +300,8 @@ export function custodyStep(s,dt,findLanding) {
       if(!c.equipped&&!c.duel)say(s,'Zellenkontrolle. An der Tür gibt es jetzt Essen und Wasser.');
     }
     if (Math.floor((t+guardNotice)/watch)<Math.floor((c.elapsed+guardNotice)/watch) && !onDuty(c))
-      say(s,'Liv kontrolliert die Zelle in '+guardNotice+' Sekunden. Steck die Feile weg und lass die Fäuste unten!','Kenan');
+      say(s,c.exposed||c.spoon?'Liv kommt! Lass das Poster vor dem Loch.':
+        'Liv kontrolliert die Zelle in '+guardNotice+' Sekunden. Steck die Feile weg und lass die Fäuste unten!','Kenan');
     if (onDuty(c) && c.equipped)confiscate(s,c);
     if (c.refillAt && c.elapsed>=c.refillAt) {
       c.refillAt=0;
@@ -225,7 +321,16 @@ function inmate(id,name,role,x,z,variant,pose,kind='person') {
 }
 export function cellActors(s) {
   const c=s.jail;
-  if (!c || s.unit==='tunnel') return [];
+  if (!c) return [];
+  if(s.unit==='tunnel'){
+    const shot=c.transition?.kind==='pursuit';
+    if(!c.pursuit&&!shot)return [];
+    const t=shot?(c.elapsed-c.transition.at)/searchShot:0;
+    const pos=shot?{x:0,z:drainStart.z-2.23+Math.max(0,t-.43)*3.9,heading:Math.PI*Math.max(0,Math.min(1,(.55-t)*5))}
+      :patrolPosition(c.pursuit);
+    return [{...inmate('cell-liv','Liv','Wärterin',pos.x,pos.z,5,shot&&t<.38?'kneel':'walk','guard'),
+      unit:'tunnel',heading:pos.heading,speed:shot?1.4:3.45}];
+  }
   if (!s.cellmates) s.cellmates=[
     inmate('cell-rosi','Rosi','Insassin · Schachprofi',-3.06,-.47,7,'read'),
     inmate('cell-kenan','Kenan','Insasse · Koch',3.71,2.83,2,'idle'),
@@ -324,24 +429,33 @@ export function custodyProgress(s) {
   if (!c) return null;
   const remaining=secondsLeft(c);
   const tunnel=s.unit==='tunnel';
-  const guardActive=!tunnel&&onDuty(c);
-  const guardRemaining=tunnel||c.key?null:guardActive?visit-guardTime(c):watch-guardTime(c);
+  const guardActive=tunnel?!!c.pursuit||c.transition?.kind==='pursuit':onDuty(c);
+  const guardRemaining=tunnel?Math.max(0,discoveryAt-c.escapeAge):c.key?null:guardActive?visit-guardTime(c):watch-guardTime(c);
   const guardWarning=!guardActive&&guardRemaining!==null&&guardRemaining<=guardNotice;
-  const guardClock=guardRemaining===null?'':(guardActive?'Kontrolle ':'Wache in ')+clock(guardRemaining);
+  const guardClock=tunnel?c.pursuit?'Liv folgt dir':guardActive?'Flucht entdeckt!':'Kontrolle in '+clock(guardRemaining):
+    guardRemaining===null?'':guardActive&&c.exposed?'Poster! '+clock(inspection-c.inspect):
+    (guardActive?'Kontrolle ':'Wache in ')+clock(guardRemaining);
   const job=serviceGoal(c);
-  const hint=tunnel?'Grünen Lampen folgen · Leiter mit Aktion benutzen':c.key?'Zum Haupttor · Mit Schlüssel aufschliessen':
+  const wallWork=!tunnel&&c.spoon&&atPoster(s);
+  const officer=c.pursuit&&patrolPosition(c.pursuit);
+  const hint=tunnel?(officer?Math.ceil(Math.hypot(officer.x-s.x,officer.z-s.z))+' m · ':'')+'Gelbe Leiter suchen':
+    c.transition?.kind==='burrow'?'Hinab in den Kanal':
+    c.exposed&&(guardWarning||guardActive)?'Loch mit Poster verdecken!':
+    c.digging?'Graben · '+clock(digTime-c.dug):c.key?'Zum Haupttor · Mit Schlüssel aufschliessen':
+    wallWork?(c.dug===digTime?'Durchgang frei':c.dug?(c.exposed?'Loch offen':'Verdeckt')+' · '+Math.floor(c.dug/digTime*100)+' %':'Löffel bereit'):
     job?job.label+(c.help?' · '+(c.step+1)+'/3':''):
+    c.spoon?'Poster neben dem Bett · '+Math.floor(c.dug/digTime*100)+' %':
     c.scores===6?'Gitter öffnen':c.refillAt>c.elapsed?'Neue Feile in '+clock(Math.ceil(c.refillAt-c.elapsed)):
     c.equipped?'Feile vor Kontrolle wegstecken':c.file?'Feile im Inventar · zum Gitter':
     c.marked?'Pfeile zum gelben Schrank':c.reviewed?'Gute Führung · −75 s':c.rosi?'Frag Kenan nach der Suppe':'Frag Rosi am Tisch';
   const duelRemaining=c.duel?Math.max(0,c.duel.interrupted?0:Math.min(c.duel.until-c.elapsed,guardRemaining??fightLimit)):null;
-  return {remaining,clock:clock(remaining),guardClock,guardRemaining,guardActive,guardWarning,duelRemaining,hint,...fileRhythm(c.elapsed,c.scores)};
+  return {remaining,clock:clock(remaining),guardClock,guardRemaining,guardActive,guardWarning,duelRemaining,wallWork,hint,...fileRhythm(c.elapsed*.78,c.scores,.28)};
 }
 export function custodyAction(s) {
   const c=s.jail;
   if (!c || c.transition || c.duel) return null;
   const a=(name,label,detail,x,z)=>({id:'cell:'+name,label,detail,x,z});
-  if(s.unit==='tunnel')return s.z>=7.65?a('ladder','Leiter hoch','Aktion drücken · Durch den Gully zum Markt',0,10.7):null;
+  if(s.unit==='tunnel')return ladderOffer(s);
   const task=serviceGoal(c);
   const rosi=s.cellmates?.find(actor=>actor.id==='cell-rosi');
   const talk=rosi?.visible && near(s,rosi.x,rosi.z,2.2) ?
@@ -352,6 +466,18 @@ export function custodyAction(s) {
     const [alternate,...more]=options.filter(Boolean);
     return {...primary,...(alternate?{alternate}:{}),...(more.length?{more}:{})};
   };
+  if(atPoster(s)){
+    const art=(id,label,detail)=>a(id,label,detail,-8.34,poster.z);
+    const cover=art('cover','Poster aufhängen','Loch vor Liv verstecken');
+    if(!c.spoon)return art('poster','Poster anheben','Riss in der Wand');
+    if(c.digging)return {...cover,detail:'Graben pausieren · '+clock(digTime-c.dug)};
+    const danger=!c.key&&(onDuty(c)||watch-guardTime(c)<=guardNotice);
+    const reminder=danger?'Liv abwarten':c.exposed?'Loch offen':c.dug?'Loch verdeckt':'Hinter dem Poster';
+    const dig=c.dug>=digTime ? art('burrow','Durchs Loch','Hinunter ins Kanalnetz'):
+      art('dig',c.dug?'Weitergraben':'Mit Löffel graben','Noch '+clock(digTime-c.dug)+' · '+reminder);
+    if(c.exposed&&danger&&c.dug<digTime)return add(cover,dig);
+    return add(dig,c.exposed&&cover);
+  }
   if(c.reviewed && !c.penalty && !c.key && near(s,gate.x,gate.z,2.35))
     return a('release','Entlassung bestätigen','Haupttor · Reguläre Entlassung ohne Alarm',gate.x,gate.z);
   if(canReview(c) && near(s,reviewSpot.x,reviewSpot.z,1.58))
@@ -382,11 +508,14 @@ export function custodyAction(s) {
   if (!c.file && !c.search && c.refillAt<=c.elapsed && near(s,7.65,-1.15,2.79)) return a('search','Schrank durchsuchen','Zwischen den Handtüchern',7.65,-1.15);
   if(talk && (!work || near(s,rosi.x,rosi.z,1.65)))return add(talk,work);
   if(work)return add(work,talk);
+  const spoon=!c.spoon&&near(s,kitchen.x,kitchen.z,1.65)?
+    a('spoon','Löffel nehmen','Locker im Griff · Für den Riss hinter dem Poster',kitchen.x,kitchen.z):null;
   if(canCountStock(c) && !c.help && !c.stockStep && near(s,kitchen.x,kitchen.z,1.58)){
     const ready=c.stockReadyAt-c.elapsed;
-    if(ready>0)return {id:'cell:stock:wait',label:'Neue Vorratsliste in '+clock(ready),detail:'Küchenausgabe',disabled:true};
-    return a('stock:start','Vorratsliste übernehmen','Zwei Einträge prüfen · −35 s nach Abgabe',kitchen.x,kitchen.z);
+    if(ready>0)return add({id:'cell:stock:wait',label:'Neue Vorratsliste in '+clock(ready),detail:'Küchenausgabe',disabled:true},spoon);
+    return add(a('stock:start','Vorratsliste übernehmen','Zwei Einträge prüfen · −35 s nach Abgabe',kitchen.x,kitchen.z),spoon);
   }
+  if(spoon)return spoon;
   if (near(s,readingCorner.x,readingCorner.z,1.85))
     return a('library','Ein Buch lesen','Bibliothek · Kostenlose Lesetexte',readingCorner.x,readingCorner.z);
   if (!c.key && !c.duelWon && near(s,fightSpot.x,fightSpot.z,2.04)) {
@@ -471,6 +600,27 @@ export function useCustody(s,id) {
       break;
     case 'release': s.escapeRoute='release'; break;
     case 'library': return true;
+    case 'poster':
+      say(s,'Die Wand bröckelt. Hol dir einen Löffel an der Essensausgabe.','Kenan');
+      c.spoonHint=true;
+      break;
+    case 'spoon':
+      c.spoon=true;
+      c.equipped=false;
+      say(s,'Beim linken Bett hängt ein Poster. Dahinter ist ein Riss.','Kenan');
+      break;
+    case 'dig':
+      c.digging=c.exposed=true;
+      c.digAt=s.time;
+      c.equipped=false;
+      s.speed=0;
+      s.heading=-Math.PI/2;
+      break;
+    case 'cover':
+      c.digging=c.exposed=false;
+      c.inspect=0;
+      say(s,'Hängt gerade. Fast.','Du');
+      break;
     case 'duel:wait': say(s,near.detail,'Dario'); return true;
     case 'duel':
       c.duel={until:c.elapsed+fightLimit,interrupted:false};
@@ -514,10 +664,11 @@ export function useCustody(s,id) {
       c.guardHits++;
       if (c.guardHits===5) { c.key=true; cut(s,'keyring',s.cellmates?.find(a=>a.id==='cell-liv')); say(s,'Du hast den Wachschlüssel.','Kenan'); }
       break;
-    case 'bars': case 'ladder':
+    case 'bars': case 'ladder': case 'burrow':
       if(id==='cell:bars')cut(s,'loose-bars',near);
+      if(id==='cell:burrow')c.exposed=true;
       c.reach=null;
-      c.transition={kind:id.slice(5),at:c.elapsed,x:s.x,z:s.z};
+      c.transition={kind:id.slice(5),at:c.elapsed,x:s.x,z:s.z,code:near.code};
       break;
     case 'key': s.escapeRoute='key'; break;
     case 'wait':say(s,'Liv trägt den Schlüssel. Für eine reguläre Entlassung hilfst du zuerst Rosi und Kenan.','Rosi');break;

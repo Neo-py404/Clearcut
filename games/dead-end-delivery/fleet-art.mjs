@@ -1,5 +1,8 @@
 // Original procedural fleet. +Z is forward. Geometry is in metres and uses
 // the same unlit hand-shaded palette and shared material as the district.
+import {jetHull} from './strand-art.mjs';
+import { agencyKit, trackedBody, trackedLight, trackingHead } from './pursuit-art.mjs';
+
 const ink = 0x242338, rubber = 0x29283b, steel = 0x69758b, chrome = 0xb7c4cc;
 const cream = 0xfff3d3, red = 0xf24542, gold = 0xffb529, blue = 0x3972bf;
 const glass = 0x36526d, sky = 0x80b8c9, darkGlass = 0x233048, black = 0x151728;
@@ -13,6 +16,7 @@ const paints = {
   bike: 0x32b39e,
   motorcycle: 0xb93b47,
   boat: 0x238fac,
+  jetski: 0xf64827,
   skate: 0xf6a236,
   plane: 0xe75739,
   helicopter: 0x2e8f8f,
@@ -22,12 +26,14 @@ const paints = {
 };
 const emergencyTypes = new Set(['police', 'fire', 'ambulance']);
 // Modelled around the first-person eye (+Z is forward). A single painted
-// mesh and one moving needle avoid canvas textures and live mirror passes.
-export function buildDashboard(g, type, paint) {
+// mesh and one moving needle, independent of the optional rear camera.
+export const vehicleStage = damage => damage >= 100 ? 4 : damage >= 67 ? 3 : damage >= 38 ? 2 : damage >= 6 ? 1 : 0;
+export function buildDashboard(g, type, paint, stage=0, crush=1) {
   const trim = paint ?? paints[type] ?? blue;
-  const bars = type === 'bike' || type === 'motorcycle';
+  const bars = type === 'bike' || type === 'motorcycle'|| type==='jetski';
   const air = type === 'plane' || type === 'helicopter';
   const marine = type === 'boat';
+  const car = !marine && !air && !bars;
   const panel = (x, y, z, w, h, c) => g.quad(
     [x - w / 2, y - h / 2, z], [x + w / 2, y - h / 2, z],
     [x + w / 2, y + h / 2, z], [x - w / 2, y + h / 2, z], c);
@@ -47,14 +53,55 @@ export function buildDashboard(g, type, paint) {
   } else {
     const top = air ? -.356 : -.405;
     g.box(0, -.94, .921, 2.34, .94 + top, .15, marine ? cream : darkGlass);
-    g.box(0, top, .93, 2.34, .021, .175, marine ? trim : steel);
+    g.box(0, top, .93, 2.34, .021, .175, marine ? trim : car ? 0x364362 : steel);
     // Coloured bonnet and a slender windscreen sill. Keep the centre of
     // the view open for nearby people, checkpoints and low speed turns.
-    g.quad([-.96, top, .99], [.96, top, .99], [.85, top - .095, 1.36], [-.85, top - .095, 1.36], trim);
+    const nose=car ? top-.055+Math.min(.075,stage*.02) : top-.095;
+    g.quad([-.96, top, .99], [.96, top, .99], [.85, nose, 1.36], [-.85, nose, 1.36], trim);
     panel(0, top - .048, .844, 2.24, .023, trim);
+    if(car){
+      // Headliner, rubber seal and paired visors above the player's eye.
+      panel(0,.647,.914,2.9,.208,ink);
+      panel(0,.537,.908,2.9,.019,black);
+      panel(0,.554,.902,2.9,.006,steel);
+      for(const side of sides){
+        panel(side*.493,.553,.841,.591,.095,darkGlass);
+        panel(side*.493,.511,.839,.591,.007,steel);
+        panel(side*.602,.592,.835,.109,.037,black);
+        g.quad([side*.64,top+.012,.95],[side*.644,top+.017,.95],
+          [side*.189,top+.028,.94],[side*.184,top+.023,.94],ink);
+        panel(.422*side,-.434,.843,.189,.022,black);
+        panel(.422*side,-.43,.841,.151,.004,steel);
+        // Dash speakers and the divider between door trim and windscreen.
+        panel(.73*side,-.49,.841,.228,.103,ink);
+        panel(.73*side,-.474,.839,.185,.008,chrome);
+        if(stage>=2 && (stage>=3||side===Math.sign(crush))){
+          const x=.651*side,y=-.19;
+          for(const [dx,dy] of [[.18,.07],[-.11,-.098],[.07,-.197],[-.062,.164]]){
+            const bend=x+side*(dx*.47+.024), mid=y+dy*.42;
+            g.quad([x-.01,y,.896],[x+.01,y,.896],[bend+.004,mid,.896],[bend-.004,mid,.896],chrome);
+            g.quad([bend-.004,mid,.896],[bend+.004,mid,.896],[x+side*dx,y+dy,.896],[x+side*dx-.002,y+dy,.896],sky);
+          }
+        }
+      }
+    }
     for (const side of sides) {
       for (let i = 0; i < 4; i++) panel(.436 * side, top - .085 - .021 * i, .84, .21, .013, black);
-      if (!marine) {
+      if (car) {
+        // Taper the body-coloured pillars into the dashboard, with the
+        // wing mirrors mounted outside them. Keep the centre clear.
+        const pillar=(lo,hi,z,colour)=>g.quad([side*lo,top,.946],[side*hi,top,.946],
+          [side*(hi-.205),.581,z],[side*(lo-.205),.581,z],colour);
+        pillar(.746,.83,.836,black);
+        pillar(.767,.819,.833,darkGlass);
+        pillar(.804,.819,.831,trim);
+        panel(side*.758,-.232,.912,.068,.172,ink);
+        panel(side*.716,-.182,.911,.144,.097,trim);
+        panel(side*.716,-.177,.908,.134,.086,black);
+        panel(side*.716,-.177,.905,.115,.068,sky);
+        panel(side*.716,-.196,.903,.115,.03,glass);
+        panel(side*.746,-.212,.899,.043,.021,trim);
+      } else if (!marine) {
         g.quad([.868 * side, top, .97], [.967 * side, top, .97],
           [.745 * side, .664, .86], [.689 * side, .664, .86], ink, steel);
         panel(side * .81, -.19, .962, .123, .098, black);
@@ -67,7 +114,16 @@ export function buildDashboard(g, type, paint) {
         for (let i = 0; i < 4; i++) panel(side * .265, -.409 - i * .017, .833, .057 - i * .009, .007, 0x97edc9);
       }
     }
-    if (!air) {
+    if (car) {
+      rim(0, -.488, .601, .241, .277, black);
+      rim(0, -.488, .599, .241, .247, steel);
+      rim(0, -.488, .598, .271, .276, rubber);
+      panel(0,-.23,.596,.02,.039,gold);
+      for(const side of sides){
+        g.quad([side*.091,-.46,.598],[side*.212,-.33,.598],[side*.229,-.366,.598],[side*.105,-.51,.598],darkGlass);
+        panel(side*.221,-.363,.596,.051,.014,trim);
+      }
+    } else if (!air) {
       rim(0, -.608, .601, .199, .234, rubber);
       rim(0, -.608, .599, .199, .204, steel);
       panel(0, -.391, .597, .024, .034, gold);
@@ -257,18 +313,25 @@ function seatedDriver(r, x, y, z, variant, outfit) {
   hull(x, y - .67, z + .13, .46, .14, .55, darkGlass, .073);
   hull(x, y - .5, z + .034, .36, .42, .248, coat, .066, .44);
   hull(x, y - .111, z + .075, .107, .121, .105, skin, .029);
-  hull(x, y - .021, z + .102, .214, .253, .215, skin, .047, .197, 0, .009);
-  hull(x, y + .151, z + .081, .228, .117, .244, hair, .053, .207, 0, .016);
+  hull(x, y - .024, z + .096, .253, .267, .238, skin, .048, .231, 0, .009);
+  hull(x, y + .151, z + .081, .267, .117, .258, hair, .053, .237, 0, .016);
+  box(x,y+.124,z-.014,.236,.16,.064,hair);
+  box(x,y+.013,z+.216,.061,.01,.015,0x6a3b39);
+  box(x,y-.186,z+.161,.056,.136,.021,cream);
+  box(x,y-.138,z+.159,.138,.026,.034,tint(coat,.65));
   if (outfit && !outfit.accessory) {
     hull(x, y + .215, z + .081, .258, .077, .27, red, .048, .229);
     box(x, y + .218, z + .236, .229, .031, .151, red);
   }
-  box(x, y + .083, z + .207, .185, .029, .014, tint(hair, 1.15));
   box(x, y + .053, z + .222, .036, .037, .048, skin);
   for (const side of sides) {
     const shoulder = x + .168 * side, hand = x + .132 * side;
     const elbow = x + .22 * side, leg = x + .094 * side;
-    box(x + side * .053, y + .105, z + .214, .026, .014, .014, ink);
+    box(x + side * .125,y+.068,z+.055,.025,.056,.06,skin);
+    box(x + side * .056,y+.121,z+.217,.072,.017,.019,hair);
+    box(x + side * .056,y+.089,z+.218,.055,.034,.02,cream);
+    box(x + side * .053,y+.085,z+.229,.025,.031,.012,ink);
+    box(x + side * .127,y+.146,z+.058,.026,.091,.094,hair);
     strut(shoulder, y - .138, z + .027, y - .365, z + .194, .052, coat);
     strut(elbow, y - .365, z + .183, y - .222, z + .498, .043, tint(coat, 1.12));
     box(hand, y - .219, z + .492, .067, .07, .084, skin);
@@ -286,12 +349,13 @@ function seatedDriver(r, x, y, z, variant, outfit) {
 
 function windscreen(r, type, opening) {
   const compact = cars.has(type), bus = type === 'bus';
-  const [a, , front, top, hinge] = cabin[compact ? 'car' : type];
+  const [a, back, front, top, hinge] = cabin[compact ? 'car' : type];
   const h = compact ? .94 : bus ? 1.04 : 1.239;
   const lean = compact ? .323 : bus ? .083 : .326;
   const frontZ = y => front - (y - h + .046) / (top - h + .046) * lean + .018;
   const left = -a + .12, right = a - .12;
   r.panel([left,h,frontZ(h)],[right,h,frontZ(h)],[right,top,frontZ(top)],[left,top,frontZ(top)], 0x6393ad);
+  if(compact)r.panel([left,h,back-.014],[left,top,back+.142],[right,top,back+.142],[right,h,back-.014],0x456582);
   if (opening !== 1) {
     const x = a + .044, end = hinge - (compact ? 1.106 : bus ? 1.086 : 1.172);
     r.panel([x,h,end],[x,h,hinge],[x,top,hinge],[x,top,end], 0x6696ad);
@@ -330,8 +394,22 @@ function cockpit(r, v, c, opening) {
   panel(pane(L + .414, h), pane(L + .46, h), pane(L + .74, top), pane(L + .694, top), sky);
   if (compact || bus) {
     const rear = (x, y) => [x, y, back - .014 + (compact ? .156 : 0) * (y - h + .046) / (top - h + .046)];
-    panel(rear(L, h + .04), rear(R, h + .04), rear(R, top - .021), rear(L, top - .021), darkGlass);
-    panel(rear(-.39, h + .04), rear(-.22, h + .04), rear(.05, top - .021), rear(-.12, top - .021), sky);
+    if(!driver||bus)panel(rear(L, h + .04), rear(R, h + .04), rear(R, top - .021), rear(L, top - .021), darkGlass);
+    else {
+      for(const side of sides){
+        box(side*.747,h+.267,back+.076,.117,.534,.238,c);
+        box(side*.382,h+.061,back+.174,.462,.186,.117,darkGlass);
+        box(side*.382,h+.171,back+.174,.26,.081,.095,ink);
+      }
+      hull(-.39,h-.248,hinge-.833,.47,.441,.226,darkGlass,.072,.387);
+      box(-.39,h+.256,hinge-.834,.293,.151,.143,ink);
+      box(0,h-.035,back+.452,1.48,.069,.93,darkGlass);
+      if(v.jacket){
+        hull(-.084,h+.024,back+.229,.648,.114,.261,0xe86f3a,.043,.495);
+        box(.042,h+.097,back+.166,.041,.033,.077,gold);
+      }
+    }
+    panel(rear(-.56, h + .04), rear(-.488, h + .04), rear(-.19, top - .021), rear(-.268, top - .021), sky);
     box(0, top - .042, back + (compact ? .135 : -.015), .396, .053, .052, red);
   }
   if (driver) box(0, h - .047, front - .147, a * 1.69, .114, .371, darkGlass);
@@ -442,6 +520,13 @@ function dimensions(type) {
   const compact = cars.has(type), bus = type === 'bus', van = type === 'van';
   return { len: compact ? 4.1 : bus ? 7.4 : van ? 4.56 : type === 'fire' ? 6.42 : type === 'truck' ? 5.27 : 4.87,
     w: compact ? 1.9 : bus ? 2.2 : van ? 2.04 : 2.16, h: compact ? .94 : bus ? 1.04 : 1.239 };
+}
+
+// Keep reflection proxies with their authored vehicle measurements.
+export function reflectionHull(type) {
+  if(type==='boat')return {w:2.3,len:5,h:.577,roof:.86,paint:paints.boat,water:true};
+  if(type==='jetski')return {w:1.27,len:2.96,h:.40,roof:.56,paint:paints.jetski,water:true};
+  return openTypes.has(type) ? { ...dimensions(type), roof: hubHeight[type], paint: paints[type] } : null;
 }
 
 function axles(type, w, len) {
@@ -961,14 +1046,14 @@ export function createFleetArt(pc, app, root, material, Geometry) {
     for (const v of list) {
       const type = Object.hasOwn(paints, v.rideType) ? v.rideType : 'car';
       const damage = v.damage ?? (v.damaged ? 26 : 0);
-      const stage = damage >= 100 ? 4 : damage >= 67 ? 3 : damage >= 38 ? 2 : damage >= 6 ? 1 : 0;
+      const stage = vehicleStage(damage);
       const crush = stage ? v.crush || 1 : 0;
       const paint = v.paint ?? paints[type];
       const color = stage < 3 ? paint : tint(paint, stage === 4 ? .44 : .79);
       const door = openTypes.has(type) ? Math.min(1, Math.max(0, v.door ?? 0)) : 0;
       const opening = door > .001 ? (v.doorSide===-1?-1:1) : 0;
       const occupied = stage < 4 && !!v.driver;
-      const animateWheels = stage < 4 && openTypes.has(type) && !!v.animateWheels;
+      const animateWheels = stage < 4 && !v.armoured && openTypes.has(type) && !!v.animateWheels;
       const occupant = (Number(String(v.id).split('-').at(-1)) || 0) % 4;
       let entry = vehicles.get(v.id);
       if (!entry) {
@@ -988,14 +1073,24 @@ export function createFleetArt(pc, app, root, material, Geometry) {
       const face = v.lastVehicleHit?.side || 0;
       entry.body.setLocalEulerAngles((v.tilt ?? 0) + (Math.abs(face) === 1 ? jolt * face : 0), 0,
         (v.bank ?? 0) + (Math.abs(face) === 2 ? jolt * Math.sign(face) : 0));
-      const key = [type, color, !!v.lights, occupied, stage, crush, opening, v.stripe || 0, v.wheels || 0, animateWheels].join('/');
+      const key = [type, color, !!v.lights, occupied, stage, crush, opening, v.stripe || 0, v.wheels || 0, animateWheels,!!v.jacket,!!v.armoured].join('/');
       part(entry, 'Body', key, (r) => {
         const options = { ...v, rideType: type, stage, crush, lights: stage < 4 && v.lights, driver: occupied, animateWheels };
-        if (openTypes.has(type)) road(r, options, color, opening);
+        if (v.armoured) trackedBody(r, color, stage, options.lights);
+        else if (openTypes.has(type)) road(r, options, color, opening);
         else if (type === 'plane' || type === 'helicopter') airframe(r, options, color);
         else if (type === 'boat') boat(r, options, color);
+        else if(type==='jetski')jetHull(r,options,color);
         else twoWheels(r, options, color);
       });
+      if (v.armoured && stage < 4) {
+        const lock = v.lock > 0;
+        const head = part(entry, 'Tracking head', 'tracked/head/' + lock, (r) => trackingHead(r, lock));
+        head.setLocalPosition(0, 1.623, -.145);
+        head.setLocalEulerAngles(0, ((v.bearing ?? v.heading) - v.heading) * 180 / PI, 0);
+      } else if (v.id === 'rapid-car' && stage < 4) {
+        part(entry, 'Agency kit', 'rapid/kit', agencyKit);
+      }
       if (animateWheels) {
         const { w, len } = dimensions(type);
         const { x, radius, width, positions } = axles(type, w, len);
@@ -1010,7 +1105,7 @@ export function createFleetArt(pc, app, root, material, Geometry) {
         }
       }
       entry.roadTime = time;
-      if (occupied && openTypes.has(type)) {
+      if (occupied && !v.armoured && openTypes.has(type)) {
         const compact = cars.has(type), bus = type === 'bus';
         const [, , , top, hinge] = cabin[compact ? 'car' : type];
         const sill = compact ? .94 : bus ? 1.04 : 1.239;
@@ -1019,20 +1114,20 @@ export function createFleetArt(pc, app, root, material, Geometry) {
         const actor = part(entry, 'Seated driver', 'occupant/' + appearance, r => seatedDriver(r, 0, 0, 0, occupant, outfit));
         const lean = Math.max(-1, Math.min(1, v.steering ?? (v.bend?.direction ?? 0) * .66));
         actor.setLocalPosition(.39, Math.min(top - .294, sill + (top - sill) * .4), hinge - .74);
-        actor.setLocalEulerAngles(0, lean * 3.5, -lean * 2.9);
+        actor.setLocalEulerAngles(-Math.abs(jolt)*1.67 + (v.braking ? 2.7 : 0), lean * 4.5, -lean * 3.1);
         const { w, len } = dimensions(type);
         part(entry, 'Glazing', [type, 'glass', opening, stage, crush].join('/'), r => {
           windscreen(r, type, opening);
           if (stage) deform(r.g, stage, crush, w, len);
         }, entry.body, tintedGlass);
       }
-      if (opening) {
+      if (opening && !v.armoured) {
         const [x, , , , z] = cabin[cars.has(type) ? 'car' : type];
         const panel = part(entry, 'Door', type + '/door/' + color + '/' + opening, (r) => doors(r, type, color, opening, true));
         panel.setLocalPosition(x*opening, 0, z);
         panel.setLocalEulerAngles(0, -opening * door * 69, 0);
       }
-      if (v.braking && stage < 4 && (openTypes.has(type) || type === 'motorcycle')) {
+      if (!v.armoured && v.braking && stage < 4 && (openTypes.has(type) || type === 'motorcycle')) {
         part(entry, 'Brakes', type + '/brakes/' + stage + '/' + crush, r => brakeLamps(r, type, stage, crush));
       }
       if (v.towing && type === 'truck') {
@@ -1067,7 +1162,8 @@ export function createFleetArt(pc, app, root, material, Geometry) {
         const boom = part(entry, 'Ignition', 'wreck/flash', r => flash(r, false), entry.body, fire);
         const pulse = Math.sin(Math.PI * Math.max(.07, wreckAge / .76));
         boom.setLocalPosition(.08, .72 + wreckAge * 1.44, z - wreckAge * .31);
-        boom.setLocalScale(.24 + 1.61 * pulse, .24 + 1.57 * pulse, .24 + 1.61 * pulse);
+        const scale=openTypes.has(type)?2.6:1.61;
+        boom.setLocalScale(.24 + scale * pulse, .24 + 1.91 * pulse, .24 + scale * pulse);
         boom.setLocalEulerAngles(9 + wreckAge * 41, wreckAge * 83, -16);
         for (let i = 0; i < 6; i++) {
           const spark = part(entry, 'Ember ' + i, 'wreck/spark', r => flash(r, true));
@@ -1081,7 +1177,8 @@ export function createFleetArt(pc, app, root, material, Geometry) {
       if (stage < 4 && v.emergency && emergencyTypes.has(type)) {
         const phase = Math.floor(time * 8) % 2 === 0 ? 1 : -1;
         for (const s of sides) {
-          const lamp = part(entry, 'Beacon ' + s, type + '/lamp/' + s, (r) => strobes(r, type, s));
+          const lamp = part(entry, 'Beacon ' + s, (v.armoured ? 'tracked' : type) + '/lamp/' + s,
+            (r) => v.armoured ? trackedLight(r, s) : strobes(r, type, s));
           lamp.enabled = s === phase;
         }
       }

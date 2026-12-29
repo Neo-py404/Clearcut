@@ -3,6 +3,7 @@ import { cut } from './moments.mjs';
 import { cabAction, driveTrain, enterCab, leaveTrain } from './transit.mjs';
 import { contractRailStop,arriveForWork } from './profession.mjs';
 import { portals, placeInside, fieldPoints as sites, roomLayout, bookShelf } from './premises.mjs';
+import { nearbyInlet, shaftForLid, descendAt } from './underworks.mjs';
 
 export const museumPieces = [
   ['Der blaue Splitter', 'Die Adern im Berg klingen beim Berühren. Finde die Kristallhöhle und die alte Kupfermine.'],
@@ -47,8 +48,14 @@ export function transitAction(s) {
       detail: s.stars ? 'Fahndung aktiv' : 'Fahrgast · '+pad.title, disabled: !!s.stars, pad, x:pad.x, z:pad.z,
       alternate:cabAction(s,pad) };
   }
-  const p = nearest(s,portals);
-  return p ? { id:'passage:' + p.id, label: p.id === 'cave' || p.id === 'mine' ? 'Betreten' : 'Hinabsteigen',detail:p.name,x:p.x,z:p.z } : null;
+  const p = nearbyInlet(s) || nearest(s,portals);
+  if (!p) return null;
+  const m = shaftForLid(p.id);
+  const passage = { id:'passage:'+p.id,label:m?'Pumpwerk':'Betreten',detail:p.name,x:p.x,z:p.z };
+  if (!m) return passage;
+  const entry = { id:'passage:gallery:'+p.id,label:'Hinabsteigen',detail:'Kanalnetz · '+m.label,x:p.x,z:p.z };
+  if (p.id==='sewer'||p.id==='outfall') entry.alternate={...passage,detail:'Drei Ventile · Abkürzung'};
+  return entry;
 }
 
 function notify(s,text,speaker = '') {
@@ -114,7 +121,13 @@ export function trainStep(s, canExit,input={},duration=0) {
   Object.assign(s,{x:t.x,z:t.z,heading:t.heading,speed:t.speed*(s.cab?s.cabRate:1),railY:t.y+0.58,swimming:false});
 }
 export function useTransit(s,a,canExit) {
-  if (a.id.startsWith('passage:')) {
+  if (a.id.startsWith('passage:gallery:')) {
+    const shaft=shaftForLid(a.id.slice('passage:gallery:'.length));
+    if (!shaft || distance(s,shaft.street)>3.45) return;
+    placeInside(s,'sewer','tunnel',descendAt(shaft));
+    s.life.finds.sewerPlan=1;
+    notify(s,'Kanalskizze im Inventar · '+shaft.code);
+  } else if (a.id.startsWith('passage:')) {
     const id = a.id.slice(8);
     placeInside(s,id,id);
     const description = id === 'cave' ? 'Bring die drei Kristalle von tief nach hoch zum Klingen.' :
@@ -272,7 +285,17 @@ export function specialActors(s) {
       add('kira-garage','Kira','Mechanikerin',.55,1.37,6,'wave',Math.PI);
       add('tob-garage','Tobi','Fahrer',-3.64,.3,1,'phone',1.24);
     }
-    if (type === 'night') add('dealer','Nela','Händlerin',0,3.98,5,'work',Math.PI);
+    if (type === 'night') {
+      add('dealer','Nela','Händlerin',0,3.98,5,'work',Math.PI);
+      add('velvet','Elio','Türsteher',-1.39,-2.48,12,'phone',2.21);
+      add('quartz','Quarz','Sammler',1.92,-2.36,9,'read',-2.09);
+      for(const a of actors){
+        a.storyActor=a.id==='dealer';
+        a.unit='night';
+        a.initialPose=a.pose;
+        if(a.id==='velvet')a.personality='wortkarg';
+      }
+    }
     if (type === 'museum') add('guide','Astrid','Kuratorin',3.8,0,11,'wave',-Math.PI/2);
     const fixtureFor = {patient:'hospital',doctor:'flowers',dealer:'nightshop',banker:'teller'};
     for (const a of actors) if (fixtureFor[a.id]) {

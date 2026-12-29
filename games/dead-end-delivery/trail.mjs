@@ -1,8 +1,8 @@
-import { BLOCK, HOME_ID, cityRoadWidth } from './map.mjs';
+import { BLOCK, HOME_ID, cityRoadWidth, parkSurface } from './map.mjs';
 import { groundFits, boxHit } from './habitat.mjs';
 import { vacantAt } from './fleet.mjs';
-import { terrainHeight } from './island.mjs';
-import { serviceGoal } from './custody.mjs';
+import { terrainHeight, onCountryRoute } from './island.mjs';
+import { poster, serviceGoal } from './custody.mjs';
 import { computerSite } from './desk.mjs';
 
 const gap=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
@@ -14,6 +14,11 @@ const offsets=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
 // The street mesh paints zebras at 30 ± 21.8 m. A 2 m outdoor grid lands
 // on their centre lines. Streets cost more than pavements except at zebras.
 function costAt(x,z) {
+  const terrain=parkSurface(x,z);
+  if(terrain)return terrain==='grass'?2.15:.91;
+  // Give the 2 m search grid a reason to turn with a narrow dirt path
+  // instead of hugging the exposed shoulder when the trail bends.
+  if((x>480||x< -270||z>480||z< -420)&&onCountryRoute(x,z,1.45,true))return 1.96;
   const i=Math.round(x/BLOCK),j=Math.round(z/BLOCK);
   const dx=Math.abs(x-i*BLOCK),dz=Math.abs(z-j*BLOCK);
   if(dx>10 && dz>10) return 1.16;
@@ -106,11 +111,28 @@ function searchGrid(s,goal,room) {
     const candidate={x,z,i,j};
     if(!clearLine(s,room,prev,candidate))return;
     const distance=gap(candidate,goal);
-    const record={...candidate,key,cost,parent,distance,score:cost+distance*(room?1.12:1.45)};
+    // Keep the search directed over parks without increasing the tablet budget.
+    const record={...candidate,key,cost,parent,distance,score:cost+distance*(room?1.12:1.72)};
     nodes.set(key,record);
     push(queue,record);
   }
   for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)visit(dx+i,dz+j,null);
+  // If a player is on the kerb near a zebra, seed its two near-side
+  // entrances as well as the nine neighbours. Otherwise the high cost of
+  // short road tiles can send the player backwards around a clear corner.
+  if(!room) {
+    const i=Math.round(s.x/BLOCK),j=Math.round(s.z/BLOCK);
+    const u=s.x-i*BLOCK,v=s.z-j*BLOCK,ax=Math.abs(u),az=Math.abs(v);
+    if(ax>=4 && ax<=14 && az>=4 && az<=14){
+      const street=cityRoadWidth(i,Math.floor(s.z/BLOCK),false);
+      const avenue=cityRoadWidth(Math.floor(s.x/BLOCK),j,true);
+      const sx=Math.sign(u),sz=Math.sign(v);
+      if(street && ax>=street*.5-.75 && (!avenue||az>=avenue*.5-.75))
+        visit(i*BLOCK/step+sx*Math.floor(street/(step*2)),j*BLOCK/step+sz*4,null);
+      if(avenue && az>=avenue*.5-.75 && (!street||ax>=street*.5-.75))
+        visit(i*BLOCK/step+sx*4,j*BLOCK/step+sz*Math.floor(avenue/(step*2)),null);
+    }
+  }
   while(queue.length && remaining>0) {
     const n=pop(queue);
     if(nodes.get(n.key)!==n)continue;
@@ -185,13 +207,15 @@ export function walkingRoute(s,goal,room=null) {
 }
 
 export function roomDestination(s,room,goal,film) {
+  if(s.unit==='tunnel'||s.unit==='metro')return null;
   if(s.jail) {
     const j=s.jail;
     if(j.transition)return null;
-    if(s.unit==='tunnel')return {x:0,z:10.32};
     if(j.key)return {x:0,z:-5.5};
     const task=serviceGoal(j);
     if(task)return {x:task.x,z:task.z};
+    if(j.spoon)return poster;
+    if(j.spoonHint)return {x:5.15,z:-5.48};
     if(j.file || j.scores===6)return {x:0,z:5.55};
     if(j.marked && !(j.refillAt>j.elapsed))return {x:6.62,z:-1.15};
     return {x:-2.38,z:-.48};
@@ -203,6 +227,7 @@ export function roomDestination(s,room,goal,film) {
     return {...film,x:0,z:Math.min(film.z,3.09)};
   }
   if(film)return film.radius>=20?null:film;
+  if(goal?.supply&&s.unit==='night')return {x:0,z:1.65};
   if(goal?.computer&&computerSite(room))return computerSite(room);
   if((s.film?.scene==='home'||goal?.computer) && s.interior===HOME_ID) {
     if(s.unit==='lobby')return {x:-3.4,z:.35};

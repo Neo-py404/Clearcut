@@ -189,7 +189,11 @@ export function loadNeighbours(saved) {
       {refused:true,...(item.duel===true?{duel:true}:{})} : {}) });
   }
   const stage = saved?.canal;
+  const peace=saved?.peace;
   return { incidents, canal: Number.isInteger(stage) && stage >= 0 && stage <= 4 ? stage : 0,
+    ...(Number.isSafeInteger(peace?.day) && peace.day>0 && Number.isInteger(peace.mask) && peace.mask>0 && peace.mask<=7?
+      {peace:{day:peace.day,mask:peace.mask}} : {}),
+    ...([-2,-1,1,2].includes(saved?.resistance) ? {resistance:saved.resistance} : {}),
     ...(saved?.streets?{streets:loadStreetRecord(saved.streets)}:{}) };
 }
 
@@ -332,14 +336,24 @@ const streetReactions = {
 function streetResistance(s,actor,food,shop,temperament,day) {
   if (food || shop || s.interior || s.rating !== 'brutal' || s.detained || s.arrest || s.defeat ||
     s.knockedAt != null || s.ferry || s.seat || s.crossing || s.construction?.operating ||
-    actor.seat || Math.hypot(actor.x - s.x, actor.z - s.z) > 2.65) return null;
-  const profile = streetReactions[actor.crew ? 'mutig' : temperament];
+    actor.seat || Math.hypot(actor.x - s.x, actor.z - s.z) >= 4) return null;
+  // The armed canal crew draw at range instead of charging. Their warning
+  // window is a separate encounter and must not spend a passer-by's turn.
+  if(actor.crew && Math.hypot(actor.x-s.x,actor.z-s.z)>2.65)return null;
+  const profile = streetReactions[actor.crew ? 'mutig' : temperament] || streetReactions.trocken;
   // Mix the daily seed so adjacent actors and days don't share the same roll.
   let roll = seed(day+'/stance/'+actor.id);
   roll = Math.imul(roll ^ (roll >>> 16),0x45d9f3b);
   roll = Math.imul(roll ^ (roll >>> 16),0x45d9f3b);
   const chance = ((roll ^ (roll >>> 16)) >>> 0) % 10;
-  return profile && chance < profile.frequency ? profile : null;
+  // One challenger per three first encounters. A positive count is the
+  // number passed over, a negative one is the remainder after a challenge.
+  // Store it with the wallet journal, so a reload cannot reroll the group.
+  const journal = s.neighbours ??= {};
+  const count = journal.resistance || 0;
+  const fights = count===2 || count>=0 && chance<profile.frequency;
+  journal.resistance = fights ? count-2 : count+1;
+  return fights ? profile : null;
 }
 
 // Only commit this after the UI has confirmed the action and rechecked reach.

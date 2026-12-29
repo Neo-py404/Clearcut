@@ -1,6 +1,7 @@
 import {castFor,lineKey,lineText,bankIntro,bankEnd,numberWords} from './voice-cast.mjs';
 import {packs,cues} from './voice-index.mjs';
 import {reading} from './speech-text.mjs';
+import {masterLevel} from './preferences.mjs';
 
 // Build only complete performances. Never read an unrelated actor's take or
 // substitute arbitrary digits from a similarly worded line.
@@ -89,7 +90,7 @@ export function createGameVoice(host=globalThis){
     }catch{/* A disabled output leaves the transcript available. */}
   }
   function configure(prefs={}){
-    volume=Math.max(0,Math.min(1,Number.isFinite(prefs.voiceVolume)?prefs.voiceVolume/100:1));
+    volume=masterLevel(prefs)*Math.max(0,Math.min(1,Number.isFinite(prefs.voiceVolume)?prefs.voiceVolume/100:1));
     canRead=prefs.deviceVoice!==false;
     if(bus)bus.gain.value=volume;
     if(media)media.volume=volume;

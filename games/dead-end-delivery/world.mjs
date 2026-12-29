@@ -1,11 +1,22 @@
 import { BLOCK, TILE, buildingsFor, buildingFor, doorstepAt, districtFor, places, propsFor, isWater, busStops, cityRoadWidth, greenLink, greenWalk, greenJunction, isCityFringe, skywalks } from './map.mjs';
-import { districtDecor } from './outskirts-art.mjs';
+import { districtDecor, districtCanopy } from './outskirts-art.mjs';
+import {finDisplay} from './strand-art.mjs';
+import {metroGates,metroPlatform} from './metro-art.mjs';
+import {metroFloor,metroStops} from './metro.mjs';
+import {fittingStage} from './boutique.mjs';
+import {pressStage} from './bench-press.mjs';
+import {projector} from './projection.mjs';
+import { streetRescueLens } from './emergency.mjs';
 import { gateX, inverRoute, helipad } from './inver.mjs';
 import { operations, operationPoint } from './operation-sites.mjs';
 import { bakeSunlight } from './lighting.mjs';
+import { bakeAmbient } from './city-rays.mjs';
+import { renderDistance } from './preferences.mjs';
 import { addNeighbourhood, classroom } from './atlas-art.mjs';
 import { venuesInBlock } from './city-atlas.mjs';
 import { createIsland } from './island-art.mjs';
+import {createSummitArt,arrivalView} from './summit-art.mjs';
+import {hut,frame as hutFrame} from './ridge-hut.mjs';
 import { createCrossingArt } from './crossing-art.mjs';
 import { tramTrack, trackHeight, waterSigns } from './licht-routes.mjs';
 import { createTetherArt } from './tether-art.mjs';
@@ -16,7 +27,7 @@ import { selectedCourse } from './skyway.mjs';
 import { lathe, canopy, STREET_CLEARANCE } from './canopy.mjs';
 import {hasSignal} from './crosswalk.mjs';
 import { banner, concourses, crown, curtainWall, streetFront, streetPalette, terminalFacade,
-  towerColor, towerLobby, treeBed } from './skyline.mjs';
+  towerCanopy, towerColor, towerLobby, treeBed } from './skyline.mjs';
 import { drawArchitecture, drawCityProp, drawDistrict, drawRoomDetails, drawStreetDetails, highStreetDisplay } from './city-art.mjs';
 import { roomFor, worldHeight, clamp, nearbyProps } from './habitat.mjs';
 import { createSceneLife } from './scene-life.mjs';
@@ -29,6 +40,7 @@ import { streetPictures } from './shift-guide.mjs';
 import { workIcon } from './shift-art.mjs';
 import { advanceFootPhase } from './on-foot.mjs';
 import { createExhibits, detailedRoom, fixtureArt, detailRoom } from './room-art.mjs';
+import { drainView } from './underworks-art.mjs';
 import { chapterArt, environmentDetails } from './chapter-art.mjs';
 import { createCoastArt } from './extra-art.mjs';
 import { createAtmosphere } from './street-art.mjs';
@@ -43,8 +55,9 @@ import { focusStrength, sightDrop } from './focus.mjs';
 import { getObjective } from './simulation.mjs';
 import { cashSpots } from './street.mjs';
 import { objectiveProp, buildObjectiveProp } from './objective-art.mjs';
-import { buildDashboard } from './fleet-art.mjs';
+import { buildDashboard, vehicleStage } from './fleet-art.mjs';
 import { createMirror } from './road-view.mjs';
+import { createSurfaceRays } from './surface-rays.mjs';
 import { closedSite } from './city-damage-art.mjs';
 import { leaning, firingPoint } from './vehicle-sight.mjs';
 import { types } from './fleet.mjs';
@@ -701,11 +714,16 @@ function facade(g, b, face, detail) {
   }
 }
 
-function building(g, b, detail) {
-  const { x, z, w, d, h, palette } = b;
-  const paint = b.tower ? towerColor(b) : b.civic === 'hospital' ? 0xe1dfcb : b.civic === 'justice' ? 0x72808b :
+function buildingPaint(b) {
+  const {h,palette}=b;
+  return b.tower ? towerColor(b) : b.civic === 'hospital' ? 0xe1dfcb : b.civic === 'justice' ? 0x72808b :
     b.kind === 'shopping' || h > 35 ? 0x728ba0 : b.kind === 'warehouse' ?
       [0xae6d50,0x717d85,0x427877,0x5e6681,0xa48462,0x927672][palette%6] : PAINT[palette % PAINT.length];
+}
+
+function building(g, b, detail) {
+  const { x, z, w, d, h, palette } = b;
+  const paint=buildingPaint(b);
   g.floor(x + 0.84, 0.092, z - 1.15, w + 2.33, d + 2.95, 0x806477);
   g.box(x, 0, z, w, h, d, paint, 0.65);
   g.box(x, h - 0.1, z, w + 0.5, 0.35, d + 0.5, 0xf1c9a4);
@@ -770,7 +788,7 @@ export function makeDistantCity(closed) {
 
 export function makeBlock(cx, cz, detail, state,rayLight=false) {
   const g = new Geometry();
-  if(rayLight)g.rayStep=detail?2.5:6;
+  if(rayLight)g.rayStep=detail?(rayLight==='deep'?1.6:2.5):6;
   g.lights = new Geometry();
   if(lichtBlock(cx,cz)){
     drawLichtBlock(g,cx,cz,detail,state);
@@ -802,7 +820,7 @@ export function makeBlock(cx, cz, detail, state,rayLight=false) {
     }
   }
   for (const p of propsFor(cx, cz)) {
-    if (p.kind === 'crane' || !propCondition(state,p)) continue;
+    if (p.kind === 'crane' || p.id?.startsWith('strand:') || !propCondition(state,p)) continue;
     if(detail && p.kind==='lamp' && !hasSignal(p)) banner(g,p,district);
     if(detail && p.kind==='tree') treeBed(g,p,district);
     if (['bin', 'box', 'beacon', 'cart', 'railPier', 'railLift'].includes(p.kind) || drawCityProp(g, p, detail)) continue;
@@ -963,6 +981,14 @@ function streamBlocks(pc, app, root, material, bright) {
         function invalidate(key) {
           const old = loaded.get(key);
           if (old) { old.detail = null; anchorX = Infinity; }
+          if (!rayLight) return;
+          // A felled tree or destroyed building can also shade the next tile.
+          const [cx,cz]=key.split('/').map(Number);
+          for(const block of loaded.values()){
+            if(block.cx<cx-3||block.cx>cx+1||block.cz<cz-1||block.cz>cz+2)continue;
+            block.detail=null;
+            replan=true;
+          }
         }
         for (const [id,key] of missingTrees) if (!next.has(id)) invalidate(key);
         for (const [id,key] of next) if (!missingTrees.has(id)) invalidate(key);
@@ -981,6 +1007,7 @@ function streamBlocks(pc, app, root, material, bright) {
         const { key, cx, cz, detail } = pending.pop();
         const block = makeBlock(cx, cz, detail, state,rayLight);
         if(rayLight)bakeSunlight(block,cx,cz,state);
+        if(rayLight==='deep'&&detail)bakeAmbient(block,cx,cz,state);
         const entity = block.render(pc, app, root, key, material);
         if (block.lights.indices.length) block.lights.render(pc, app, entity, key + ' windows', bright);
         loaded.get(key)?.entity.destroy();
@@ -1007,6 +1034,11 @@ export function roomEye(room, x, z, ex, ey, ez, avoidProps = true, insert = fals
     const entry = Math.max(Math.min(a,b),Math.min(c,d));
     if (entry > 0 && entry < t && entry <= Math.min(Math.max(a,b),Math.max(c,d))
       && 1.25 + (ey - 1.25)*entry < f.h + (insert?.86:.16)) t = entry;
+  }
+  if(room.kind==='metro'){
+    const cx=clamp(x+dx*Math.max(0,t),-mx,mx);
+    const cz=clamp(z+dz*Math.max(0,t),-mz,10.018);
+    return [cx,clamp(ey,metroFloor(cz)+.74,cz>=5.2?3.1:7.76),cz];
   }
   return [clamp(x + dx*Math.max(0,t), -mx, mx), clamp(ey,.35,indoorCeiling-.38),
     clamp(z + dz*Math.max(0,t), -mz, mz)];
@@ -1081,6 +1113,16 @@ export function cameraDistance(x, z, dx, dz, distance, height, baseY, state) {
     const from = Math.max(entry, (bottom - baseY - 1.05) / rise, 0);
     if (from < exit && baseY + 1.05 + rise * from < top) limit = Math.min(limit, Math.max(0.18, from));
   }
+  if(Math.abs(z-hut.z)<limit+4&&Math.abs(x-hut.x)<limit+4){
+    const y=terrainHeight(hut.x,hut.z);
+    clip(hut,hut.w,hut.d,y+hut.apex,y+hut.eave-.1);
+    for(const p of hutFrame)clip(p,p.w,p.d,y+p.h);
+  }
+  for(const gate of metroStops){
+    if(Math.abs(x-gate.x)>limit+2||Math.abs(z-gate.gateZ)>limit+2)continue;
+    const ground=terrainHeight(gate.x,gate.gateZ);
+    clip({x:gate.x,z:gate.gateZ},3.18,2.71,ground+3.14,ground);
+  }
   for(const walk of skywalks) clip(walk,walk.w,walk.d,walk.top,walk.bottom);
   if(x< -480)for(const marker of waterSigns){
     if(Math.abs(x-marker.x)>limit+1||Math.abs(z-marker.z)>limit+1)continue;
@@ -1095,6 +1137,10 @@ export function cameraDistance(x, z, dx, dz, distance, height, baseY, state) {
       for (const b of buildingsFor(i, j)) {
         const roof=(b.baseY??0)+b.h;
         clip(b,b.w,b.d,roof+(b.roof==='gable'?1.86:.41));
+        if(baseY<2.88 && Math.abs(x-b.x)<limit+b.w*.5+1 && Math.abs(z-b.z+b.d*.5)<limit+2.3) {
+          const sign=towerCanopy(b)??districtCanopy(b);
+          if(sign)clip(sign,sign.w,sign.d,sign.top,sign.bottom);
+        }
         // The bank sign projects beyond the main facade. Keep a street
         // camera below the actual shallow entrance canopy when it crosses it.
         if (b.civic === 'bank' && baseY < 2.73) {
@@ -1303,7 +1349,10 @@ export function createWorld(pc, app) {
   const wake = bowWave().render(pc, app, outdoors, 'Foam', material);
   const buoy = signalBuoy().render(pc, app, outdoors, 'Tide station', lights);
   const blocks = streamBlocks(pc, app, outdoors, material, cityWindows);
+  const fins=finDisplay(pc,app,outdoors,Geometry,material);
+  const metroSigns=metroGates(pc,app,outdoors,Geometry,material);
   const updateIsland = createIsland(pc,app,outdoors,material,Geometry);
+  const updateSummit=createSummitArt(pc,app,outdoors,material,Geometry);
   const updateCoastArt = createCoastArt(pc,app,outdoors,material,Geometry);
   const atmosphere = createAtmosphere(pc,app,outdoors,material,lights,Geometry);
   const parkArt = createParkArt(pc,app,outdoors,material,lights,Geometry);
@@ -1312,6 +1361,7 @@ export function createWorld(pc, app) {
   let distantCity, distantLicht, highCoast;
   let lastSites, damageRevision, cityKey='', lichtKey='';
   const life = createSceneLife(pc, app, root, outdoors, material, lights, Geometry);
+  let reflections,compactReflections=false;
   const exhibit = createExhibits(app);
   const worksite = createConstruction(pc,app,outdoors,material,Geometry);
   const crossings = createCrossingArt(pc,app,outdoors,material,lights,Geometry);
@@ -1323,12 +1373,13 @@ export function createWorld(pc, app) {
     const active = first && state.inCar && state.rideType !== 'skate';
     if (cockpit) cockpit.enabled = active;
     if (!active) return;
-    const key = state.rideType + '/' + state.parked.paint;
+    const stage = vehicleStage(state.parked.damage), crush=state.parked.crush||1;
+    const key = state.rideType + '/' + state.parked.paint + '/' + stage + '/' + crush;
     if (key !== instrumentKey) {
       cockpit?.destroy();
       instrumentKey = key;
       const dash = new Geometry(), needle = new Geometry();
-      buildDashboard(dash, state.rideType, state.parked.paint);
+      buildDashboard(dash, state.rideType, state.parked.paint,stage,crush);
       cockpit = dash.render(pc, app, outdoors, 'Dashboard', material);
       needle.box(0, -0.008, 0, 0.009, 0.079, 0.005, 0xff7641);
       needle.box(0, -0.008, -0.004, 0.016, 0.016, 0.008, CREAM);
@@ -1409,7 +1460,7 @@ export function createWorld(pc, app) {
   let heading = 0, drive = 0, arm = Infinity;
   let footPhase = 0, footWeight = 0;
   let style = 'sunset', bearing = 0, lastState, roomNode, renderedRoom = null, updateChapter, insertActive=false;
-  let cameraMode = 'third', orbit = 0, elevation = 0, zoom = 1, quality = 1, stickBearing;
+  let cameraMode = 'third', orbit = 0, elevation = 0, zoom = 1, quality = 1, viewDistance = 0, stickBearing;
   let lightKey = '', waypoint = null;
   const roomClear = new pc.Color(0.12, 0.13, 0.17);
   function setCameraMode(next) {
@@ -1417,12 +1468,22 @@ export function createWorld(pc, app) {
     arm = Infinity;
     if (lastState) update(lastState, 0);
   }
+  let cinema;
   function renderRoom(room) {
+    cinema?.dispose();
+    cinema=null;
     roomNode?.destroy();
     updateChapter = null;
     roomNode = null;
     renderedRoom = room;
     if (!room) { exhibit(null); return; }
+    if(room.kind==='metro'){
+      exhibit(null);
+      const station=metroPlatform(pc,app,root,Geometry,background,room);
+      roomNode=station.node;
+      updateChapter=station.update;
+      return;
+    }
     const { w, d, wallColor, floorColor, fixtures } = room;
     const mesh = new Geometry();
     mesh.floor(0, 0, 0, w, d, floorColor);
@@ -1430,10 +1491,12 @@ export function createWorld(pc, app) {
     const h = indoorCeiling;
     mesh.floor(0, h, 0, w, d, tint(wallColor, 1.12));
     mesh.box(0, 0, d / 2, w, h, 0.24, wallColor, .86);
-    mesh.box(0, 2.46, -d / 2, 1.7, h-2.46, .24, wallColor);
+    const strongroom=room.kind==='vault';
+    const span=strongroom?4.08:1.7, lintel=strongroom?3.5:2.46;
+    mesh.box(0, lintel, -d / 2, span, h-lintel, .24, wallColor);
     for (const side of [-1, 1]) {
       mesh.box(side * w / 2, 0, 0, 0.24, h, d, wallColor, .83);
-      mesh.box(side * (w + 1.7) / 4, 0, -d / 2, (w - 1.7) / 2, h, 0.24, wallColor, .86);
+      mesh.box(side * (w + span) / 4, 0, -d / 2, (w - span) / 2, h, 0.24, wallColor, .86);
       mesh.box(side*(w/2-.14),h-.29,0,.14,.28,d-.24,tint(wallColor,.73));
       mesh.box(0,h-.29,side*(d/2-.14),w-.43,.28,.14,tint(wallColor,.73));
       for(let row=-1; row<=1; row++) {
@@ -1442,9 +1505,14 @@ export function createWorld(pc, app) {
       }
     }
     const custom = detailedRoom(room);
-    mesh.box(0,0,-d/2-.11,1.733,2.48,.061,0x090d18);
-    mesh.box(0,2.26,-d/2,1.79,.24,.257,wallColor);
+    if(!strongroom){
+      mesh.box(0,0,-d/2-.11,1.733,2.48,.061,0x090d18);
+      mesh.box(0,2.26,-d/2,1.79,.24,.257,wallColor);
+    }
     for (const f of fixtures) {
+      // The bank fixture stays solid for movement. chapterArt cuts the
+      // aperture into the front and draws the contents behind the wheel.
+      if(f.tag==='vault-gate')continue;
       if (custom && fixtureArt(mesh,f,room)) continue;
       const { kind, x, z, w, d, h, color } = f;
       const trim = tint(color, 1.18);
@@ -1487,8 +1555,10 @@ export function createWorld(pc, app) {
     if (custom) { detailRoom(mesh,room); environmentDetails(mesh,room); }
     else drawRoomDetails(mesh, room);
     classroom(mesh,room);
-    roomNode = mesh.render(pc, app, root, room.name, background);
+    roomNode = room.kind==='tunnel'?mesh.renderTiles(pc,app,root,room.name,background,42):
+      mesh.render(pc, app, root, room.name, background);
     exhibit(room,roomNode);
+    if(room.kind==='cinema')cinema=projector(pc,app,roomNode,room);
     updateChapter = chapterArt(pc,app,roomNode,background,Geometry,room);
   }
   function setStyle(next) {
@@ -1645,7 +1715,8 @@ export function createWorld(pc, app) {
     const glow = twilight * cloud;
     const fog = new pc.Color(0.15 + v * (pixel ? 0.48 : 0.60) + glow * 0.19,
       0.20 + v * (pixel ? 0.50 : 0.45) + glow * 0.03, 0.33 + v * (pixel ? 0.44 : 0.36) + glow * 0.04);
-    const localRange = Math.min(235, radius + reserve + Math.min(100, Math.max(0,state.altitude)*3));
+    const localRange = Math.min(viewDistance?275:235, radius + (viewDistance?Math.min(26,reserve):reserve) +
+      Math.min(100, Math.max(0,state.altitude)*3));
     // From Himmelsgrat the actual skyline used to disappear in the haze.
     // Fade in the existing distant mesh, never stream extra city blocks.
     const ridge=west*clamp((air-175)/165,0,1);
@@ -1683,11 +1754,12 @@ export function createWorld(pc, app) {
     const { x, z, inCar, time } = state;
     const room = roomFor(state);
     if (room !== renderedRoom) renderRoom(room);
+    cinema?.update(state.city,app.autoRender);
     updateChapter?.(state);
     outdoors.enabled = !room;
     updateInver(state,room);
     if (!room) updateCoastArt(state);
-    const radius = quality < 0.7 ? 94 : quality < 0.9 ? 116 : quality>1.1?183:144;
+    const radius = renderDistance(quality,viewDistance);
     updateLight(state, room, radius);
     const blend = dt > 0 ? 1 - Math.exp(-13 * dt) : 1;
     const footSpeed = inCar || state.seat || state.jumpAge || state.swimming || state.climb
@@ -1704,7 +1776,7 @@ export function createWorld(pc, app) {
       camera.camera.farClip = far;
     }
     const placeEye = (ex,ey,ez,avoid=true) => {
-      if (room) camera.setPosition(...roomEye(room,x,z,ex,ey,ez,avoid));
+      if (room) camera.setPosition(...roomEye(room,x,z,ex,ey,state.metro?.ride?Math.max(ez,5.91):ez,avoid));
       else camera.setPosition(ex,ey,ez);
     };
     drive += (Number(inCar) - drive) * blend;
@@ -1719,7 +1791,7 @@ export function createWorld(pc, app) {
     const rentCall=state.film.talking&&state.film.scene==='ward';
     // Stay on the phone side and leave the other side free for Vera's portrait.
     const reaction=rentCall&&room&&frameView&&!frameView.blocked&&sceneCamera(state,frameView);
-    const insert=reaction?{
+    const insert=drainView(state,portrait)||(reaction?{
       eye:roomEye(room,x,z,...reaction.eye),aim:reaction.aim,fov:reaction.fov+portrait*13
     }:!rentCall&&frameView&&frameCut(state,frameView,height,portrait,([ex,ey,ez],aim,survey)=>{
       if(survey){
@@ -1767,16 +1839,16 @@ export function createWorld(pc, app) {
       const {limit,ceiling}=cameraDistance(x,z,dx,dz,span,ey-height,height,state);
       const a=x+dx*limit,b=z+dz*limit;
       return [a,Math.max(terrainHeight(a,b)+.38,Math.min(height+ceiling,ey)),b];
-    });
+    }));
     insertActive=!!insert;
     const atWindow=leaning(state);
-    let first = !insert && (cameraMode === 'first'||atWindow) && !state.defeat && state.knockedAt==null && !state.arrest && !state.plunge &&
+    let first = !insert && (cameraMode === 'first'||atWindow) && !state.defeat && !state.emergency && state.knockedAt==null && !state.arrest && !state.plunge &&
       !state.handsetOpen && !hook && !focus && !state.film.talking && !state.rideView && maskProgress(state)>=1;
     const seat = state.seat;
     const px = seat?.x ?? x, pz = seat?.z ?? z;
     const wide = inCar && (state.rideType === 'plane' || state.rideType === 'helicopter');
     const waterbus=state.crossing?.mode==='water';
-    const offshore = waterbus || inCar && state.rideType === 'boat';
+    const offshore = waterbus || inCar && (state.rideType === 'boat'||state.rideType==='jetski');
     const under=offshore?canalDepth(x,z):0;
     markerBelow.enabled=under>.18;
     if(markerBelow.enabled){
@@ -1794,7 +1866,42 @@ export function createWorld(pc, app) {
     const eye = Math.max(.75, (craft ? 5.8 + portrait : pixel ? 9.25 + drive * 2.6 + portrait : 2.65 + drive * 1.85 + portrait * 0.85) * scale + elevation * (pixel?10:5));
     let obstructed=false;
     let figureState = state;
-    if(state.doorPuzzle) {
+    if(state.emergency) {
+      const e=state.emergency, age=state.time-e.since;
+      if(e.phase==='surgery'||e.phase==='sleep'){
+        // Milo opens his eyes at the pillow. The ward uses the same geometry
+        // as the playable discharge, so scene cuts line up with the bed.
+        const breath=Math.sin((state.time-e.began)*2.3);
+        camera.camera.fov=62+18*portrait;
+        camera.setPosition(2.15,1.46+.017*breath,4.24);
+        camera.lookAt(2.15+.045*breath,1.37,1.76);
+      }else if(e.phase==='release'){
+        camera.camera.fov=56+14*portrait;
+        placeEye(-.3+.11*age,2.45,4.73+.22*age);
+        camera.lookAt(-.2,.98,.64);
+      }else{
+        // Ease out towards the approaching crew instead of cutting to a
+        // fixed camera which can hide the medic behind the player.
+        const v=e.call?.vehicle, base=state.heading+.63;
+        const target=v?Math.atan2(v.x-px,v.z-pz)-.29:base;
+        const mix=v&&!room&&!state.stillCuts?clamp((state.time-e.began-1.5)/4,0,1):0;
+        const a=v?.gate?(v.gate===1?Math.PI-.67:-.67):v?.air?base:base+mix*Math.atan2(Math.sin(target-base),Math.cos(target-base));
+        const vx=-Math.sin(a), vz=-Math.cos(a);
+        const lift=v?.air?clamp((state.time-e.began)/2,0,1):0;
+        const rise=room?2.32:2.83+1.04*mix+(v?.gate?1.6*lift:0);
+        const span=room?3:4.55+.98*mix+(v?.gate?9.5:4.9)*lift;
+        camera.camera.fov=50+14*portrait+18*lift;
+        if(!room&&!v?.air&&!state.onRoof&&!state.swimming){
+          const shot=streetRescueLens(state,height,cameraDistance,a,span,rise,mix);
+          placeEye(...shot.eye);
+          camera.lookAt(...shot.aim);
+        }else{
+          const range=room?span:cameraDistance(px,pz,vx,vz,span,rise,height,state).limit;
+          placeEye(px+vx*range,height+rise,pz+vz*range);
+          camera.lookAt(px-vx*mix*1.98,height+.46+(v?.gate?4.87:2.93)*lift,pz-vz*mix*1.98);
+        }
+      }
+    } else if(state.doorPuzzle) {
       const door=state.doorPuzzle.entry, a=Math.atan2(door.x-px,door.z-pz);
       camera.camera.fov=42;
       placeEye(px-Math.sin(a)*1.6,height+1.52,pz-Math.cos(a)*1.6);
@@ -1821,6 +1928,18 @@ export function createWorld(pc, app) {
       camera.camera.fov=65;
       camera.setPosition(x,y,z);
       camera.lookAt(x+1,y-3,z-14);
+    } else if(room?.kind==='cinema'&&focus?.seatId&&!focus.leftSeat&&focus.pose==='sit'&&!state.handsetOpen){
+      // See over the seat back and keep Milo out of the line to the face.
+      const turn=focus.seatTurn??focus.screenBearing??0;
+      const side=turn<0?-1:1;
+      const angle=side*Math.max(.5,Math.min(1.07,Math.abs(turn)*.62));
+      const first=angle+side*.12,second=angle-side*1.21;
+      const gap=yaw=>Math.hypot(focus.x+Math.sin(yaw)*1.67-px,focus.z+Math.cos(yaw)*1.67-pz);
+      const yaw=gap(first)>.92?first:second;
+      const u=Math.sin(yaw),v=Math.cos(yaw);
+      placeEye(focus.x+u*1.89,height+1.91,focus.z+v*1.89);
+      camera.camera.fov=52+14*portrait;
+      camera.lookAt(focus.x-v*.31,(focus.y??height)+1.10,focus.z+u*.31);
     } else if (focus && !state.handsetOpen && !inCar && !state.film.talking) {
       const angle=Math.atan2(focus.x-px,focus.z-pz);
       const u=Math.sin(angle), v=Math.cos(angle);
@@ -1935,23 +2054,32 @@ export function createWorld(pc, app) {
       camera.camera.fov = state.scoped && state.aiming ?
         (state.life.item==='sniper'?12.55+2.48*portrait:36.6+6.9*portrait) : 67 + 10 * portrait;
       const front = inCar ? 0 : 0.11;
-      const eyeY = height + (inCar ? wide ? 1.94 : 1.45 : state.swimming ? 0.55 : seat ? 1.28 : 1.61) + state.jumpY;
+      const eyeY = height + (inCar ? wide ? 1.94 : 1.45 : state.swimming ? 0.55 : seat ? 1.28 :
+        1.61-(state.aiming?0:.46*(state.coverMix||0))) + state.jumpY;
       const step=!inCar && !state.jumpAge && !seat && !state.aiming && !state.swimming
         ? Math.sin(footPhase*TAU*2)*footWeight*(.012 + .006*footRun) : 0;
       placeEye(px + dx * front, eyeY + step, pz + dz * front, false);
-      camera.lookAt(px + dx * 14, eyeY - 0.48 - elevation * 9, pz + dz * 14);
+      camera.lookAt(px + dx * 14, eyeY - 0.48 - elevation * 9 - sightDrop(state)*13.89, pz + dz * 14);
     } else if (room) {
-      camera.camera.fov = 62 + 10 * portrait;
-      const top = clamp((pixel ? 4.15 : 3.13) * zoom + elevation * 2.52, 1.7, 5.1);
+      const metro=room.kind==='metro';
+      const underground = room.kind==='tunnel'||metro;
+      camera.camera.fov = (underground?67:62) + 10 * portrait;
+      // A short camera arm against the back wall needs a lower eye.
+      // Keep both Milo's shoulders and the projection in the composition.
+      const screenLook=room.kind==='cinema'?clamp((dz-.4)*1.7,0,1)*clamp(1-Math.abs(elevation)*2,0,1):0;
+      const rear=screenLook ? clamp(1-(pz-room.spawn.z)/2.1,0,1)*screenLook:0;
+      const bankLook=room.kind==='bank'&&state.film.scene==='bag'?
+        clamp((dz-.25)*1.65,0,1)*clamp(1-Math.abs(elevation)*1.7,0,1):0;
+      const top = (metro?height:0) + clamp((pixel && !underground ? 4.15 : metro?z>4?2.15:2.78:3.13) * zoom + elevation * 2.52-rear*(pixel?1.21:.46)-bankLook*(pixel?1.73:.73), 1.7, 5.1);
       const dist = (pixel ? 4.9 : 3.85) * zoom;
       const shot = sceneCamera(state);
       if(shot?.fov)camera.camera.fov=shot.fov+portrait*13;
       const blend = (a, b) => shot ? a * (1 - shot.mix) + b * shot.mix : b;
-      placeEye(blend(shot?.eye[0], px - dx * dist), blend(shot?.eye[1], top), blend(shot?.eye[2], pz - dz * dist));
+      placeEye(blend(shot?.eye[0], px - dx * dist + bankLook*1.78), blend(shot?.eye[1], top), blend(shot?.eye[2], pz - dz * dist));
       const eyePos = camera.getPosition();
       const pull = clamp(1 - Math.hypot(eyePos.x-px,eyePos.z-pz) / 2.4,0,1);
-      const lead = .92 + .47*pull;
-      camera.lookAt(blend(shot?.aim[0], px + dx * lead), blend(shot?.aim[1], .93 + Math.max(0,-elevation-.57)*1.35), blend(shot?.aim[2], pz + dz * lead));
+      const lead = (underground?2.14:.92) + .47*pull + screenLook*1.83 + bankLook*3.12;
+      camera.lookAt(blend(shot?.aim[0], px + dx * lead), blend(shot?.aim[1], (metro?height:0) + (underground?1.36:.93) + screenLook*1.02 + bankLook*.61 + Math.max(0,-elevation-.57)*1.35), blend(shot?.aim[2], pz + dz * lead));
     } else {
       const { limit, ceiling } = cameraDistance(px, pz, -dx, -dz, distance, eye, height,state);
       arm = Math.min(limit, dt > 0 ? arm + 10 * dt : distance);
@@ -1962,7 +2090,11 @@ export function createWorld(pc, app) {
       const lead=!inCar && !seat ? Math.max(0,1.9-arm) : 0;
       const look = arm * (craft ? 0.55 : pixel ? 0.19 + drive * 0.09 : 0.39 + drive * 0.21)+lead;
       const base = height + state.jumpY * 0.43;
-      let eyeY = Math.min(height + ceiling, base + (pixel ? eye : Math.min(eye, 1.8 + arm * 0.6)));
+      // As the camera pulls in, lower the pixel view on the same arc. A
+      // nine-metre eye over a two-metre arm looks straight through shop signs.
+      const slope=clamp((arm-1.95)/Math.max(.1,distance-1.95),0,1);
+      const pixelEye=Math.min(eye,1.62+Math.max(0,eye-1.62)*slope);
+      let eyeY = Math.min(height + ceiling, base + (pixel ? pixelEye : Math.min(eye, 1.8 + arm * 0.6)));
       if(obstructed)eyeY=Math.min(eyeY,base+1.62);
       if(!craft && (px>360 || px< -246 || pz>410 || pz< -390)) {
         // Keep the camera clear of the uphill bank when looking downhill.
@@ -1971,11 +2103,26 @@ export function createWorld(pc, app) {
           eyeY=Math.max(eyeY,base+1+(land-base-.45)/f);
         }
       }
-      camera.setPosition(px - dx * arm, eyeY, pz - dz * arm);
       const lift=Math.max(0,-elevation-(pixel?.54:.2))*arm*1.1;
-      camera.lookAt(px + dx * (look + 0.32), base + (state.swimming ? 0.36 : wide ? 1.6 : 1.05)+lift+lead*.21, pz + dz * (look + 0.32));
+      const arrival=wide&&arrivalView(state,elevation);
+      const mix=arrival?.mix||0;
+      const gaze=(look+.32)*(1-mix);
+      const y=base+(state.swimming?.36:wide?1.6:1.05)+lift+lead*.21;
+      camera.setPosition(px-dx*arm+dz*mix*9,eyeY+mix*20,pz-dz*arm-dx*mix*9);
+      camera.lookAt(px+dx*gaze+((arrival?.x??px)-px)*mix*.19,
+        y+((arrival?.y??y)-y)*mix*.43,pz+dz*gaze+((arrival?.z??pz)-pz)*mix*.19);
     }
-    mirror(state,height,!!room||!!insert||!!state.rideView||!!state.storyClip);
+    // The driver recoils into the belt, followed by a shorter suspension
+    // rebound. This only affects the camera, never steering or aim.
+    if(inCar&&state.rideImpact&&!state.stillCuts&&!insert&&!state.rideView&&!atWindow){
+      const {at,force,side}=state.rideImpact, age=state.time-at;
+      if(age>=0&&age<.48){
+        const jolt=(force||0)*Math.exp(-age*8)*Math.sin(age*28);
+        camera.translateLocal(0,-.065*jolt,-.22*jolt);
+        camera.rotateLocal(-4.2*jolt,0,(side||.38)*3.1*jolt);
+      }
+    }
+    mirror(state,height,!!room||!!insert||!!state.rideView||!!state.storyClip,first&&!atWindow);
     updateCockpit(state, first&&!atWindow);
     hands(state,first);
     if (!room) thrown(state,first);
@@ -1987,8 +2134,9 @@ export function createWorld(pc, app) {
     atmosphere(state,camera.getPosition(),quality,dt);
     const objective = getObjective(state);
     const active = state.swing?.course || state.downhill ? objective : waypoint ?? objective;
-    groundTrail(state,room,insert||state.crossing||state.swing||state.onRoof||state.downhill?null:active,room&&!insert?filmPoint(state):null);
+    groundTrail(state,room,state.emergency||insert||state.crossing||state.swing||state.onRoof||state.downhill?null:active,room&&!insert&&!state.emergency?filmPoint(state):null);
     if (room) return;
+    reflections?.update(state,life.visibleVehicles,compactReflections);
     const position = camera.getPosition();
     // The low horizon belongs near sea level even when climbing an office
     // tower. The sun and moon are effectively at infinity and follow the eye.
@@ -2027,15 +2175,20 @@ export function createWorld(pc, app) {
     blocks.update(x, z, radius,state);
     worksite.update(state);
     crossings.update(state,first);
-    updateIsland(state,radius);
+    updateIsland(state,radius,quality>1&&!compactReflections);
+    updateSummit(state);
+    fins(state);
+    metroSigns(state);
     ripples.enabled = x < COAST + 48 || x > 480 || z < -420 || z > 480;
     if (ripples.enabled) ripples.setPosition(Math.round(x / 70) * 70 + Math.sin(time * 0.84) * 0.38,
       -0.82, Math.round(z / 70) * 70 + Math.cos(time * 0.62) * 0.27);
-    wake.enabled = offshore && under<.18 && Math.abs(state.speed) > 1;
+    const stroke=state.swimming&&x<COAST&&x> -440&&Math.abs(state.speed)>.6;
+    wake.enabled = stroke || offshore && under<.18 && Math.abs(state.speed) > 1;
     if (wake.enabled) {
       wake.setPosition(x, x < COAST || x > 480 || z < -420 || z > 480 ? -.78 : .16, z);
       wake.setEulerAngles(0, state.heading * DEG + (state.speed < 0 ? 180 : 0), 0);
-      wake.setLocalScale(1 + 0.024 * Math.sin(time * 11), 1, Math.min(1.35, Math.abs(state.speed) / 12));
+      if(stroke)wake.setLocalScale(.208+.023*Math.cos(time*5),1,.137+.019*Math.sin(time*5));
+      else wake.setLocalScale((state.rideType==='jetski'?.64:1) + 0.024 * Math.sin(time * 11), 1, Math.min(1.35, Math.abs(state.speed) / 12));
     }
     updateFire(state);
     cash.forEach((entity, index) => {
@@ -2077,6 +2230,24 @@ export function createWorld(pc, app) {
   return {
     update, setStyle, setCameraMode, camera, people: life.people,
     setVisible(value) { root.enabled=!!value; },
+    pauseScreen(){ cinema?.pause(); },
+    fittingRoom(frame,shop,outfit,still){
+      return fittingStage({pc,app,world:this,Geometry,material:background},frame,shop,outfit,still);
+    },
+    pressRoom(outfit,home){
+      return pressStage({pc,app,world:this,Geometry,material:background},outfit,home);
+    },
+    stageDuel(site,opponent) {
+      const restore=life.standAside(site,opponent);
+      const hidden=[camera,routeIcon,routeGround,markerBelow,seaIcon,...cash];
+      for(const {ground,icon} of markers)hidden.push(ground,icon);
+      const active=hidden.filter(entity=>entity.enabled);
+      for(const entity of active)entity.enabled=false;
+      return ()=>{
+        for(const entity of active)entity.enabled=true;
+        restore();
+      };
+    },
     get ambient() { return life.traffic; },
     reset(nextState) {
       life.reset();
@@ -2110,7 +2281,19 @@ export function createWorld(pc, app) {
       stickBearing = heldBearing;
       orbit = yaw; elevation = clamp(pitch, -0.95, 1.3); zoom = clamp(scale, 0.64, 1.75);
     },
-    setQuality(value,rayLight=false,compact=false) { quality = value;blocks.setOptions(rayLight,compact); },
+    setQuality(value,rayLight=false,compact=false,distance=0,surfaceRays=false) {
+      quality=value;
+      if(distance!==viewDistance)lightKey='';
+      viewDistance=distance;
+      blocks.setOptions(rayLight,compact);
+      compactReflections=compact;
+      if(surfaceRays&&rayLight==='deep'&&!app.graphicsDevice.isWebGPU){
+        reflections??=createSurfaceRays(pc,app,outdoors,buildingPaint);
+      }else if(reflections){
+        reflections.destroy();
+        reflections=null;
+      }
+    },
     setWaypoint(value) { waypoint = value; },
     get pending() {
       // Indoor updates leave the exterior queue parked until the next exit.
@@ -2122,9 +2305,11 @@ export function createWorld(pc, app) {
     get chunks() { return blocks.size; },
     get assetStatus() { return life.assetStatus; },
     destroy() {
+      cinema?.dispose();
       worksite.destroy();
       crossings.destroy();
       atmosphere.destroy();
+      reflections?.destroy();
       life.destroy();
       root.destroy();
       material.destroy();

@@ -1,13 +1,150 @@
 // Small story props with an independent lifetime, parented to the current
 // interior. Reuse the same meshes throughout a scene, including on reload.
 import { crystal } from './room-art.mjs';
+import { cellPoster, drainProps } from './underworks-art.mjs';
 import { HOME_ID } from './map.mjs';
 import {computerSite,computerModel} from './desk.mjs';
 import { deskPhone, missedCallPulse } from './premises.mjs';
 import { refuge, lineZ, doorZ } from './warehouse.mjs';
 import { packingTime } from './campaign.mjs';
+import {safePickups} from './moment-shots.mjs';
 const ink=0x172338, gold=0xffb451, mint=0x6be6be, paper=0xffedcb, clay=0xb35448;
 const tau=Math.PI*2;
+
+// A shallow, fully modelled sight line into the strongroom. It occupies the
+// existing gate fixture and the last half metre before the bank's rear wall.
+// The visible stacks match the three tables behind the loading threshold.
+export function drawSafeOpening(g){
+  const steel=0x31586a,light=0x92ecdd,slate=0x152e42,green=0x369878;
+  const edge=(i,wall=false)=>{
+    const a=tau*i/32,c=Math.cos(a),s=Math.sin(a);
+    const r=wall?Math.min(2.04/Math.max(1e-6,Math.abs(c)),(s>0?1.86:1.64)/Math.max(1e-6,Math.abs(s))):1.238;
+    return [r*c,r*s,.005];
+  };
+  for(let i=0;i<32;i++){
+    const a=edge(i),b=edge(i+1);
+    g.quad(a,edge(i,true),edge(i+1,true),b,0x1f3946);
+    const inside=([x,y])=>[x,y,.34];
+    g.quad(a,b,inside(b),inside(a),i%2?steel:0x42687e);
+    g.quad([a[0],a[1],.23],[b[0],b[1],.23],[b[0],b[1],.28],[a[0],a[1],.28],
+      i%4===0?gold:slate);
+  }
+  // Solid frame edges close oblique views from the two teller windows.
+  for(const side of [-1,1]){
+    g.box(side*1.978,-1.64,.7,.12,3.5,1.396,0x274858);
+    g.box(side*1.09,-1.31,.82,.33,2.62,1.09,slate);
+    g.box(side*.916,-.97,.826,.042,1.95,1.045,light,.8);
+    for(let j=0;j<5;j++){
+      const y=-.91+j*.39;
+      g.box(side*.933,y,.775,.172,.353,.834,j%2?0x50697e:0x607d8e);
+      g.box(side*.831,y+.161,.76,.053,.057,.17,gold);
+    }
+  }
+  g.box(0,1.26,.704,4.07,.59,1.393,steel);
+  g.box(0,-1.6,.704,4.07,.41,1.393,steel);
+  g.box(0,-1.42,1.37,4.07,3.11,.087,slate);
+  for(let x=-1;x<=1;x++)for(let j=0;j<5;j++){
+    const y=-.87+j*.354,c=x*.55;
+    g.box(c,y,1.269,.522,.328,.131,j%2?0x4a667c:0x577486);
+    g.box(c,y+.15,1.183,.125,.051,.048,gold);
+    g.box(c-.17,y+.207,1.194,.092,.062,.026,paper);
+  }
+  g.box(0,.968,.754,1.86,.135,.76,ink);
+  g.box(0,.93,.73,1.66,.059,.673,light);
+  g.box(0,-.536,.765,1.667,.114,.69,ink);
+  g.box(0,-.464,.4,1.661,.04,.06,gold);
+  for(const x of [-.47,0,.47]){
+    g.box(x,-1.2,.76,.122,.71,.39,steel);
+    for(let i=0;i<(x<0?4:x>0?5:6);i++){
+      const y=-.414+i*.077;
+      g.box(x,y,.654,.414,.073,.242,i%2?green:mint);
+      g.box(x,y,.648,.085,.076,.262,paper);
+    }
+  }
+}
+
+// Looking back through the open threshold, the red runner and the ribbed
+// entrance identify the same public hall. There is no second lock or wheel.
+export function drawStrongroomExit(g,w,d){
+  const z=-d/2+.148,centre=1.64;
+  const steel=0x49657a, trim=0x7f99ac, dark=0x203245;
+  const edge=(i,r,depth=0)=>{
+    const a=tau*i/32,x=Math.cos(a),y=Math.sin(a);
+    if(!r)r=Math.min(2.06/Math.abs(x),(y>0?1.89:1.64)/Math.abs(y));
+    return [x*r,centre+y*r,z+depth];
+  };
+  for(let i=0;i<32;i++){
+    const band=(a,b,t,u,col)=>g.quad(edge(i,a,t),edge(i+1,a,t),edge(i+1,b,u),edge(i,b,u),col);
+    band(1.54,0,0,0,dark);
+    band(1.37,1.54,.018,0,i%2?steel:trim);
+    band(1.323,1.37,.024,.018,gold);
+    band(1.238,1.323,0,.024,ink);
+    band(1.238,1.238,0,-.4,i%2?steel:0x374e62);
+    band(1.238,1.238,-.4,-.448,i%4?ink:mint);
+    band(1.238,1.238,-.448,-.86,i%2?steel:0x28445a);
+  }
+  // The camera stays in the room. A shallow return, floor and ceiling
+  // behind the ring keep the passage closed from extreme viewing angles.
+  const hall=z-5.92;
+  g.box(0,0,hall,9.2,4.25,.18,0x41676e);
+  g.box(0,-.08,z-3.16,9.2,.08,5.96,0xb59e7d);
+  g.box(0,3.96,z-3.16,9.2,.23,5.98,0x4c6869);
+  g.floor(0,.008,z-3.16,2.87,5.95,0x842f45);
+  g.box(0,.008,hall+.14,2.7,2.94,.12,ink);
+  g.box(0,2.62,hall+.24,1.42,.14,.13,mint);
+  g.box(0,.008,z+.024,1.73,.183,.315,steel);
+  g.box(0,.191,z-.14,1.48,.19,.4,trim);
+  for(const side of [-1,1]){
+    g.box(side*4.49,0,z-3.15,.23,4.12,5.98,0x34555b);
+    g.box(side*3.6,0,z-.59,4.23,4.09,.6,0x335465);
+    g.box(side*1.54,0,z-3.38,.49,1.03,2.1,0x215049);
+    g.box(side*1.54,1.03,z-3.38,.51,.091,2.11,paper);
+    g.floor(side*1.24,.016,z-3.16,.064,5.92,0xc99752);
+    g.box(side*.55,.03,hall+.23,1.038,2.462,.11,0x385a6c);
+    g.box(side*.55,.87,hall+.312,.919,1.48,.062,0xffda92);
+    g.box(side*.55,1.78,hall+.352,.92,.57,.052,0xb6e6df);
+    for(let j=0;j<4;j++)g.box(side*(.22+j*.22),.91,hall+.366,.032,1.48,.04,0x738790);
+    g.box(side*.55,1.03,hall+.404,.96,.094,.087,gold);
+    g.box(side*1.92,.01,z,.148,3.48,.206,steel);
+    for(const y of [.4,2.37])g.box(side*1.92,y,z+.062,.122,.68,.096,mint);
+    g.box(side*(w/2-1.86),0,z-.013,3.38,.32,.083,dark);
+    g.box(side*(w/2-1.86),2.85,z-.013,3.38,.13,.083,steel);
+    for(const y of [1.08,1.29,1.5])g.box(side*3.15,y,z,2.24,.074,.068,0x627993);
+    g.floor(side*.82,.022,z+.99,.053,1.58,mint);
+  }
+  // Backlit egress sign. Contrast survives both pixel and economy rendering.
+  g.box(0,3.143,z+.04,1.58,.49,.104,ink);
+  g.box(0,3.18,z+.102,1.45,.402,.061,0x128577);
+  g.box(0,3.211,z+.147,.088,.211,.041,paper);
+  for(let i=0;i<4;i++)g.box(0,3.335+i*.046,z+.147,.368-.092*i,.046,.041,paper);
+  for(const side of [-1,1])g.box(side*.48,3.271,z+.149,.174,.144,.039,mint);
+}
+
+function bankStreetDoors(g){
+  // Diffuse street colours behind ribbed safety glass. Warm glass at eye
+  // level, an illuminated lintel and brass push bars read even up close.
+  g.box(0,0,0,2.71,2.91,.062,ink);
+  for(const side of [-1,1]){
+    const x=side*.54;
+    g.box(x,.04,.042,1.032,2.49,.079,0x315465);
+    g.box(x,.74,.091,.906,1.595,.034,0x7fb5be);
+    for(let i=0;i<6;i++){
+      const dx=x+(i-2.5)*.143;
+      g.box(dx,1.5,.119,.135,.783,.035,i%2?0xb4ded6:0x9fc5ca);
+      g.box(dx,.79,.123,.135,.697,.042,i%2?0x648293:0x546879);
+      g.box(dx,1.464,.138,.135,.127+(i%3)*.126,.045,i%2?0xffbf77:0xffdfac);
+    }
+    g.box(x,2.12,.153,.92,.06,.038,paper);
+    g.box(x,1.08,.171,.894,.121,.137,ink);
+    g.box(x,1.16,.235,.77,.066,.084,gold);
+    g.box(x,.18,.108,.943,.286,.075,0x607781);
+    g.box(side*1.16,.04,.057,.078,2.773,.116,gold);
+  }
+  g.box(0,2.53,.112,1.16,.24,.122,0x287469);
+  g.box(0,2.592,.19,.887,.097,.046,mint);
+  g.floor(0,.038,.6,2.277,1.113,0x2b4658);
+  for(let i=0;i<7;i++)g.floor(0,.041,.134+i*.146,2.201,.057,0x44616b);
+}
 
 export function envelope(g) {
   g.box(0,0,0,.67,.03,.41,paper);
@@ -200,6 +337,45 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
   const pcDesk=computerSite(room);
   const laptop=pcDesk&&prop(computerModel,pcDesk.x+.25,pcDesk.h+.004,pcDesk.z,'Raster 86');
   if(room.id===refuge) {
+    prop(g=>{
+      const wood=0x5e3635,brass=0xe6ac54,trim=0x201b28;
+      // Marquetry, green baize, counted notes, ledger, coasters and a brass
+      // lamp are a single static mesh, even on the lowest quality profile.
+      g.box(0,.806,1.81,4.47,.04,1.74,wood);
+      g.box(0,.846,1.81,4.17,.016,1.48,brass);
+      g.box(0,.862,1.81,4.11,.023,1.41,0x19755d);
+      for(let i=-3;i<=3;i++){
+        const z=i%2?1.86:1.68;
+        g.box(i*.19,.885,z,.15,.055,.23,0x94c884);
+        g.box(i*.19,.94,z,.152,.008,.053,0xf9d38b);
+      }
+      for(const side of [-1,1]){
+        g.box(side*1.67,.889,1.91,.27,.022,.27,trim);
+        g.box(side*1.67,.96,1.91,.14,.13,.14,0xa86332);
+        g.box(side*1.67,1.033,1.91,.15,.024,.15,brass);
+        g.box(side*.97,3.06,1.81,.029,1.06,.029,brass);
+        g.box(side*.97,2.5,1.81,.23,.12,.22,trim);
+        g.box(side*.97,2.4,1.81,.53,.105,.45,0x16625a);
+        g.box(side*.97,2.33,1.81,.67,.04,.56,brass);
+        g.box(side*.97,2.29,1.81,.52,.051,.39,0xffedb8);
+        for(let i=0;i<7;i++){
+          const x=side*(1.12+i*.86);
+          g.box(x,1.46,5.77,.077,2.95,.083,wood);
+          g.box(x,1.09,5.7,.081,.074,.095,brass);
+        }
+      }
+      g.box(1.03,.885,1.48,.51,.038,.41,0xd3b981);
+      for(let j=0;j<5;j++)g.box(1,.927,1.34+j*.063,.313,.009,.015,trim);
+      // Pinboard on the rear wall with the A7 roads and a red thread.
+      g.box(0,1.87,5.68,3.45,1.78,.095,brass);
+      g.box(0,1.87,5.602,3.31,1.64,.08,0x233944);
+      for(let i=-2;i<=2;i++){
+        g.box(.55*i,1.81,5.55,.41,1.29,.026,0x38535a);
+        g.box(.55*i,1.74,5.526,.45,.049,.02,0xa3b2a0);
+        g.box(.55*i,2.05+i*.105,5.506,.55,.066,.016,0xf67959);
+        g.box(.55*i,2.05+i*.105,5.487,.095,.1,.04,0xffcf62);
+      }
+    },0,0,0,'Kanalhof · Besprechungstisch');
     const mark=prop(g=>{
       for(const side of [-1,1]){
         g.box(side*1.13,.016,0,.08,.016,1.45,gold);
@@ -248,6 +424,7 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
         for(let i=-1;i<=1;i++)g.floor(side*.2,.012,i*.133,.23,.028,0x79544c);
       }
     },-6.87,.019,-4.45,'Reading corner book marker');
+    const updatePoster=cellPoster(prop);
     const ladderTrail=prop(g=>{
       for(const side of [-1,1])for(let i=0;i<5;i++)
         g.floor(side*(.64-i*.125),.02,-i*.17,.155,.15,mint);
@@ -273,7 +450,8 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
     return s=>{
       const c=s.jail;
       if(!c)return;
-      rosiMarker.enabled=!c.marked&&!c.file&&!c.key&&!c.help&&!c.rosi;
+      updatePoster(s);
+      rosiMarker.enabled=!c.spoon&&!c.marked&&!c.file&&!c.key&&!c.help&&!c.rosi;
       gateLight.enabled=!!c.key||c.reviewed&&!c.penalty;
       ladderTrail.enabled=!!c.file||c.scores===6;
       const shift=(c.open||0)*2.03;
@@ -293,13 +471,7 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
       if(marker.enabled)marker.setLocalPosition(7.43,1.9+Math.sin(s.time*4.2)*.135,-1.15);
     };
   }
-  if(room.kind==='tunnel') {
-    const cover=prop(g=>{
-      g.box(0,0,0,1.97,.21,1.8,ink);
-      for(let i=-3;i<=3;i++)g.box(i*.26,-.045,0,.11,.05,1.77,0x517985);
-    },0,5.05,10.82,'Manhole cover');
-    return s=>cover.setLocalPosition(Math.max(0,(s.jail?.climbY||0)-.64)*1.6,5.05,10.82);
-  }
+  if(room.kind==='tunnel')return drainProps(prop);
   // A shrinking light strip and a solid red bar mirror the risk text and
   // timer. No flashing effect, extra timer or mesh allocation on update.
   function serviceSignal(hall) {
@@ -319,6 +491,7 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
   if(room.kind==='service')return serviceSignal(false);
   if(room.kind==='bank') {
     const status=serviceSignal(true);
+    prop(bankStreetDoors,0,0,-room.d/2+.028,'Westkai entrance');
     // The only safe is built into the wall directly behind Juri. Anchor every
     // moving part and the keypad to the same fixture used by filmPoint.
     const gate=room.fixtures.find(f=>f.tag==='vault-gate');
@@ -328,7 +501,7 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
       for(let i=0;i<32;i++)g.quad(p(i,inner),p(i,outer),p(i+1,outer),p(i+1,inner),i%2?paint:detail);
     };
     prop(g=>{
-      ring(g,0,1.57,0,0x070e1c);
+      drawSafeOpening(g);
       for(const side of [-1,1]){
         g.box(side*1.9,-1.64,-.031,.114,3.42,.115,0xb68049);
         for(const y of [-1.63,1.51])g.box(side*1.9,y,-.038,.205,.244,.142,gold);
@@ -393,6 +566,7 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
   }
   if(room.kind==='vault') {
     prop(g=>{
+      drawStrongroomExit(g,room.w,room.d);
       for(const side of [-1,1]) {
         for(let i=0;i<10;i++) for(let j=0;j<4;j++) {
           const x=side*4.59,y=j*.63+.08,z=-4.33+i*1.06;
@@ -407,9 +581,27 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
       g.box(0,.01,6.22,11.86,2.8,.36,ink);
       for(let i=0;i<11;i++) for(let j=0;j<4;j++) {
         g.box((i-5)*1.03,j*.61+.03,5.97,.99,.56,.22,0x667d86);
-        g.box((i-5)*1.03,j*.61+.34,5.83,.23,.076,.08,paper);
+        const x=(i-5)*1.03, y=j*.61;
+        g.box(x,y+.275,5.842,.355,.143,.052,0x26394f);
+        g.box(x,y+.34,5.802,.27,.076,.08,0xe6aa5e);
+        g.box(x-.328,y+.447,5.839,.183,.085,.047,paper);
+        g.box(x+.345,y+.297,5.832,.084,.109,.06,0x253447);
       }
-      for (const f of room.fixtures) if(f.tag==='money') g.floor(f.x,.023,f.z,f.w+.12,f.d+.12,0x32435d);
+      for (const f of room.fixtures) if(f.tag==='money') {
+        g.floor(f.x,.023,f.z,f.w+.12,f.d+.12,0x32435d);
+        g.floor(f.x,.916,f.z,f.w-.095,f.d-.11,0x2c6d63);
+        for(const s of [-1,1])g.box(f.x,.841,f.z+s*f.d*.5,f.w,.035,.031,gold);
+      }
+      g.box(0,2.48,5.961,11.3,.135,.414,0x243544);
+      for(const s of [-1,1]){
+        g.box(s*4.659,2.53,.4,.49,.18,10.93,ink);
+        g.box(s*4.404,2.57,.4,.032,.059,10.86,0x9becde);
+        g.box(s*2.82,3.69,.4,.183,.16,11.96,0x344559);
+        for(let i=0;i<3;i++){
+          g.box(s*2.82,3.605,(i-1)*3.9,.137,.086,2.98,0xcdece5);
+          g.box(s*3.54,3.81,(i-1)*3.9,1.54,.24,.12,0x344559);
+        }
+      }
     },0,0,0,'Deposit boxes');
     const piles=room.fixtures.filter(f=>f.tag==='money');
     const stacks=piles.map(({x,z},index)=>prop(g=>{
@@ -422,16 +614,21 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
     return s=>stacks.forEach((mesh,i)=>{
       const t=(s.time-(s.film.collectingAt??-Infinity))/packingTime;
       const lifting=i===s.film.bundles && t>=0 && t<1;
-      // The rig has its own hand-sized bundle in a live close-up.
-      const held=lifting&&!s.moment?.manual&&s.moment?.shot?.id===['first-notes','second-notes','last-bundle'][i];
-      mesh.enabled=i>=s.film.bundles&&!held;
-      if(lifting) {
+      const grip=lifting&&!s.moment?.manual&&s.moment?.shot?.id===safePickups[i]?s.moment.shot.grip:0;
+      mesh.enabled=i>=s.film.bundles&&(!grip||t<grip);
+      if(lifting&&mesh.enabled) {
         const {x,z}=piles[i];
-        const ease=t*t*(3-2*t),scale=1-.86*(t**6);
-        const side=.26*Math.cos(s.heading),back=.26*Math.sin(s.heading);
+        // Slide the item to the counter edge until the exact contact frame.
+        // Reduced motion and mid-animation reloads have no separate hand prop.
+        const u=grip?Math.max(0,(t-.09)/(grip-.09)):t;
+        const ease=u*u*(3-2*u),scale=grip?1-.37*ease:1-.86*(t**6);
+        const heading=grip?s.moment.heading:s.heading;
+        const reach=grip?.72:0;
+        const dx=.23*Math.cos(heading)+reach*Math.sin(heading);
+        const dz=-.23*Math.sin(heading)+reach*Math.cos(heading);
         mesh.setLocalScale(scale,scale,scale);
-        mesh.setLocalEulerAngles(12*Math.sin(t*Math.PI),ease*54,ease*9);
-        mesh.setLocalPosition(x+(s.x+side-x)*ease,.925+.58*Math.sin(t*Math.PI),z+(s.z-back-z)*ease);
+        mesh.setLocalEulerAngles(12*Math.sin(u*Math.PI),ease*54,ease*9);
+        mesh.setLocalPosition(x+(s.x+dx-x)*ease,.925+(grip?.144*ease:.58*Math.sin(t*Math.PI)),z+(s.z+dz-z)*ease);
       }else if(i===s.film.bundles) {
         mesh.setLocalPosition(piles[i].x,.925,piles[i].z);
         mesh.setLocalEulerAngles(0,0,0);
@@ -441,7 +638,44 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
   }
   if(room.kind==='clinic') {
     prop(flowers,-2.72,.889,2.47,'Flowers');
-    return null;
+    // The pillow is our first-person camera. Keep the sterile field and lamp
+    // in one mesh, asleep on ordinary visits, even on the lowest preset.
+    const theatre=prop(g=>{
+      const teal=0x278d93, cloth=0x69c2be, light=0xd3ece2, steel=0x65848e, dark=0x1e3548;
+      g.box(0,.822,0,1.87,.106,2.93,teal);
+      g.box(0,.922,-.14,1.06,.116,2.28,cloth);
+      g.box(0,.94,1.12,1.27,.25,.65,cloth);
+      g.box(0,1.13,.818,1.25,.034,.095,0x8ad7ca);
+      for(const side of [-1,1]){
+        const x=.188*side;
+        g.box(x,.981,-.12,.311,.154,1.82,side===1?0xcf875d:0x87d7c8);
+        g.box(x,1.123,-.16,.307,.069,.82,side===1?light:cloth);
+        g.box(x,1.08,-.99,.286,.182,.26,light);
+        g.box(.907*side,.4,-.16,.102,.57,2.4,teal);
+      }
+      for(const z of [-.48,-.35,-.03,.1])g.box(.188,1.193,z,.305,.014,.051,0xa0c4bc);
+      // Monitor, cable column and cyan pulse trace.
+      g.box(0,.01,-2.26,.79,.14,.53,steel);
+      g.box(0,.13,-2.26,.111,1.32,.109,steel);
+      g.box(0,1.28,-2.21,1.22,.78,.224,dark);
+      g.box(0,1.35,-2.089,1.09,.59,.021,0x0a2335);
+      const pulse=[0,0,0,0,1,0,-1,5,-3,0,0,1,1,0,0,0,1,0,0,0];
+      pulse.forEach((y,i)=>{
+        const prev=pulse[Math.max(0,i-1)];
+        g.box(i*.049-.47,1.61+Math.min(y,prev)*.043,-2.07,.05,.024+Math.abs(y-prev)*.043,.016,0x55fcbb);
+      });
+      g.box(-.12,1.415,-2.068,.73,.047,.02,0x56c3ce);
+      g.box(.387,1.415,-2.068,.213,.047,.02,0xf9cb68);
+      g.box(0,2.59,-.67,.13,1.1,.14,steel);
+      g.box(0,2.47,-.67,1.21,.18,.34,steel);
+      for(const x of [-.46,0,.46]){
+        g.box(x,2.38,-.51,.42,.32,.13,dark);
+        g.box(x,2.412,-.43,.337,.235,.12,light);
+        g.box(x,2.453,-.36,.237,.155,.05,0xfffccf);
+      }
+    },2.15,0,2.65,'Westkai · Emergency ward');
+    theatre.enabled=false;
+    return s=>{theatre.enabled=s.emergency?.phase==='surgery'||s.emergency?.phase==='sleep';};
   }
   const kitchen=room.fixtures.find(f=>f.kind==='kitchen');
   if(kitchen){

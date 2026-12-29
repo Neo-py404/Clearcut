@@ -150,6 +150,7 @@ export function shiftLights(role){
 // Classify by the concrete object first. A courier can handle a register,
 // collect a printed receipt and work on a computer in the very same episode.
 const symbols={
+  rotor:'Heli',apron:'Landen',relay:'Südhof',sole:'Spur',collar:'Sender',case:'Kiste',
   till:'Kasse',slip:'Beleg',signal:'PC',cinema:'Kino',train:'Bahn',fly:'Flug',
   drive:'Fahrt',timing:'Timing',quiet:'Deckung',inspect:'Prüfen',target:'Ziel',
   take:'Abholen',drop:'Abgeben',theft:'Beute',rescue:'Helfen',arrest:'Zugriff',
@@ -158,6 +159,10 @@ const symbols={
   talk:'Reden',door:'Ausgang',pack:'Tasche',safe:'Tresor',call:'Anruf',coast:'Küste',bridge:'Brücke',guard:'Wache'
 };
 export function stepPicture(t){
+  if(t.air)return t.air==='drop'?'relay':t.air==='land'?'apron':'rotor';
+  if(t.clue==='case')return 'case';
+  if(t.clue==='track')return 'sole';
+  if(t.clue==='beacon')return 'collar';
   if(['signal','drive','fly','train','target','rescue','quiet','arrest','timing'].includes(t.kind))return t.kind;
   if(t.at==='cinema')return 'cinema';
   const label=t.label||'';
@@ -187,7 +192,31 @@ export function workIcon(id){
   image.setAttribute('aria-hidden','true');
   d('#08102473',12,21,9,1);
   const box=(x,y,w,h,c)=>{r(coal,x-1,y-1,w+2,h+2);r(c,x,y,w,h);};
-  if(id==='fuel'){
+  if(id==='rotor'){
+    r(white,2,4,17);r(steel,9,5,2,4);r(sun,9,3,2,2);
+    p(mint,2,13,6,8,14,8,17,11,21,8,23,8,22,13,15,14,13,17,4,17);
+    p(navy,3,13,7,9,10,9,9,13);r(steel,11,9,3,4);r(jade,6,15,8,2);
+    r(red,20,7,3,2);r(white,6,17,1,2);r(white,12,17,1,2);
+    r(white,4,19,12);r(sun,4,14,3);
+  }else if(id==='apron'){
+    d(mint,12,12,10);d(navy,12,12,8);
+    r(milk,7,7,3,11);r(milk,14,7,3,11);r(milk,9,11,6,3);
+  }else if(id==='relay'){
+    box(5,11,14,9,white);r(steel,9,14,5,6);r(sun,10,15,3,4);
+    r(steel,17,3,2,8);r(red,16,2,4,3);r(milk,17,2,2);
+    p(rust,1,13,11,4,13,4,23,13);p(red,2,11,11,4,13,4,22,11);
+    r(milk,9,8,5);
+  }else if(id==='case'){
+    box(8,5,8,4,steel);r(navy,10,6,4,3);box(3,8,18,12,rust);
+    r('#d67b32',3,8,18,10);r(navy,3,12,18);r(sun,10,8,4,12);r(milk,10,8,4);
+    for(const x of [5,17]){r(steel,x,8,2,12);r(ice,x,11,2,4);}
+  }else if(id==='sole'){
+    d(rust,13,17,4);d(milk,13,17,3);d(milk,12,12,4,3);d(sun,11,10,7,3);
+    for(let i=0;i<4;i++)d(milk,4+i*5,6-Math.min(i,2),i?1.8:2.4);
+  }else if(id==='collar'){
+    r(ice,7,2,2,6);box(5,6,14,15,steel);r(coal,6,7,12,13);r(red,7,8,10,5);r(milk,9,9,4);
+    for(let i=0;i<3;i++)r(ice,8,14+i*2,8);
+  }else if(id==='fuel'){
     box(3,3,12,17,red);
     r(milk,3,3,12,1);r(rust,13,5,2,15);box(5,6,7,5,ice);r(white,6,6,4,1);
     r(steel,2,19,15,3);r(white,4,19,11,1);

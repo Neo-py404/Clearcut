@@ -1,5 +1,6 @@
-import { WORLD_LIMIT, islandWater, onCountryRoute, hillsideProps, waterways, railFixtures } from './island.mjs';
+import { WORLD_LIMIT, islandWater, onCountryRoute, hillsideProps, waterways, railFixtures, ruralSurface } from './island.mjs';
 export { waterways };
+import {beachObjects} from './strand.mjs';
 import { countryHomes, countryAt, countryAddress, countryBlock, outsideGardens, hamlets } from './outskirts.mjs';
 import { lichtAddress, lichtBlock, lichtBuildings, lichtBlocks, lichtDistricts, lichtSurface } from './licht.mjs';
 import { alpineProps } from './alpen.mjs';
@@ -189,6 +190,49 @@ export function gardenWalk(x,side) {
   const t = x-126;
   return 390+side*(19.9+1.27*Math.sin(t*.096)+.67*Math.sin(t*.2));
 }
+
+// Use the same vertices as the paving mesh. The classifier is shared by
+// movement, sounds, tyre debris and pedestrian routing. The grid never
+// allocates a new walk polyline per pathfinding node.
+const linkLines=new Map();
+function isOnLink(cx,cz,horizontal,x,z){
+  const key=cx*65536+cz*2+Number(horizontal);
+  let line=linkLines.get(key);
+  if(!line)linkLines.set(key,line=greenWalk(cx,cz,horizontal));
+  const u=horizontal?'x':'z',v=horizontal?'z':'x',along=horizontal?x:z;
+  for(let i=1;i<line.length;i++){
+    const a=line[i-1],b=line[i];
+    if(b[u]<along)continue;
+    const t=(along-a[u])/(b[u]-a[u]);
+    return t>=0&&Math.abs((horizontal?z:x)-a[v]-(b[v]-a[v])*t)<=1.16;
+  }
+  return false;
+}
+export function parkSurface(x,z){
+  if(x< -270||z< -420||x>480||z>480)return ruralSurface(x,z);
+  const u=x/BLOCK,v=z/BLOCK,cx=Math.floor(u),cz=Math.floor(v);
+  const i=Math.round(u),j=Math.round(v);
+  const dx=Math.abs(x-i*BLOCK),dz=Math.abs(z-j*BLOCK);
+  const lake=x>=126&&x<=294&&z>=366&&z<=414;
+  // Both walks remain paved through the junction. Their sand-coloured
+  // surface is drawn slightly above the north-south link and lawn.
+  if(lake&&Math.abs(z-gardenWalk(x,z>390?1:-1))<=1.53)return 'path';
+  if(dx<=8.5&&dz>=6.5&&greenLink(i,cz,false))return isOnLink(i,cz,false,x,z)?'path':'grass';
+  if(dz<=8.5&&dx>=6.5&&greenLink(cx,j,true))return isOnLink(cx,j,true,x,z)?'path':'grass';
+  if(lake){
+    const court=x<171&&Math.abs(z-390)<13;
+    const play=Math.abs(x-205)<14&&Math.abs(z-392)<15;
+    if(court||play)return null;
+    return 'grass';
+  }
+  const g=publicSpaceFor(cx,cz);
+  if(!g || g.kind!=='grove'&&g.kind!=='garden' || Math.abs(g.x-x)>g.w*.5||Math.abs(g.z-z)>g.d*.5)return null;
+  if(g.kind==='garden')return Math.abs(z+42)<=2.4||Math.abs(x-32)<=3&&Math.abs(z+42)<=3?'path':'grass';
+  const cross=g.crossZ??g.z;
+  return Math.abs(x-g.x)<=1.75 || Math.abs(z-cross)<=1.75 ||
+    g.theme && Math.hypot(x-g.x,z-cross)<3.5 ? 'path':'grass';
+}
+
 export function cityRoadWidth(cx, cz, horizontal) {
   if(cx<=-8){
     if(horizontal ? cz===-1||cz===3 : cx===-12)return 0;
@@ -628,6 +672,7 @@ export function propsFor(cx, cz) {
   const district = districtFor(cx, cz);
   const buildings = buildingsFor(cx, cz);
   const props = [...railFixtures(cx,cz)];
+  if(cx===-5)for(const item of beachObjects)if(Math.floor(item.z/BLOCK)===cz)props.push(item);
   function add(kind, x, z, [w, d, h] = propSizes[kind], buildingId) {
     const id = [kind, x, z].join(':');
     props.push({ id, kind, x, z, w, d, h, buildingId });
@@ -811,7 +856,8 @@ export function interiorFor(id) {
   } else if (kind === 'cinema') {
     add('screen', 0, back, w * 0.7, 0.5, 2.36, 0x344057);
     for (let row = 0; row < 4; row++) {
-      for (const x of [-9, -6, -3, 3, 6, 9]) chair(x, -6 + row * 3.2, 0xc24e69);
+      for(const side of [-1,1])for(const x of [1.98,3.26,5.74,7.02,8.3,9.58])
+        add('chair',side*x,-6+row*3.2,1.095,.86,.48,0x672840);
     }
   } else if (kind === 'arcade') {
     for (let row = 0; row < 4; row++) for (const sign of [-1, 1]) {
@@ -845,6 +891,15 @@ export function interiorFor(id) {
     add('shelf',side,0,.91,2,1.83,0x4d909b);
     for(let i=-1;i<=1;i++) add('bed',-side*.79,i*d*.27,1.74,2.51,.56,0x599b98);
     for(let i=0;i<3;i++) chair(side*(.34+i*.25),-d*.29,0x618ab7);
+  } else if (id==='b:-3:1:1') {
+    // The entrance and front of the table remain one continuous clear aisle.
+    add('table',0,1.81,4.45,1.72,.81,0x61352a);
+    for(const x of [-1.7,1.7])chair(x,3.07,0x643047);
+    for(const side of [-1,1]){
+      add('shelf',side*5.96,2.57,.8,4.42,2.17,0x47313c);
+      add('crate',side*5.42,-2.61,1.3,1.17,.8,0x986437);
+      add('cabinet',side*3.92,5.16,2.58,.68,.96,0x492d38);
+    }
   } else if (['office', 'police', 'tower', 'warehouse'].includes(kind)) {
     for (let i = 0; i < 3; i++) {
       add(kind === 'warehouse' ? 'crate' : 'desk', side * 0.78, (i - 1) * d / 5, 1.7, 1.3,
@@ -877,6 +932,15 @@ export function interiorFor(id) {
     spawn: { x: 0, z: -d / 2 + 1.75, heading: 0 },
     exit: { x: 0, z: -d / 2 + 0.8 }
   };
+  if(id==='b:-3:1:1')Object.assign(room,{wallColor:0x39414c,floorColor:0x513540});
+  if(kind==='cinema'){
+    Object.assign(room,{wallColor:0x3a213d,floorColor:0x221d34});
+    // Leave the central aisle and the nearest pair of seats open. A single
+    // set of reservations drives the audience and the player's seat picker.
+    for(const index of [1,9,14,19,28,32,37,45])room.seats[index].reserved=true;
+    for(const chair of room.seats)Object.assign(chair,{auditorium:true,heading:Math.atan2(-chair.x,back-chair.z)});
+    room.spawn.z=room.exit.z+2.20;
+  }
   rooms.set(id, room);
   return room;
 }

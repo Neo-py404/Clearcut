@@ -270,6 +270,7 @@ export function createOpsUI(root,profile,prefs){
     visible(ids.select,mode==='select');
     visible(ids.panel,panelOpen);
     visible(ids.film,mode==='film'||mode==='highlight');
+    visible(buttons.skip,!r.inver||mode==='highlight');
     visible(ids.live,mode==='play');
     if(panelOpen)panel(r,mode,result);
     visible(buttons.highlight,mode==='result'&&!!clip);
@@ -317,7 +318,8 @@ export function createOpsUI(root,profile,prefs){
     button.disabled=!p.wait;
     put(button.firstElementChild,r.touch?'Tippen':'E');
     const fan=c.salvo;
-    put(ids.move,fan?r.enemies[c.id].commander+' · '+(fan.index+1)+' / '+fan.count:counterNames[c.kind]);
+    const flip=r.inver&&!r.stillCuts&&c.phase==='move'&&(c.kind==='vault'||fan?.index===1);
+    put(ids.move,flip?'Salto · Zeitlupe':fan?r.enemies[c.id].commander+' · '+(fan.index+1)+' / '+fan.count:counterNames[c.kind]);
     put(ids.command,p.wait?counterAction(c.kind):c.phase==='rewind'?'Déjà-vu':c.phase==='miss'?'Zu spät':c.gold?'Perfekt!':c.kind==='kick'?'Tritt':'Schuss');
     put(ids.left,p.wait?(Math.max(.1,p.left).toFixed(1).replace('.',',')+' s'):c.award?'+'+c.award:'');
     ids.duel.classList.toggle('op-gold',p.wait?p.gold:c.gold);
@@ -336,7 +338,7 @@ export function createOpsUI(root,profile,prefs){
     if(r.drive){
       const d=r.drive;
       put(ids.task.firstElementChild,'A7 · Inver');
-      put(ids.task.lastElementChild,d.stopped?'Westsperre':Math.ceil(-5-d.z)+' m bis zur Brücke');
+      put(ids.task.lastElementChild,d.stopped?'Sperre · Aussteigen':Math.ceil(-5-d.z)+' m bis zur Brücke');
       put(ids.team,'Schutz +'+d.bonus);
       put(ids.tally,Math.round(d.speed*3.6)+' km/h');
       put(ids.fps,fps||'');
@@ -442,7 +444,8 @@ export function createOpsUI(root,profile,prefs){
     visible(buttons.reflex,!!option);
     if(option)put(buttons.reflex.lastElementChild,(r.touch?'':'X  ')+(option.kind==='kick'?'Karatetritt':option.kind==='volley'?'Salvenkonter':'Konter'));
     const bark=radioLine(r)?.text||'';
-    const hint=r.inver?.arrival!=null?'Lauf zur markierten Kufe. '+(r.touch?'Tippe dort auf „Kufe greifen“.':'Drück dort E.'):
+    const hint=r.inver?.arrival!=null?(r.touch?'Zum H laufen · Kufe antippen':'Zum H laufen · E zum Festhalten'):
+      aim.wall?.kind==='drum'?'Gasfass · Abstand halten!':
       bark|| (r.clock<=r.hintUntil?r.hint:!r.practice&&r.clock<4.5&&!r.stats.shots&&!r.leap?
       (r.touch?'Rechts ziehen · Feuerknopf halten und zielen':'Ziehen zum Zielen · Linksklick halten zum Feuern'):'');
     ids.hint.classList.toggle('op-bark',!!bark);
@@ -456,7 +459,7 @@ export function createOpsUI(root,profile,prefs){
 
 export function alertText(r){
   if(r.inver){
-    if(r.stats.kills===r.count)return r.inver.arrival===null?'Helikopter im Anflug':'Tobi ist da · Zur Kufe!';
+    if(r.stats.kills===r.count)return r.inver.arrival===null?'Rettung im Anflug':'Tobi · Dein Pilot';
     if(r.clock-r.inver.closeAt<1.65)return '1 LP · Bleib bei mir!';
   }
   const h=r.hazard,t=r.train;

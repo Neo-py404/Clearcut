@@ -1,9 +1,12 @@
 import { buildingFor } from './map.mjs';
+import { wantedStars, masked } from './pursuit.mjs';
 import { streetExit, portals, sites, myRoom } from './premises.mjs';
 import { trainStops } from './island.mjs';
 import { chooseRailExit, railDepartures, villageStops, villageStamp } from './transit.mjs';
 import { transitAction } from './excursions.mjs';
-import { goods, buySupply, consume, transfer } from './living.mjs';
+import { goods, buySupply, consume, transfer, stocked, supplyPrice } from './living.mjs';
+import {startContract} from './profession.mjs';
+import { magazines, selectMagazine, roundsLeft } from './rounds.mjs';
 import {chooseDemo} from './city-damage.mjs';
 import { inOpening } from './campaign.mjs';
 import { sideGames, mountSideGame, nearbyGames, weeklyCup, weeklyPrize, awardSideGame } from './side-games.mjs';
@@ -48,7 +51,7 @@ export function createExtras({ state:s, body, node, button, line, section, capti
           done();
         },id==='none'?'bag':'aim','gold');
         select.disabled=id===a.item || (heist && id!=='pistol');
-        const detail=gun?a.ammo+' Schuss'+(id==='sniper'?' · Visier (G)':id==='mg'?' · Schiessen gedrückt halten':' · Zielen und feuern'):
+        const detail=gun?roundsLeft(s)+' Schuss'+(id==='sniper'?' · Visier (G)':id==='mg'?' · Schiessen gedrückt halten':' · Zielen und feuern'):
           id==='none'?'Ausrüstung verstauen':goods.find(g=>g.id===id)?.description;
         add(id,title,gun||id==='none'?1:a[id],detail,select);
       }
@@ -67,7 +70,21 @@ export function createExtras({ state:s, body, node, button, line, section, capti
         }) : null;
         add(g.id,g.name,a[g.id],g.description,use,hold);
       }
-      if(a.ammo)add('ammo','Patronen',a.ammo,'Vorrat für deine Schusswaffen');
+      const canSwitch=s.rating==='brutal' && magazines.some(g=>a[g.id]);
+      if(!canSwitch && a.ammo)add('ammo','Patronen',a.ammo,'Vorrat für deine Schusswaffen');
+      if(canSwitch){
+        for(const g of [goods.find(g=>g.id==='ammo'),...magazines]){
+          if(g.id!=='ammo'&&!a[g.id])continue;
+          const current=(a.magazine||'ammo')===g.id;
+          const use=button(current?'Ausgewählt':'Einsetzen',()=>{
+            if(!selectMagazine(s,g.id))return;
+            panel('inventory',g.id);
+            changed(g.name+' · '+(g.id==='ammo'?'Standard':'Draussen aktiv'));
+          },'aim','gold');
+          use.disabled=current;
+          add(g.id,g.name,a[g.id],g.description+(g.id==='ammo'?'':' · Im Freien'),use);
+        }
+      }
       if(a.tnt&&s.rating==='brutal')add('tnt','TNT',a.tnt,'Nach der Hauptmission an einem Büroturm einsetzen. Wohnsitz und öffentliche Einrichtungen bleiben geschützt.',
         button(s.demoSelected?'Wegpacken':'TNT auswählen',()=>{
           if(!chooseDemo(s))return message('Nur nach dem Überfall und ausserhalb eines Fahrzeugs verfügbar.');
@@ -129,7 +146,8 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     body.append(box);
     if(locked) {
       body.append(s.jail || s.unit==='cell'?line('Persönliche Sachen verwahrt','Deine Ausrüstung bekommst du bei der Entlassung wieder.'):
-        line('Rucksack noch gesperrt',s.rating==='friendly'?'Hol bei Sofia eine Pizza ab oder erkunde die Stadt für 90 Sekunden.':'Im nächsten Kapitel schaltest du ihn frei.'));
+        line('Rucksack noch gesperrt',s.rating==='friendly'?'Hol bei Sofia eine Pizza ab oder erkunde die Stadt für 90 Sekunden.':
+          s.film.scene==='promise'?'Nimm den Rucksack neben der Wohnungstür.':'Erst zum Küchentisch, dann zum Rucksack neben der Tür.'));
       return false;
     }
     if(heist) {
@@ -139,24 +157,54 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     body.append(caption('Essen '+full(a.food)+' · Wasser '+full(a.drink)+' · Leben '+full(s.health)));
     return true;
   }
-  function market() {
+  function market(category) {
     const night = s.unit === 'night';
     heading.textContent = night ? 'Nelas Schwarzmarkt' : 'Zum Mitnehmen';
-    body.append(line('Guthaben · $' + s.money, night ? '«Die Garantie gilt bis zum Verlassen der Ladentür.»' : 'Vorräte sind im Rucksack verfügbar.'));
-    for (const g of night ? goods : goods.slice(0,3)) {
-      if((firearm(g.id)||g.id==='tnt') && s.rating!=='brutal')continue;
-      const purchase = button('Kaufen · $' + g.fee, () => {
+    let stock=goods.filter(g=>stocked(s,g.id));
+    if(!stock.length){
+      body.append(line('Der Stand ist geschlossen.','Vorräte gibt es am Kiosk oder im Café.'));
+      return;
+    }
+    if(night){
+      const shelves={
+        Waffen:['sniper','compact','mg'], Munition:['ammo','fogRounds','pulseRounds'],
+        Extras:['flare','grenade','pulse','tnt']
+      };
+      if(!Object.hasOwn(shelves,category))category=s.profession?.role==='hitman'&&!s.life.sniper?'Waffen':'Munition';
+      const nav=node('nav',null,'dealer-shelves');
+      nav.setAttribute('aria-label','Sortiment');
+      for(const [name,ids] of Object.entries(shelves)){
+        const key=button(name,()=>panel('market',name));
+        key.setAttribute('aria-pressed',String(category===name));
+        key.prepend(gearArt(ids[0]));
+        nav.append(key);
+      }
+      nav.append(node('b','$'+s.money));
+      body.append(nav);
+      stock=shelves[category].map(id=>stock.find(g=>g.id===id)).filter(Boolean);
+    }else body.append(line('Guthaben · $'+s.money,'Vorräte sind im Rucksack verfügbar.'));
+    for (const g of stock) {
+      const price=supplyPrice(s,g);
+      const purchase = button('Kaufen · $' + price, () => {
         if (!buySupply(s,g.id)) { message('Kauf nicht möglich.'); return; }
-        if(s.moment?.shot?.id==='buy-'+g.id && s.moment.at===s.time){
-          s.events.push({type:'notification',text:g.name+' · −$'+g.fee+' · Im Rucksack'});
+        if(night&&g.id==='sniper'&&s.profession?.role==='hitman'&&!s.profession.cleared.hitman&&startContract(s)){
           close();done();return;
         }
-        panel('market');
+        if(s.moment?.shot?.id==='buy-'+g.id && s.moment.at===s.time){
+          s.events.push({type:'notification',text:g.name+' · −$'+price+' · Im Rucksack'});
+          close();done();return;
+        }
+        panel('market',category);
         changed(g.name + ' · Jetzt ' + s.life[g.id] + ' im Inventar');
       });
-      purchase.disabled = s.money < g.fee || s.life[g.id] + g.amount > 999 || !s.life.unlocked || firearm(g.id)&&!!s.life[g.id];
-      body.append(itemRow(line((g.amount>1?g.amount + ' × ':'') + g.name + ' · ' + s.life[g.id] + ' dabei', g.description,purchase),g.id));
+      purchase.disabled = s.money < price || s.life[g.id] + g.amount > 999 || !s.life.unlocked || firearm(g.id)&&!!s.life[g.id];
+      const detail=price<g.fee?'Erster Auftrag · Nela zahlt $75 dazu':g.description;
+      const row=itemRow(line((g.amount>1?g.amount + ' × ':'')+g.name+(s.life[g.id]?' · '+s.life[g.id]+' dabei':''),detail,purchase),g.id);
+      row.dataset.product=g.id;
+      body.append(row);
     }
+    if(night&&s.film.scene==='pay')body.append(caption(s.film.rentCancelled?'Miete ausgesetzt · $0':s.money>=180?'Miete $180 · $'+(s.money-180)+' übrig':'Miete · Dir fehlen $'+(180-s.money)));
+    else if(night&&category==='Munition')body.append(caption('Spezialmunition · Im Rucksack wechseln. Wirkt im Freien.'));
     body.append(button('Zum Inventar',()=>panel('inventory'),'bag','gold'));
   }
   function stash() {
@@ -173,10 +221,15 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     const current=caseDetails(s);
     const vehicle=s.police.vehicleNote;
     body.append(node('div','▣   polizei.westkai / auskunft', 'web-address'),
-      line(rank + ' · ' + '★'.repeat(s.stars) + '☆'.repeat(3-s.stars),
+      line(rank + ' · ' + wantedStars(s),
         'Ansehen ' + full(s.life.reputation)));
     if(s.stars && !s.police.released) {
-      body.append(caption('Sichtkontakt kann die Suche verlängern. Die Uhr zählt bis zum nächsten Sternabzug.'));
+      body.append(caption(s.stars>=5?'Sichtlinie zum Panzer unterbrechen, bevor der Scan endet.':
+        s.stars===4?'Agentin Mira sucht dich. Versteck dich oder wechsle die Jacke.':
+        'Ausser Sicht bleiben. Die Uhr zählt bis zum nächsten Sternabzug.'));
+      if(masked(s))body.append(caption('Verkleidet · Abstand zur Streife halten.'));
+      else if(!s.police.disguise&&s.rating==='brutal'&&s.film.scene==='free'&&!s.police.surrender)
+        body.append(caption('Von hinten an eine Person herangehen, um die Jacke zu wechseln.'));
       if(vehicle?.until>s.time)body.append(line('Fahrzeug gemeldet',types[vehicle.ride].name+' · '+Math.ceil(vehicle.until-s.time)+' s'));
       if(current.eligible){
         const confirm=button('Mich stellen',()=>{

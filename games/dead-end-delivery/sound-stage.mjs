@@ -1,13 +1,15 @@
 // One phone-friendly Web Audio graph. The category faders are independent
 // from the temporary changes made by speech, cover and radio transitions.
 import {sampleRate,samples,bankFrames} from './sound-bank.mjs';
+import {masterLevel} from './preferences.mjs';
 
 export const mixDefaults=Object.freeze({musicMix:74,effectsMix:85,cityMix:78,menuMix:70,filmMix:90});
 const limit=(v,a,b)=>Math.max(a,Math.min(v,b));
 export function mixValue(prefs,key){
   return limit(Number.isFinite(prefs?.[key])?prefs[key]:mixDefaults[key],0,100);
 }
-export const gainFor=(prefs,key)=>(mixValue(prefs,key)/100)**2;
+// Applied before routing so native film and MP3 fallback mix identically.
+export const gainFor=(prefs,key)=>masterLevel(prefs)*(mixValue(prefs,key)/100)**2;
 export function steer(param,value,time,lag=.024){
   if(!param)return;
   if(lag&&param.setTargetAtTime)param.setTargetAtTime(value,time,lag);

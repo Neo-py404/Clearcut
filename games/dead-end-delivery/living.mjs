@@ -1,6 +1,8 @@
+import { dressWounds, activeInjury } from './injuries.mjs';
 import { buildingFor, SCHOOL_ID } from './map.mjs';
 import { myRoom, roomLayout } from './premises.mjs';
 import { cut } from './moments.mjs';
+import { magazines, validMagazine } from './rounds.mjs';
 
 const limited = (n, high, fallback = 0) => Number.isFinite(n) ? Math.min(high, Math.max(0, n)) : fallback;
 const count = (n, fallback) => Math.floor(limited(n, 999, fallback));
@@ -9,8 +11,9 @@ const numbers = (v, n) => Object.fromEntries(Object.entries(v || {}).filter(([ke
 export const goods = [
   { id: 'water', name: 'Wasserflasche', fee: 2, amount: 1, description: 'Stillt 70 Durstpunkte' },
   { id: 'meal', name: 'Käsesandwich', fee: 5, amount: 1, description: '60 Sättigung und 12 Leben' },
-  { id: 'kit', name: 'Verbandstasche', fee: 14, amount: 1, description: 'Stellt 45 Leben wieder her' },
+  { id: 'kit', name: 'Verbandstasche', fee: 14, amount: 1, description: '+45 Leben und Verletzungen versorgen' },
   { id: 'ammo', name: 'Patronen', fee: 14, amount: 12, description: 'Gemeinsamer Munitionsvorrat' },
+  ...magazines,
   { id: 'flare', name: 'Nebelgranate', fee: 19, amount: 1, description: 'Unterbricht die Sicht der Streife' },
   { id: 'grenade', name: 'Granate', fee: 42, amount: 1, description: 'Flächenschaden an Fahrzeugen und Hindernissen' },
   { id: 'pulse', name: 'Impulsbombe', fee: 58, amount: 1, description: 'Legt Fahrzeuge im Umkreis kurzzeitig still' },
@@ -18,7 +21,7 @@ export const goods = [
   { id: 'file', name: 'Alte Feile', fee: 13, amount: 1, description: 'Öffnet den Seitengang im Zellentrakt' },
   { id: 'compact', name: 'Kurzkarabiner', fee: 65, amount: 1, description: 'Kurze Schussfolge · Reichweite 58 m · inklusive 18 Schuss' },
   { id: 'mg', name: 'Maschinengewehr M50', fee: 145, amount: 1, description: 'Für Dauerfeuer gedrückt halten · inklusive 72 Schuss' },
-  { id: 'sniper', name: 'Präzisionsgewehr', fee: 110, amount: 1, description: 'Visier mit 6× Zoom · Reichweite 190 m · inklusive 8 Schuss' }
+  { id: 'sniper', name: 'Sniper', fee: 110, amount: 1, description: '6× Visier · 190 m · 8 Schuss' }
 ];
 
 export function loadLife(v) {
@@ -31,10 +34,13 @@ export function loadLife(v) {
     mg:Math.min(1,count(raw.mg)),
     compact:Math.min(1,count(raw.compact)),sniper:Math.min(1,count(raw.sniper)),pistol:raw.pistol!==0?1:0,
     ammo: count(raw.ammo, 24), meal: count(raw.meal, 1), water: count(raw.water, 2), kit: count(raw.kit, 0),
+    fogRounds:count(raw.fogRounds), pulseRounds:count(raw.pulseRounds),
+    magazine:validMagazine(raw,raw.magazine)&&count(raw[raw.magazine])?raw.magazine:null,
+    receivedAdvance:raw.receivedAdvance===true,
     grenade: count(raw.grenade), flare: count(raw.flare), pulse: count(raw.pulse), file: count(raw.file), tnt: count(raw.tnt),
     drawers: numbers(raw.drawers, 180), finds: numbers(raw.finds, 80), shopDays: numbers(raw.shopDays, 80),
     history: (Array.isArray(raw.history) ? raw.history : []).filter(v => v && typeof v.who === 'string' && typeof v.reason === 'string')
-      .slice(-32).map(v => ({ who: v.who.slice(0,55), reason: v.reason.slice(0,85), level: Math.floor(limited(v.level,3)),
+      .slice(-32).map(v => ({ who: v.who.slice(0,55), reason: v.reason.slice(0,85), level: Math.floor(limited(v.level,5)),
         at: limited(v.at, 1e9), day: limited(v.day, 1e8,1), hour: limited(v.hour,24) })),
     stamps: count(raw.stamps), paid: count(raw.paid), drills: count(raw.drills), trips: count(raw.trips),
     deposits: Math.floor(limited(raw.deposits, 9999999)), reputation: Math.floor(limited(raw.reputation, 100, 45)),
@@ -52,6 +58,9 @@ export function reportIncident(s, who, reason, level = s.stars) {
   if (s.life.history.length > 32) s.life.history.shift();
   s.life.reputation = Math.max(0, s.life.reputation - 1);
 }
+export function exerciseTiming(phase,reps,level) {
+  return {meter:.5-.5*Math.cos(phase),target:[.35,.7,.45,.28,.6][reps],tolerance:.19-Math.min(6,level)*.009};
+}
 export function gymAction(s, room) {
   if (!room || (room.kind !== 'gym' && !myRoom(s)) || s.jumpAge || s.aiming) return null;
   let nearest, range = 2.28;
@@ -66,8 +75,8 @@ export function gymAction(s, room) {
   const level = Math.min(6, weight ? s.life.strength : s.life.rhythm);
   const phase = s.time * (weight ? 3.25 : 3.95);
   return { id: weight ? 'fitness:lift' : 'fitness:step', x: nearest.x, z: nearest.z,
-    label: weight ? 'Hantel heben' : 'Schrittkombi', detail: 'Gold treffen · ' + reps + '/5',
-    meter: .5 - .5 * Math.cos(phase), target: [.35,.7,.45,.28,.6][reps], tolerance: .19 - level * .009,
+    label: weight ? 'Hantel heben' : 'Schrittkombi', detail: (weight?'Bankdrücken · ':'Gold treffen · ') + reps + '/5',
+    ...exerciseTiming(phase,reps,level),
     disabled: s.time < s.nextRep };
 }
 
@@ -80,13 +89,13 @@ export function exercise(s, action) {
     return;
   }
   s.heading = Math.atan2(action.x - s.x, action.z - s.z);
-  s.rep = { lift, since: s.time };
+  if(!action.onBench)s.rep = { lift, since: s.time };
   if (++s.life[reps] < 5) return;
   s.life[reps] = 0;
   const improved = s.life[skill] < 6;
   if (improved) s.life[skill]++;
   s.health = Math.min(100, s.health + 8);
-  cut(s,lift?'strength':'rhythm');
+  if(!action.onBench)cut(s,lift?'strength':'rhythm');
   const bonus = lift ? 'Kraft · Weniger Schaden im Verkehr' : 'Koordination · Höhere Sprünge';
   s.events.push({type:'subtitle', speaker:myRoom(s)?'Heimtraining':'Jo', text:improved ? bonus + ' · Stufe ' + s.life[skill] + '/6' :
     'Sauberer Satz! Du hältst deine Form.'});
@@ -131,10 +140,11 @@ export function eat(s, drink, points) {
 export function consume(s, id, { inHand = false } = {}) {
   if (!s.life.unlocked || !['meal','water','kit'].includes(id) || s.life[id] < 1) return false;
   if (id === 'meal' && s.life.food > 99 && s.health >= 100 || id === 'water' && s.life.drink > 99 ||
-      id === 'kit' && s.health >= 100) return false;
+      id === 'kit' && s.health >= 100 && !activeInjury(s)) return false;
   const critical=s.health<=25 && (id==='meal'?s.life.food<=10:id==='water'?s.life.drink<=10:true);
   if (id !== 'kit') eat(s, id === 'water', id === 'water' ? 70 : 60);
   s.health = Math.min(100, s.health + (id === 'kit' ? 45 : id === 'meal' ? 12 : 0));
+  if(id==='kit')dressWounds(s);
   s.life[id]--;
   if (inHand) s.supplyUse = { id, at: s.time };
   if(!inHand&&!s.inCar&&!s.aiming&&!s.stars){
@@ -173,22 +183,37 @@ export function cook(s, dish) {
   return true;
 }
 
+const basicGoods=['meal','water','kit'];
+// Nela covers most of the first contract weapon. Returning to the apartment
+// on foot must still leave the player enough for the rent after this purchase.
+export function supplyPrice(s,g){
+  return g.id==='sniper' && s.profession?.role==='hitman' && !s.profession?.cleared?.hitman &&
+    !s.life.receivedAdvance && !s.life.sniper ? 35 : g.fee;
+}
+export function stocked(s,id) {
+  if(!s.interior)return false;
+  if(s.unit==='night')return s.rating==='brutal' && !basicGoods.includes(id) && id!=='file';
+  const kind=buildingFor(s.interior)?.kind;
+  if(id==='file')return s.rating==='brutal'&&['shop','shopping'].includes(kind);
+  return basicGoods.includes(id)&&['shop','shopping','station','cafe','restaurant','pizzeria'].includes(kind);
+}
 export function buySupply(s, id) {
   const g = goods.find(o => o.id === id);
-  if (!g || s.money < g.fee || s.life[id] + g.amount > 999 || !s.interior || !s.life.unlocked) return false;
+  if (!g || s.money < supplyPrice(s,g) || s.life[id] + g.amount > 999 || !s.interior || !s.life.unlocked) return false;
   const gun=['sniper','compact','mg'].includes(id);
-  if(id==='tnt'&&s.rating!=='brutal')return false;
-  if(gun && (s.rating!=='brutal'||s.life[id]))return false;
-  if (s.unit !== 'night' && (!['shop','shopping','station','cafe','restaurant','pizzeria'].includes(buildingFor(s.interior)?.kind)
-   || !['meal','water','kit'].includes(id))) return false;
-  s.money -= g.fee;
+  if(!stocked(s,id) || (gun&&s.life[id]))return false;
+  const fee=supplyPrice(s,g);
+  s.money -= fee;
+  if(fee<g.fee)s.life.receivedAdvance=true;
   s.life[id] += g.amount;
   if(id==='ammo')s.life.pistol=1;
+  if(magazines.some(g=>g.id===id)&&!s.life.magazine)s.life.magazine=id;
+  if(id==='file'&&!s.aiming)cut(s,'lifeline');
   if(gun)s.life.ammo=Math.min(999,s.life.ammo+({sniper:8,compact:18,mg:72})[id]);
   if(['water','meal','kit'].includes(id)&&!s.aiming)cut(s,'buy-'+id,null,{story:true});
   if(s.unit==='night'&&s.rating==='brutal'&&!s.aiming){
     if(gun)cut(s,'cut-seal');
-    else if(id==='file'||id==='ammo')cut(s,id==='file'?'lifeline':'not-a-receipt');
+    else if(id==='ammo')cut(s,'not-a-receipt');
   }
   return true;
 }

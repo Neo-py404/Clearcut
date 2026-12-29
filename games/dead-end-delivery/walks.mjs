@@ -314,8 +314,10 @@ export function sail(s,seconds){
   if(!ride)return false;
   const t=ride.phase=Math.min(1,ride.phase+seconds/36);
   const bend=Math.PI*t;
-  const dx=-30*Math.cos(bend),dz=(ride.goal.z-ride.origin.z)*(1-Math.cos(bend*2));
-  s.x=-273.7-9.5*Math.sin(bend);
+  // Clear both the sand shelf and the outer railway piers.
+  const beam=27.5;
+  const dx=-beam*Math.PI*Math.cos(bend),dz=(ride.goal.z-ride.origin.z)*(1-Math.cos(bend*2));
+  s.x=-273.7-beam*Math.sin(bend);
   s.z=ride.origin.z+(ride.goal.z-ride.origin.z)*(t-Math.sin(bend*2)/(Math.PI*2));
   s.heading=Math.atan2(dx,dz);
   if(!ride.mid&&t>=.49){

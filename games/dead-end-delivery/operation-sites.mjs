@@ -239,6 +239,12 @@ export function layout(site){
       solid('car',side*6.75,side===1?35.6:15.95,5.35,2.52,1.68);
       box(side*14.5,24.4);box(side*12.7,25.8,1.23);
       barrel(side*8,13);barrel(side*6,31.8);barrel(side*12.9,43.9);
+      // A rack brings the bright band to default aiming height. These stay
+      // off the centre lane and provide a target in each gap between covers.
+      for(const [x,z] of [[2.9,11.2],[6.4,20.63],[6.42,40.72]]){
+        const drum=barrel(side*x,z);
+        drum.h+=.49;
+      }
     }
     aid(-2.7,10.3,'armor');aid(2.45,15.9,'ammo');aid(-2.75,24,'health');
     aid(2.38,35.7,'ammo');aid(-2.1,40.5,'health');

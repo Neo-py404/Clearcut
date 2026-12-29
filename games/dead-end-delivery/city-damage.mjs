@@ -7,6 +7,7 @@ import {damageVehicles} from './fleet.mjs';
 import {raiseAlarm} from './patrol.mjs';
 import {reportIncident} from './living.mjs';
 import {cut} from './moments.mjs';
+import {relayId} from './summit.mjs';
 const pumpFor=new Map(pumps.map(v=>[v.id,v]));
 const MAX_SITES=9;
 const lifetime=p=>p.kind==='fuel'?105:360;
@@ -26,7 +27,7 @@ export function loadDamage(raw,time){
   const closed=Object.create(null),pumpsHit=Object.create(null);
   for(const item of (Array.isArray(raw?.closed)?raw.closed:[]).slice(-MAX_SITES)){
     const p=site(item?.id);
-    if(!p||(!structure(p)&&p.kind!=='fuel')||!Number.isFinite(item.left)||item.left<=0)continue;
+    if(!p||(!structure(p)&&p.kind!=='fuel'&&p.id!==relayId)||!Number.isFinite(item.left)||item.left<=0)continue;
     closed[p.id]={id:p.id,x:p.x,z:p.base??p.z,until:time+Math.min(lifetime(p),item.left),at:-Infinity,
       stage:Number.isInteger(item.stage)?Math.min(2,Math.max(0,item.stage)):0};
   }
@@ -116,6 +117,15 @@ export function workSite(s,id){
   notify(s,'Noch 5 Sekunden · Weg vom Gebäude!');
   return true;
 }
+export function strikeRelay(s){
+  const p=buildingFor(relayId);
+  if(!p||s.rating!=='brutal'||s.profession?.storm!=='strike'||!s.profession.active||s.profession.stage!==2||
+    !s.inCar||s.rideType!=='helicopter'||!(s.altitude>=14&&s.altitude<=55)||Math.abs(s.speed)>18||range(s,p)>25||
+    s.apartments?.includes(p.id)||s.siteDamage?.closed?.[p.id])return false;
+  destroy(s,p,[]);
+  return true;
+}
+
 function destroy(s,p,traffic){
   const d=s.siteDamage;
   if(d.closed[p.id])return;
@@ -126,18 +136,19 @@ function destroy(s,p,traffic){
   const scar={id:p.id,x:p.x,z,until:s.time+lifetime(p),at:s.time,stage:0};
   d.closed[p.id]=scar;d.revision++;delete d.pumpsHit[p.id];
   s.construction.revision++;
-  const origin=fuel?scar:p.door;
+  const origin=fuel||p.id===relayId?scar:p.door;
   const {x,z:impactZ}=origin;
+  if(fuel)(s.blastVictims??=[]).push({x,z:impactZ,radius:7.5,at:s.time,kind:'fuel'});
   damageArea(s,x,impactZ,6.3,102);
   damageVehicles(s,x,impactZ,fuel?6.5:10,130,traffic);
   s.collision={kind:'blast',x,z:impactZ,speed:26,wreck:true,at:s.time};
   s.disturbance={kind:'shot',at:s.time,x,z:impactZ};s.saveDue=true;
   const near=range(s,origin);
-  if(!s.interior&&!s.onRoof&&near<7.5&&!s.defeat){
+  if(!s.interior&&!s.onRoof&&!(s.altitude>8)&&near<7.5&&!s.defeat){
     s.health=Math.max(0,s.health-Math.ceil((7.5-near)*(s.inCar?4:9)));
   }
-  raiseAlarm(s,3,55);
-  reportIncident(s,'Feuerwehr',fuel?'Tankstelle gesperrt':'Gebäude evakuiert',3);
+  raiseAlarm(s,3,55,true);
+  reportIncident(s,'Feuerwehr',fuel?'Tankstelle gesperrt':'Gebäude evakuiert',s.stars);
   notify(s,(p.beacon||p.name)+' · Gesperrt bis zum Wiederaufbau');
   if(!s.aiming&&!s.inCar&&!s.interior&&!s.defeat&&near<36&&!s.moment){
     cut(s,'aftershock',origin,{heading:Math.atan2(x-s.x,impactZ-s.z),tower:fuel?null:p});
@@ -156,6 +167,20 @@ export function strikePump(s,x,z,power,traffic=[],radius=0){
 export function stepDamage(s,traffic=[]){
   const d=s.siteDamage;
   if(!d)return;
+  if(s.pendingWrecks?.length){
+    // Process at most four shocks per frame. A neighbouring wreck or
+    // dispenser can ignite the next one without blocking the tablet UI.
+    for(const blast of s.pendingWrecks.splice(0,4)){
+      if(s.interior||s.rating!=='brutal'||s.time-blast.at>2)continue;
+      const {x,z,radius}=blast;
+      (s.blastVictims??=[]).push(blast);
+      damageArea(s,x,z,radius,79);
+      damageVehicles(s,x,z,radius,79,traffic);
+      strikePump(s,x,z,110,traffic,3.6);
+      if(s.inCar&&Math.hypot(s.x-x,s.z-z)<radius)s.rideImpact={at:s.time,force:.95,side:Math.sign(x-s.x)};
+      s.saveDue=true;
+    }
+  }
   if(d.pending&&s.time>=d.pending.until){
     const p=buildingFor(d.pending.id);
     d.pending=null;s.saveDue=true;

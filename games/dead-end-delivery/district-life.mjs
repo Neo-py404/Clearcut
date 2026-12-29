@@ -1,6 +1,7 @@
 import { HOME_ID, buildingFor, places } from './map.mjs';
 import { myRoom } from './premises.mjs';
 import { cut } from './moments.mjs';
+import {trustScore,standing,trusted as knownAroundTown,wary,changeTrust} from './social-credit.mjs';
 
 // Social progress belongs to a resident, never to a display name. A person
 // coming home from work keeps the same history as on the street.
@@ -360,8 +361,23 @@ export function meetNeighbour(s, a) {
   if (f.talked !== day(s)) {
     f.talked = day(s);
     f.days++;
-    if (!a.intruder) f.trust = Math.min(12, f.trust + 1);
-    if (f.days === 1 && !a.intruder) post(s, f.name, 'Hoi, hier ist ' + f.name + '. ' + story(f)[1] + ' Hast du mal Zeit?');
+    if (!a.intruder) {
+      // Only the first impression changes. Existing friendships and personal
+      // disputes count more than a district-wide reputation.
+      const first=f.days===1;
+      f.trust=Math.min(12,f.trust+(first&&wary(s)?0:first&&knownAroundTown(s)?2:1));
+      if(first){
+        post(s,f.name,wary(s)?'Man erzählt sich einiges. Reden wir morgen noch einmal.':
+          'Hoi, hier ist '+f.name+'. '+story(f)[1]+' Hast du mal Zeit?');
+        if(trustScore(s)>=80&&s.life.food<35&&s.life.drink>=s.life.food){
+          s.life.food=Math.min(100,s.life.food+30);
+          notify(s,f.name+' teilt ein Sandwich mit dir · +30 Sättigung');
+        }else if(knownAroundTown(s)&&s.life.drink<35){
+          s.life.drink=Math.min(100,s.life.drink+30);
+          notify(s,f.name+' teilt das Wasser mit dir · +30 Durstpunkte');
+        }
+      }
+    }
   }
   if (a.interior && f.home === a.interior && trusted(f) && !a.intruder && f.visits !== day(s)) {
     f.visits = day(s);
@@ -379,6 +395,8 @@ export function personalReply(s, a) {
     return { choice: 'Hat alles geklappt?', text: story(f)[2], emotion: 'love' };
   if (trusted(f))
     return { choice: f.helped && story(f)[5] || 'Was gibt es bei dir Neues?', text: news(f), emotion: 'happy' };
+  if(f.days===1&&wary(s))return {choice:'Warum so vorsichtig?',text:'Hier kennen alle deinen Ruf. Hilf jemandem im Viertel. Dann reden wir.',emotion:'afraid'};
+  if(f.days===1&&knownAroundTown(s))return {choice:'Hast du einen Tipp?',text:story(f)[1],emotion:'happy'};
   return null;
 }
 
@@ -647,7 +665,7 @@ export function serveTea(s,a){
 // reading group. The slab, painted frame and stocked shelves are separate
 // milestones. Keep the three contribution dates even after many loans.
 export const bookcase={x:81,z:374,w:1.84,d:.68};
-const bookGoal={id:'street-library',name:'Tauschregal · Nordbahnhof',x:bookcase.x,z:bookcase.z-1.9};
+export const bookGoal={id:'street-library',name:'Tauschregal · Nordbahnhof',x:bookcase.x,z:bookcase.z-1.9};
 const books=[
   ['Gleis null','An freien Tagen fährt Ruth einen leeren Zug bis zur Küste. Im letzten Wagen sitzt ihre alte Schulklasse. Einmal im Jahr holt sie alle zum Baden ab.'],
   ['Die letzte Birne','Mabel legt die letzte Birne auf den Fenstersims. Als sie zurückkommt, steht ein Glas Konfitüre daneben. Der Zettel sagt nur «Bis zur nächsten Ernte!».'],
@@ -662,7 +680,7 @@ function loadProject(raw){
     loan:stage===3 && Number.isInteger(loan?.index) && books[loan.index]?
       {index:loan.index,read:loan.read===true}:null};
 }
-function byShelf(s){
+export function byShelf(s){
   return !s.interior && !s.inCar && !s.onTrain && !s.busRide && !s.onRoof && !s.arrest &&
     !s.swimming && !s.stars && !s.jail && !s.customCast && near(s,bookcase,4.5);
 }
@@ -695,6 +713,9 @@ function libraryAction(s,id){
     text=['Der Sockel steht. Welche Farbe soll der Rahmen haben?','Der Rahmen ist fertig. Jetzt fehlen noch Bücher.',
       'Das Tauschregal ist eröffnet! Leih dir ein Buch aus.'][p.stage];
     p.stage++;
+    const gained=changeTrust(s,2);
+    if(gained)text+=' · +'+gained+' SC';
+    if(s.journal?.waypoint?.id===bookGoal.id)s.journal.waypoint=null;
     if(p.stage===3)post(s,'Nordbahnhof','Danke für deine Spende. Die erste Rückgabe am Tag bringt dir eine Geschenkkarte.');
   }else if(id==='read'){
     p.loan.read=true;
@@ -708,6 +729,7 @@ function libraryAction(s,id){
       d.cards++;
       p.rewardDay=day(s);
       text+=' · +1 Geschenkkarte';
+      if(changeTrust(s,1))text+=' · +1 SC';
     }
   }else{
     p.loan={index:Number(id.at(-1)),read:false};
@@ -879,9 +901,9 @@ export function districtStep(s, dt) {
     f.trust = Math.min(12, f.trust + 2);
     const amount = f.id === 'toni' || f.id === 'rosa' ? 0 : 5;
     s.money += amount;
-    if (s.life) s.life.reputation = Math.min(100, s.life.reputation + (amount ? 1 : 3));
+    changeTrust(s,amount?1:3);
     post(s, f.name, story(f)[2]);
-    notify(s, f.name + ' bedankt sich · ' + (amount ? '+$5' : '+3 Ansehen') + ' · +2 Vertrauen');
+    notify(s, f.name + ' bedankt sich · ' + (amount ? '+$5' : '+3 Social Credits') + ' · +2 Vertrauen');
     endErrand(s,true);
   }
   const p = d.pet;
@@ -931,6 +953,13 @@ export function renderDistrictLife(s, helpers, tab = 'people') {
     tabs.append(control);
   }
   body.append(tabs);
+  if(tab==='people'){
+    const meter=node('meter',null,'trust-meter');
+    meter.min=0;meter.max=100;meter.value=trustScore(s);
+    meter.setAttribute('aria-label','Social Credits');
+    body.append(line('Social Credits · '+meter.value+' / 100 · '+standing(s),
+      'Ab 60 teilen neue Bekannte ihr Wasser. Tippe im Spiel oben auf SC, um zu helfen.',meter));
+  }
   function commit(id, value) {
     const result = socialAction(s, id, value);
     if (!result?.ok) {

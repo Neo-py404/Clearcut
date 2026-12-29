@@ -1109,10 +1109,10 @@ function incidentStep(r){
 export function objective(r){
   if(r.inver){
     const [x,z]=r.site.exit;
-    if(r.inver.arrival!==null)return {x,z,kind:'exit',label:r.site.exitName,sub:'Zum H auf der Brücke'};
+    if(r.inver.arrival!==null)return {x,z,kind:'exit',label:r.site.exitName,sub:'Tobis Heli · Landeplatz H'};
     let closest=null;
     for(const e of r.enemies)if(e.health&&(!closest||distance(e,r)<distance(closest,r)))closest=e;
-    if(!closest)return {x,z,kind:'fight',label:r.stats.kills===r.count?'Helikopter im Anflug':'Abschnitt gesichert',sub:'Inver'};
+    if(!closest)return {x,z,kind:'fight',label:r.stats.kills===r.count?'Tobi holt dich ab':'Abschnitt gesichert',sub:'Inver'};
     return {x:closest.x,z:closest.z,kind:'fight',label:r.site.waves[r.team],sub:'Gruppe '+(r.team+1)+' / '+r.site.roster.length};
   }
   if(r.practice){
@@ -1335,11 +1335,16 @@ function stepCounter(r,press,real){
   r.clock+=real;
   // Stopped in the aiming window, then advance a fraction of a second
   // through contact. No extra AI, collision or live player input tick.
-  const dt=real*(c.phase==='wait'?.032:c.hit?.74:.31);
+  // Ease into bullet time at the apex of the inversion. The manual input
+  // window runs in real time; only an already-triggered dodge is stretched.
+  const flip=r.inver&&!r.stillCuts&&c.phase==='move'&&(c.kind==='vault'||c.salvo?.index===1);
+  const apex=flip?Math.sin(Math.PI*clamp(c.anim/c.length,0,1))**4:0;
+  const actionTime=real*(1-.7*apex);
+  const dt=actionTime*(c.phase==='wait'?.032:c.hit?.74:.31);
   r.time+=dt;
   if(r.track!=null)r.track+=dt*expressSpeed;
   debris(r,dt);
-  const event=advanceCounter(c,press,real);
+  const event=advanceCounter(c,press,actionTime);
   // Integrate the recoil along the floor. The target's feet, hit box,
   // shadow and the camera all follow the same collision-checked position.
   if(c.kind==='kick'&&c.pushed!=null&&e.health){

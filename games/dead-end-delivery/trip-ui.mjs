@@ -3,6 +3,17 @@
 import {drawTripPreview} from './district-map.mjs';
 import {workIcon} from './shift-art.mjs';
 
+// Durations here are seconds of player movement or waiting. Express rides
+// jump the city clock without making the player wait that many seconds.
+export function travelDuration(mode) {
+  if(mode.time==null)return '–';
+  const seconds=Math.ceil(mode.time);
+  if(!seconds)return 'Sofort';
+  const mins=Math.floor(seconds/60),rest=seconds%60;
+  const label=[mins&&mins+' min',rest&&rest+' s'].filter(Boolean).join(' ');
+  return (mode.id==='taxi'?'Sofort + ':'≈ ')+label;
+}
+
 export function renderTrip({node,body,button,panel},start,goal,modes,clear){
   const app=node('div',null,'trip-app');
   const overview=node('div',null,'trip-overview');
@@ -29,7 +40,7 @@ export function renderTrip({node,body,button,panel},start,goal,modes,clear){
   const details=node('details',null,'shift-info');
   const summary=node('summary','Details');
   const description=node('p');
-  details.append(summary,description,node('p','Richtwerte mit Fusswegen. Eine Stadtminute dauert eine Spielsekunde.'));
+  details.append(summary,description,node('p','Die Dauer zeigt deine Spielzeit inklusive Fussweg. Taxi und Expressbus überspringen die Fahrt.'));
   if(clear)details.append(button('Anschluss ausblenden',clear));
   controls.append(choices,route,details,live);
   app.append(overview,controls);
@@ -39,7 +50,7 @@ export function renderTrip({node,body,button,panel},start,goal,modes,clear){
     for(const b of choices.children)b.setAttribute('aria-pressed',String(b.dataset.mode===m.id));
     drawTripPreview(canvas,start,goal,m.via,m.id);
     meters.replaceChildren();
-    const stats=[['timing',m.time==null?'–':'≈ '+m.time+' Min.'],['run',m.walk],['cash',m.cost]];
+    const stats=[['timing',travelDuration(m)],['run',m.walk],['cash',m.cost]];
     for(const [icon,value] of stats){
       if(!value)continue;
       const item=node('span',value);

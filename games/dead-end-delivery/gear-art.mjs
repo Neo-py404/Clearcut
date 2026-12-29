@@ -28,6 +28,12 @@ export function gearArt(id) {
     rect(6,10,pistol?18:15,1,ice);rect(7,13,12,2,ink);
     for(let i=0;i<3;i++)rect(8+i*2,11,1,2,ink);
     if(!sniper)frame(pistol?22:18,8,2,1,orange);
+  }else if(id==='take'){
+    frame(10,4,12,6,'#174449');rect(12,6,8,4,ink);
+    frame(2,12,28,8,'#22464f');frame(4,9,24,13,'#226359');
+    rect(4,9,24,3,'#489e85');rect(6,10,20,1,gold);
+    for(const x of [8,22]){rect(x,8,2,15,ink);rect(x,14,2,2,gold);}
+    rect(12,14,8,4,snow);for(const x of [13,15,18])rect(x,15,1,2,ink);
   }else if(id==='bag'){
     frame(11,3,10,5,orange);rect(13,5,6,3,ink);
     frame(5,12,22,9,green);frame(7,7,18,16,'#137782');
@@ -84,8 +90,15 @@ export function gearArt(id) {
   }else if(id==='kit'){
     frame(12,5,8,5,steel);frame(5,8,22,14,pink);rect(6,9,20,2,'#ff9288');
     rect(14,11,4,10,snow);rect(11,14,10,4,snow);
-  }else if(id==='ammo'){
+  }else if(['ammo','fogRounds','pulseRounds'].includes(id)){
     for(let i=0;i<4;i++){frame(7+i*5,10,3,12,gold);rect(8+i*5,7,1,4,orange);rect(7+i*5,9,3,3,orange);rect(7+i*5,18,3,2,wood);}
+    if(id!=='ammo'){
+      const paint=id==='fogRounds'?ice:mint;
+      rect(5,14,23,6,ink);rect(6,15,21,4,id==='fogRounds'?steel:blue);
+      for(let i=0;i<3;i++)rect(8+i*7,16,4,2,paint);
+      if(id==='fogRounds'){rect(6,5,9,2,snow);rect(13,3,12,2,ice);}
+      else for(let i=0;i<5;i++)rect(17-i,4+i*2,4,2,mint);
+    }
   }else if(id==='phone'){
     frame(9,2,14,23,steel);rect(10,3,12,21,ink);rect(11,5,10,15,blue);
     for(let i=0;i<6;i++)rect(12+i%2*5,7+Math.floor(i/2)*4,3,3,[mint,pink,orange,snow,pink,gold][i]);rect(14,22,4,1,ice);

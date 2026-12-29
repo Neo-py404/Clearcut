@@ -10,7 +10,7 @@ export function motorway(){
   return {z:-465,lane:-6,speed:16,steer:0,braking:false,age:0,closed:0,hitAt:[],bonus:0,stopped:false,notice:'',until:0};
 }
 export function drivingHint(d,touch){
-  if(d.stopped)return 'Schranke geschlossen · Schutz +'+d.bonus;
+  if(d.stopped)return 'Kiras Jacke liegt auf der Rückbank';
   if(d.z>-95)return d.braking?'Bremsen · Bis zur Haltelinie':touch?'Schranke! Zieh den Stick zurück':'Schranke! Mit S bremsen';
   if(d.age<d.until)return d.notice;
   const block=closures[d.closed];
@@ -20,7 +20,9 @@ export function drivingHint(d,touch){
 export function stepMotorway(r,input,dt){
   const d=r.drive;
   d.age+=dt;
-  if(d.stopped)return !!input.use;
+  const dismount=!!input.use&&!d.used;
+  d.used=!!input.use;
+  if(d.stopped)return dismount;
   const throttle=clamp(input.forward||0,-1,1);
   const brake=throttle<-.25||input.brake;
   const steer=clamp((input.strafe||0)-(input.turn||0),-1,1);
@@ -44,7 +46,7 @@ export function stepMotorway(r,input,dt){
     r.events.push({type:clean?'pass':'slam'});
   }
   if(d.z>=stop-.05){
-    d.speed=0;d.z=stop;d.stopped=true;
+    d.speed=0;d.z=stop;d.stopped=true;d.stoppedAt=d.age;
     if(d.manual)d.bonus+=8;
     r.armor=Math.min(65,r.armor+d.bonus);
     r.events.push({type:'siren'});
@@ -55,23 +57,53 @@ export function stepMotorway(r,input,dt){
 export function roadView(d,still){
   const x=path(d.z)+d.lane,t=slope(d.z),v=still?0:d.speed/40;
   const pull=d.stopped?0:Math.min(1,(stop-d.z)/20);
-  return {eye:[x-9*t,3.6+.35*pull,d.z-9.55],look:[x*(.29+.71*pull)+14*t,3.8-2.57*pull,d.z+10],
-    fov:51+6*v,roll:d.steer*v*1.6};
+  const bump=roadImpact(d,still);
+  return {eye:[x-9*t,3.6+.35*pull+.09*bump,d.z-9.55+.53*bump],look:[x*(.29+.71*pull)+14*t,3.8-2.57*pull,d.z+10],
+    fov:51+6*v+1.6*bump,roll:d.steer*v*1.6+1.8*bump};
 }
 
-function car(Mesh,paint,truck=false){
+function roadImpact(d,still){
+  const age=d.age-(d.stoppedAt??d.hitAt.at(-1)??-100);
+  return still||age>.64||age<0?0:Math.sin(26*age)*Math.exp(-6*age)*(d.stopped?.38:1);
+}
+
+function car(Mesh,paint,truck=false,player=false){
   const g=new Mesh();
   g.floor(0,.036,-.1,2.52,5,ink);
   g.box(0,.31,0,2.04,.66,4.41,paint,.55);
-  g.box(0,.96,.12,1.84,.74,2.38,paint);
-  g.box(0,1.02,.12,1.886,.54,2.05,0x25364e);
-  g.box(0,1.03,.12,1.61,.53,2.44,0x25364e);
-  g.box(-.51,1.05,-1.12,.22,.49,.03,0x90aec3);
-  g.box(0,.45,-2.219,1.94,.133,.11,steel);
+  if(player){
+    // The same petrol body, rear bench and orange jacket as the dismount film.
+    g.box(0,.965,.12,1.83,.064,2.36,ink);
+    g.box(0,1.606,.12,1.84,.104,2.38,paint);
+    g.box(0,1.023,1.256,1.647,.582,.042,0x324661);
+    g.box(0,1.53,-1.077,.43,.058,.054,red);
+    g.box(0,1.01,-.785,1.606,.171,.244,0x23283c);
+    for(const s of [-1,1]){
+      for(const z of [-1.016,.058,1.238])g.box(s*.856,.97,z,.11,.644,.108,paint);
+      g.box(s*.855,1.014,.103,.044,.55,2.067,0x283954);
+      g.box(s*.458,1.012,.038,.546,.298,.272,0x282539);
+      g.box(s*.458,1.303,.038,.322,.152,.134,ink);
+      g.box(s*.531,1.126,-.757,.389,.148,.19,0x222037);
+      g.box(s*1.026,.646,.125,.035,.078,3.612,ink);
+      g.box(s*1.025,.356,.004,.052,.112,3.72,steel);
+      g.box(s*.74,.564,-2.221,.48,.297,.098,ink);
+      g.box(s*.74,.612,-2.276,.376,.061,.042,gold);
+      g.box(s*.718,.746,-2.276,.332,.093,.042,red);
+      g.box(s*.798,.983,-.933,.071,.572,.191,paint);
+    }
+    g.box(0,.932,-1.664,1.936,.114,.995,paint);
+    g.box(0,.972,1.693,1.914,.096,.886,paint);
+  }else{
+    g.box(0,.96,.12,1.84,.74,2.38,paint);
+    g.box(0,1.02,.12,1.886,.54,2.05,0x25364e);
+    g.box(0,1.03,.12,1.61,.53,2.44,0x25364e);
+    g.box(-.51,1.05,-1.12,.22,.49,.03,0x90aec3);
+  }
+  g.box(0,.386,-2.219,1.979,.172,.169,player?ink:steel);
   g.box(0,.59,-2.224,.57,.186,.09,white);
   if(truck)g.box(0,.8,-.76,2.29,2.71,4.21,white,.47);
   for(const s of [-1,1]){
-    g.box(s*.77,.73,-2.21,.41,.13,.08,red);
+    if(!player)g.box(s*.77,.73,-2.21,.41,.13,.08,red);
     g.box(s*.706,.66,2.21,.49,.2,.092,white);
     g.box(s*1.05,1.02,1.07,.31,.16,.27,paint);
     for(const z of [-1.34,1.34]){
@@ -175,7 +207,7 @@ export function motorwayArt(Mesh,show,r,p){
   const road=new Mesh();
   carriageway(road,p);
   show(road,'A7 · Küstenautobahn');
-  const coupe=show(car(Mesh,r.inver.paint),'A7 · Westkai');
+  const coupe=show(car(Mesh,r.inver.paint,false,true),'A7 · Westkai');
   coupe.setLocalScale(.92,.9,.91);
   coupe.setPosition(-6,0,stop);
   const traffic=r.drive?[gold,white,0x3d90be,red].map((paint,i)=>show(car(Mesh,paint,i===1),'A7 · Gegenverkehr')):[];
@@ -185,8 +217,18 @@ export function motorwayArt(Mesh,show,r,p){
     if(active&&!d){active=false;for(const v of [...traffic,...works])v.destroy();}
     if(d){
       const x=path(d.z)+d.lane;
-      coupe.setPosition(x,0,d.z);
-      coupe.setEulerAngles(0,Math.atan(slope(d.z)-.125*d.steer)*57.296,0);
+      const jolt=roadImpact(d,r.stillCuts), yaw=Math.atan(slope(d.z)-.125*d.steer);
+      coupe.setPosition(x,.035*Math.abs(jolt),d.z);
+      coupe.setEulerAngles((d.braking&&d.speed>3?.85:0)+3.6*jolt,yaw*57.296,-1.94*d.steer+1.86*jolt);
+      // Occupants belong to the driving sequence only. They leave the car
+      // before the playable bridge section, even on checkpoint reloads.
+      const detail=(side,h,z,w,a,b,color)=>loose.box(x+side*Math.cos(yaw)+z*Math.sin(yaw),h,d.z+z*Math.cos(yaw)-side*Math.sin(yaw),w,a,b,color);
+      detail(.42,1.18,.26,.386,.204,.359,ink);
+      detail(.42,1.34,.26,.396,.128,.383,red);
+      detail(.42,1.408,.26,.322,.055,.29,red);
+      detail(.42,1.331,.042,.155,.028,.017,gold);
+      detail(-.09,1.088,-.744,.631,.13,.29,0xe86f3a);
+      detail(-.16,1.146,-.733,.44,.078,.21,0xff9151);
       for(const [i,sign] of works.entries()){
         const [z,offset]=closures[i];
         sign.enabled=d.z<z+13&&z-d.z<155;
@@ -203,7 +245,10 @@ export function motorwayArt(Mesh,show,r,p){
           v.setEulerAngles(0,180+Math.atan(slope(z))*57.296,0);
         }
       }
-      if(d.braking)for(const side of [-1,1])loose.box(x+side*.71,.71,d.z-2.08,.39,.14,.078,0xff9981);
+      if(d.braking){
+        for(const side of [-1,1])detail(side*.68,.717,-2.091,.339,.096,.079,0xff9981);
+        detail(0,1.405,-1.006,.404,.053,.063,0xff9981);
+      }
     }
     for(const x of [-9,1.74,9]){
       const flash=r.stillCuts||Math.sin((d?.age??now)*7+x)>0;

@@ -1,6 +1,8 @@
+import { chamber, spendRound } from './rounds.mjs';
 import { inWard, recordBankHit } from './campaign.mjs';
 import { cut,cycle } from './moments.mjs';
-import { shoot, raiseAlarm, dropWallet } from './patrol.mjs';
+import { shoot, raiseAlarm, dropWallet, canChallengeOfficer } from './patrol.mjs';
+import { behind } from './pursuit.mjs';
 import { damageVehicles, vacantAt } from './fleet.mjs';
 import { traceStreet, hitCar, leaning, leaveWindow } from './vehicle-sight.mjs';
 import {strikePump} from './city-damage.mjs';
@@ -14,7 +16,7 @@ import { reportIncident } from './living.mjs';
 import { contractHit } from './profession.mjs';
 import { canAirFire } from './focus.mjs';
 
-export const gearNames = Object.freeze({pistol:'Pistole',compact:'Kurzkarabiner',mg:'Maschinengewehr M50',sniper:'Präzisionsgewehr',pulse:'Impulsbombe',flare:'Nebelgranate',grenade:'Granate',none:'Leere Hände'});
+export const gearNames = Object.freeze({pistol:'Pistole',compact:'Kurzkarabiner',mg:'Maschinengewehr M50',sniper:'Sniper',pulse:'Impulsbombe',flare:'Nebelgranate',grenade:'Granate',none:'Leere Hände'});
 export const firearm=id=>['pistol','compact','sniper','mg'].includes(id);
 export const reloadTime=id=>id==='mg'?.108:id==='compact'?.195:id==='sniper'?1.06:.48;
 const notify=(s,text)=>s.events.push({type:'notification',text});
@@ -28,6 +30,44 @@ export function canConfront(s,a) {
   return s.rating==='brutal' && civilianTarget(s,a) && canTalkTo(s,a) &&
     !(a.fleeUntil>s.time || a.resistUntil>s.time || s.conflictUntil>s.time || s.detained || s.arrest ||
       s.police?.interview || s.defeat || s.knockedAt!=null || s.jumpAge || s.seat || s.construction?.operating);
+}
+
+// Rear approaches use the same visibility cone as patrols. The narrow action
+// is offered before the greeting, while the passer-by still faces away.
+export function canSeize(s,a){
+  if(s.rating!=='brutal'||!a?.adult||!a.visible||s.interior||s.jail||s.seat||s.onRoof||
+    s.climb||s.jumpAge||s.carrying||s.streetResistance||s.streetDuelCall||s.conflictUntil>s.time||
+    s.defeat||s.emergency||s.arrest||s.detained||s.police?.interview||s.police?.surrender||
+    s.knockedAt!=null||s.storyClip||s.customCast||a.impact||a.vehicle||a.seat||a.stall||a.crew||
+    a.fleeUntil>s.time||a.resistUntil>s.time||a.contractKind||a.interior||a.storyActor||
+    a.pose==='sit'||a.pose==='down'||a.pose==='patient'||s.down?.[a.id]||
+    Math.hypot(s.x-a.x,s.z-a.z)>2.15||!behind(s,a))return false;
+  return canConfront(s,a)||canChallengeOfficer(s,a);
+}
+export function seize(s,a,people=[],traffic=[]){
+  if(!canSeize(s,a)||!closeEnough(s,a,2.15,people,traffic))return false;
+  const patrol=canChallengeOfficer(s,a);
+  if(!requestAid(s,a,'fight'))return false;
+  const t=s.time;
+  s.heading=Math.atan2(a.x-s.x,a.z-s.z);
+  s.speed=0;
+  s.scoped=s.aiming=false;
+  s.life.item='none';
+  s.conflictUntil=t+2.38;
+  s.disturbance={kind:'fight',victim:a.id,at:t,x:a.x,z:a.z,contact:'grab',contactAt:t+.59};
+  damageTrust(s,a);
+  const e=s.down[a.id];
+  e.heading=s.heading;
+  if(patrol&&e.radioAt)e.radioAt=t+2.85;
+  const witness=people.find(p=>p!==a&&p.visible&&p.adult&&!p.animal&&!p.interior&&p.pose!=='down'&&
+    canTalkTo(s,p));
+  if(patrol||witness){
+    raiseAlarm(s,patrol?3:2,patrol?52:36,true);
+    reportIncident(s,witness?.name||'Streifenfunk','Übergriff',patrol?3:2);
+  }
+  cut(s,'blind-side',a,{priority:true});
+  s.saveDue=true;
+  return true;
 }
 
 function closeEnough(s,a,reach,people,traffic) {
@@ -91,7 +131,7 @@ export function strikeBack(s,actor) {
 }
 export function readyToAim(s) {
   if(s.life?.item==='mg'&&s.rating!=='brutal')return false;
-  if(s.crossing||s.swing||s.downhill||s.parkRound)return false;
+  if(s.unit==='metro'||s.crossing||s.swing||s.downhill||s.parkRound)return false;
   return !!s.life?.unlocked && !atSchool(s) && !inWard(s) && !s.jail && !s.onTrain && !s.busRide && !s.ferry && (!s.inCar||leaning(s)) && !s.swimming &&
     !s.defeat && !s.arrest && !s.plunge && s.knockedAt==null &&
     !s.seat && !s.climb && !s.construction?.operating && s.film.scene !== 'bag';
@@ -130,7 +170,8 @@ export function fireWeapon(s,people=[],traffic=[]) {
   const item=s.life.item;
   if (firearm(item)) {
     if(!s.life[item])return false;
-    if (!s.life.ammo) {
+    const magazine=chamber(s);
+    if (!s.life[magazine]) {
       notify(s,s.film.scene==='raid'?'Leer · Ersatzmagazin an der gelben Linie':'Leer · Nachschub am Nachtmarkt');
       s.aiming=s.scoped=false;
       if(s.leaning)leaveWindow(s);
@@ -141,9 +182,8 @@ export function fireWeapon(s,people=[],traffic=[]) {
     if(s.shot?.hitId) {
       const victim=people.find(a=>a.id===s.shot.hitId);
       if(victim?.contractKind==='target' && !contractHit(s,victim))
-        notify(s,'Auflage verfehlt · Nutze das Visier mit genügend Abstand. Neuer Versuch nach dem Rettungseinsatz.');
+        notify(s,'Visier und Mindestabstand nötig · Neuer Versuch in 60 s.');
     }
-    s.life.ammo--;
     s.film.bloodless=false;
     if(s.shot?.hitId)recordBankHit(s);
     if (!s.shot?.hit) {
@@ -153,6 +193,7 @@ export function fireWeapon(s,people=[],traffic=[]) {
         if(item==='mg')s.burstReport=s.time+2;
       }
     }
+    spendRound(s,magazine);
     return true;
   }
   if (!['grenade','pulse','flare'].includes(item) || !s.life[item] || s.time-s.lastShot<reloadTime(item)) return false;
@@ -188,7 +229,7 @@ export function stepEquipment(s,traffic) {
     s.disturbance={kind:'shot',at:s.time,x,z};
     notify(s,'Explosion · '+hits+' Fahrzeuge · '+marks+' Spuren');
     s.film.bloodless=false;
-    raiseAlarm(s,3,46);
+    raiseAlarm(s,3,46,true);
     reportIncident(s,'Leitstelle','Explosion');
   } else if(item==='pulse') {
     s.pulse={x,z,at:s.time,until:s.time+7};

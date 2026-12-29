@@ -1,14 +1,19 @@
+import { activeInjury } from './injuries.mjs';
+import { digBeat } from './underworks.mjs';
+import {metroRiders} from './metro.mjs';
 import { BLOCK, buildingFor, buildingsFor, doorsFor, propsFor } from './map.mjs';
 import { terrainHeight, surfaceHeight } from './island.mjs';
+import { showPatients } from './dispatch-medical.mjs';
 import { createSearchBeam } from './searchlight-art.mjs';
+import { masked } from './pursuit.mjs';
 import { canalDepth, inLicht } from './licht.mjs';
 import { alpineSnow } from './street-art.mjs';
 import { helipad } from './inver.mjs';
-import { maskProgress } from './campaign.mjs';
+import { maskProgress,carryingTake } from './campaign.mjs';
 import { atWarehouse, holdingDoor, openingDoor } from './warehouse.mjs';
 import { directFigures, liveReactions, createAccents } from './moment-art.mjs';
 import { currentVoyage, voyageStage } from './voyage.mjs';
-import { castFrustum, createCast, GESTURE_DURATION } from './cast-art.mjs';
+import { castFrustum, createCast, GESTURE_DURATION, priorityFigure } from './cast-art.mjs';
 import { sightDrop } from './focus.mjs';
 import { carriedSupply, supplyGesture } from './inventory.mjs';
 import { createFleetArt } from './fleet-art.mjs';
@@ -19,7 +24,7 @@ import { journeyGate } from './journeys.mjs';
 import { bookcase } from './district-life.mjs';
 import { createPopulation } from './population.mjs';
 import {hasSignal} from './crosswalk.mjs';
-import { createTraffic, driverProfile, driverSeat, types, isEmergency, isRider, redLight, inverPriority } from './fleet.mjs';
+import { createTraffic, driverProfile, driverSeat, types, isEmergency, isRider, isVessel, redLight, inverPriority } from './fleet.mjs';
 import { worldHeight, roomFor, distance, nearbyProps, clamp } from './habitat.mjs';
 
 const degrees = 180 / Math.PI;
@@ -177,18 +182,23 @@ export function playerFigure(state) {
   const flight = komet && kometPhases.has(state.swing?.phase) ? state.swing : null;
   const rescued = komet && state.voyage.active
     ? currentVoyage(state)?.steps[state.voyage.active.index - 1]?.rescue : null;
-  const pose = state.arrest?.pose || (state.defeat || state.knockedAt!=null ? 'down'
+  const critical=state.emergency?.phase==='street'||state.emergency?.phase==='transfer';
+  const pose = state.arrest?.pose || (state.defeat || critical || state.knockedAt!=null ? 'down'
     : flight ? flight.phase : time-state.riseAt<.65 ? 'rise' : state.plunge ? 'jump'
-    : state.jail?.climbY || time-state.emergedAt<.75 ? 'climb' : state.jail?.strokeUntil>time ? 'file'
+    : state.jail?.climbY || state.shaftMove?.climbY || time-state.emergedAt<.75 ? 'climb'
+    : state.jail?.digging ? 'dig' : state.jail?.transition?.kind==='burrow' ? 'kneel' : state.jail?.strokeUntil>time ? 'file'
     : inCar ? rideType === 'skate' ? 'skate' : rideType === 'boat' ? 'helm'
-    : rideType === 'motorcycle' || Math.abs(speed) < 0.35 ? 'motor' : 'ride'
+    : rideType==='jetski'||rideType === 'motorcycle' || Math.abs(speed) < 0.35 ? 'motor' : 'ride'
     : state.handsetOpen || call || hangup ? 'phone'
     : seat ? 'sit' : state.climb ? 'climb' : state.swimming ? 'swim' : state.jumpAge ? 'jump'
       : time-state.punchAt<.32 ? 'punch'
       : armed ? time - state.lastShot < 0.32 ? 'shoot' : 'aim'
         : Math.abs(speed) > 5 ? 'run' : Math.abs(speed) > 0.1 ? 'walk' : 'idle');
   const mounted = inCar && isRider(rideType);
+  const injury=activeInjury(state);
   const figure = { id: 'hero', kind: 'player', pose, variant: 0, outfit: state.outfit, heading: seat?.heading ?? state.heading,
+    loot:!inCar&&!seat&&!komet&&!state.arrest&&!state.emergency&&carryingTake(state),
+    cover:!komet&&(pose==='idle'||pose==='walk'||pose==='run')?state.coverMix||0:0,
     mask:state.rating==='brutal'&&['bank','vault','service'].includes(state.unit)&&
       ['bag','counter','till','fuse','unlocked','vault','return','leave','service'].includes(state.film?.scene)?maskProgress(state):null,
     komet, kometLoad: rescued === 'Mohn' ? 'cat' : rescued ? 'medic' : undefined,
@@ -199,12 +209,17 @@ export function playerFigure(state) {
     dive:state.leap&&!state.stillCuts?state.leap.side:0,
     aimDrop:armed?Math.atan((.48+(state.aimPitch||0)*9)/13.89+sightDrop(state)):undefined,
     recoil:Math.max(0,1-(time-state.lastShot)/.135)||0,
-    injuredAt:state.defeat?.at??state.knockedAt, phoneMix:state.handsetMix,phonePress:state.handsetPress,
+    injuredAt:state.defeat?.at??state.emergency?.began??state.knockedAt, phoneMix:state.handsetMix,phonePress:state.handsetPress,
+    injuryCrawl:critical&&Math.abs(speed)>.02,limping:state.recoverUntil>time,carrying:!!state.carrying,
+    tossAge:time-(state.tossAt??-10),
+    injury:state.graphicHits===false?undefined:critical||injury==='leg'?'leg+':injury==='arm'?'shoulder+':injury||undefined,
     speed, bank: mounted ? state.bank : 0, tilt: mounted ? state.tilt : 0, jumpAge: state.plunge ? .41 : state.jumpAge, jumpY: state.jumpY,
     landingAge: time - (state.landedAt ?? -Infinity), seated: !!seat,
-    x: seat?.x ?? state.x, z: seat?.z ?? state.z, y: worldHeight(state) + (state.jail?.climbY||0) + state.jumpY + (inCar ? rideType === 'skate' ? 0.247 : 0.117 : 0),
+    x: seat?.x ?? state.x, z: seat?.z ?? state.z, y: worldHeight(state) - (state.swimming?.085:0) + (state.jail?.climbY||state.shaftMove?.climbY||0) + state.jumpY + (inCar ? rideType === 'skate' ? 0.247 : 0.117 : 0),
     emotion: emotion && time - emotion.since < 1.9 ? emotion.name : 'neutral', emotionAge: time - (emotion?.since ?? 0) };
-  if(state.rating==='brutal'&&!state.pizzaTarget&&!state.outfit?.accessory)figure.outfit={...state.outfit,accessory:1};
+  if(pose==='dig')figure.digPhase=digBeat(state.jail);
+  if(state.rating==='brutal'&&!state.pizzaTarget&&!state.outfit?.accessory&&state.life?.outfitName!=='custom')figure.outfit={...state.outfit,accessory:1};
+  if(masked(state))figure.outfit={...state.outfit,top:state.police.disguise.top,accessory:2};
   if((call||hangup)&&pose==='phone'){
     figure.heading=state.film.callHeading??state.heading;
     figure.atEar=true;
@@ -217,6 +232,14 @@ export function playerFigure(state) {
     figure.repetition = Math.sin((time - state.rep.since) * Math.PI * 2);
   }
   const gesture = state.gesture;
+  if(figure.pose==='idle'&&gesture?.pose==='receiver'&&!state.handsetOpen){
+    const age=time-gesture.at,end=Math.max(1.4,(state.stationCallUntil??0)-gesture.at);
+    if(age<end){
+      figure.pose='phone';
+      figure.atEar=true;
+      figure.phoneMix=easeInOut(clamp(age/.25,0,1))*easeInOut(clamp((end-age)/.32,0,1));
+    }
+  }
   if(state.downhill){
     Object.assign(figure,{komet:false,pose:'ride',helmet:true,bank:state.downhill.bank,tilt:state.downhill.tilt,
       outfit:{...state.outfit,accessory:4,top:2},
@@ -235,7 +258,8 @@ export function playerFigure(state) {
   if (mounted) {
     // The player's root is in world space. Match the vehicle mount itself,
     // rather than the eye height used by the third-person chase camera.
-    figure.y = terrainHeight(state.x, state.z) + (rideType === 'skate' ? 0.247 : 0.117) + (state.rideBounce || 0);
+    figure.y = rideType==='jetski'?boatDrawHeight(state.x,state.z,time,.035)-.024:
+      terrainHeight(state.x, state.z) + (rideType === 'skate' ? 0.247 : 0.117) + (state.rideBounce || 0);
     figure.emotion = 'neutral';
     const start = state.mountFrom;
     if (start && time - start.at < start.duration) {
@@ -627,8 +651,9 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
       const old=doorAngles.get(house.id)??target;
       const angle=old+(target-old)*(1-Math.exp(-13*dt));
       doorAngles.set(house.id,angle);
-      leaf.setLocalPosition(house.door.x-.675,(house.baseY??0)+.08,house.door.z+.67);
-      leaf.setLocalEulerAngles(0,86*easeInOut(angle),0);
+      const slide=house.kind==='warehouse',opening=easeInOut(angle);
+      leaf.setLocalPosition(house.door.x-.675-(slide?1.42*opening:0),(house.baseY??0)+.08,house.door.z+.67);
+      leaf.setLocalEulerAngles(0,slide?0:86*opening,0);
     }
   }
 
@@ -671,6 +696,56 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
   const marks=Array.from({length:3},(_,i)=>({mesh:spot.render(pc,app,root,'Ground trace '+i,subjects),
     spray:[0,1].map(j=>flecks.render(pc,app,root,'Trace '+i+' · '+j,subjects))}));
   let lastShotRef,markIndex=0;
+  const cables=[];
+  function drawWinches(state){
+    let used=0;
+    if(!state.interior)for(const v of state.extraVehicles||[]){
+      const line=v.winch;
+      if(!line||line.top<=line.y||distance(state,v)>(state.scoped?195:65))continue;
+      if(!cables[used]){
+        const g=new Geometry();
+        g.box(0,0,0,.037,1,.037,0x292d43);
+        g.box(0,0,0,.079,.045,.079,0xe2ad36);
+        cables[used]=g.render(pc,app,root,'Rescue winch '+used,subjects);
+      }
+      const cable=cables[used++];
+      cable.enabled=true;
+      cable.setLocalPosition(line.x,line.y,line.z);
+      cable.setLocalScale(1,line.top-line.y,1);
+    }
+    for(let i=used;i<cables.length;i++)cables[i].enabled=false;
+  }
+  const smears=new Geometry(), trails=[];
+  // Each streak is one object. Reuse it while its patient crawls and return
+  // it to the pool as soon as the stretcher takes over.
+  for(let i=0;i<28;i++){
+    const across=.08*Math.sin(7.31*i)+.06*Math.cos(i);
+    const size=.055+.055*Math.sin(i*2.01)**2;
+    smears.box(across,.005+.0003*i,i/29,size,.006,size*.49,i%3?0x6f1027:0xa62a32);
+  }
+  function drawTrails(state){
+    let used=0;
+    if(state.rating==='brutal'&&state.graphicHits!==false&&!state.interior){
+      for(const key in state.down){
+        const e=state.down[key];
+        if(e.interior||e.transported||e.carried||distance(state,e)>39)continue;
+        const hit=e.impactAt!=null&&e.fatal;
+        if(!hit&&e.previousX==null)continue;
+        const ox=hit?e.x-Math.sin(e.heading)*.58:e.previousX;
+        const oz=hit?e.z-Math.cos(e.heading)*.58:e.previousZ;
+        const x=e.x-ox,z=e.z-oz,span=Math.hypot(x,z);
+        if(span<.13)continue;
+        const trail=trails[used]??=smears.render(pc,app,root,'Trace trail '+used,subjects);
+        const y=terrainHeight(ox,oz);
+        trail.enabled=true;
+        trail.setLocalPosition(ox,y+.098,oz);
+        trail.setLocalEulerAngles(-Math.atan2(terrainHeight(e.x,e.z)-y,span)*180/Math.PI,Math.atan2(x,z)*180/Math.PI,0);
+        trail.setLocalScale(hit?2.61: .82,1,span);
+        if(++used===5)break;
+      }
+    }
+    for(let i=used;i<trails.length;i++)trails[i].enabled=false;
+  }
   function combatDebris(m,kind,side){
     if(m.piece)m.piece.enabled=false;
     m.broken=kind;
@@ -760,9 +835,12 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     if (rain.enabled) rain.setLocalPosition(state.x, worldHeight(state) - (state.time * 15 % 5.7), state.z);
     const shot = state.shot, age = shot && shot.interior === state.interior &&
       (shot.unit??'')===(state.unit??'') ? state.time - shot.at : 10;
-    if(shot!==lastShotRef && shot?.blood && shot.hit && state.rating==='brutal' && age>=0 && age<.25) {
+    drawWinches(state);
+    drawTrails(state);
+    if(shot!==lastShotRef && shot?.blood && shot.hit && state.rating==='brutal' && state.graphicHits!==false && age>=0 && age<.25) {
       const mark=marks[markIndex++%marks.length];
-      const {x,z}=shot.hit,y=state.interior?.038:terrainHeight(x,z)+.11;
+      const {x,z}=shot.hit;
+      const y = shot.hitBase != null ? shot.hitBase + .018 : state.interior ? .038 : terrainHeight(x,z) + .11;
       const angle=Math.atan2(x-shot.x,z-shot.z);
       const side=atWarehouse(state)&&shot.hitId?.startsWith('kanal-')?Math.sign(x):0;
       combatDebris(mark,shot.fragment,side||shot.fragmentSide);
@@ -774,7 +852,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     lastShotRef=shot;
     for(const m of marks){
       const t=state.time-m.at;
-      if(m.interior!==state.interior||m.unit!==state.unit||state.rating!=='brutal'||t<0)m.at=undefined;
+      if(m.interior!==state.interior||m.unit!==state.unit||state.rating!=='brutal'||state.graphicHits===false||t<0)m.at=undefined;
       if(m.piece){
         const part=m.piece;
         part.enabled=!!m.broken&&state.graphicHits!==false&&!state.stillCuts&&m.at!=null&&t>=0&&t<10.99;
@@ -851,11 +929,11 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     }
     stars.enabled = redHit.enabled = false;
     if (age>=0 && age < .235 && !state.stillCuts && shot.hit && shot.hitId!=='hero') {
-      const part = shot.blood && state.rating === 'brutal' ? redHit : stars;
+      const part = shot.blood && state.rating === 'brutal' && state.graphicHits!==false ? redHit : stars;
       part.enabled = true;
       const k=Math.sin(age/.235*Math.PI)**.6;
       part.setLocalScale((.22+age*2.4)*k,(.36+age)*k,(.27+age*2.1)*k);
-      const hitGround=state.interior?0:terrainHeight(shot.hit.x,shot.hit.z);
+      const hitGround=shot.hitBase??(state.interior?0:terrainHeight(shot.hit.x,shot.hit.z));
       part.setLocalPosition(shot.hit.x, hitGround + (shot.hitHeight??1.25) - age * age * 2.3, shot.hit.z);
     }else if(shot?.surface&&age>=0&&age<.42&&!state.stillCuts){
       const {x,z}=shot.surface;
@@ -881,7 +959,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
       subjects.emissive.set(0.55 + r * 0.45, 0.5 + g * 0.5, 0.54 + b * 0.46);
       subjects.update();
     }
-    const localCast = !state.customCast && !state.onTrain;
+    const localCast = !state.customCast && !state.onTrain && state.unit!=='metro';
     if (localCast) {
       traffic.update(state, dt, population.people);
       population.update(state, dt, traffic.traffic);
@@ -935,7 +1013,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
         const id = vehicle.vehicleId ?? 'starter';
         if(id==='starter')starterType=vehicle.rideType;
         const groundY = surfaceHeight(vehicle.x, vehicle.z);
-        const y = vehicle.rideType === 'boat' ? boatDrawHeight(vehicle.x, vehicle.z, state.time, .035)
+        const y = isVessel(vehicle.rideType) ? boatDrawHeight(vehicle.x, vehicle.z, state.time, .035)
           : groundY + 0.117 + (moving ? state.altitude + (state.rideBounce || 0) : 0);
         vehicles.push({ ...vehicle, id, y, speed: moving ? state.speed : 0, damaged: vehicle.damage > 26,
           altitude: moving ? state.altitude : 0, groundY: groundY + 0.115,
@@ -943,6 +1021,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
           towing: own && !!state.towId, towed: id === state.towId, braking: moving && state.braking,
           emergency: moving && isEmergency(vehicle.rideType) && state.lights,
           animateWheels: moving, steering: moving ? state.steering : 0, driverOutfit: moving ? state.outfit : null,
+          jacket:moving && state.film?.scene==='inver' && !state.film.inver?.bridge,
           bank: moving ? state.bank : 0, tilt: moving ? state.tilt : 0,
           doorSide:own&&transfer?transfer.side:1,
           door:own?(transfer?.angle??clamp(1-(state.time-state.vehicleDoorAt)*1.4,0,1)):0 });
@@ -960,7 +1039,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
         }
       }
       if (state.extraVehicles) for (const v of state.extraVehicles) {
-        if (v.visible === false || distance(state, v) > 100) continue;
+        if (v.visible === false || distance(state, v) > (state.scoped&&v.air?195:100)) continue;
         vehicles.push({ ...v, y: v.y ?? terrainHeight(v.x, v.z) + 0.11, id: v.id ?? v.vehicleId });
       }
       updateProps(state, quality);
@@ -983,8 +1062,11 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     fleet.update(vehicles, state.time);
     deliverySign(fleet.getMount('starter'),starterType,model);
     let player=takeover;
+    showPatients(state,people);
+    if(state.unit==='metro'&&state.metro)figures.push(...metroRiders(state));
     if(takeover)figures.push(takeover);
-    if (!state.arrest?.hidden && !state.onTrain && !state.busRide && !state.ferry && (!first || state.handsetOpen) && (!state.inCar || isRider(state.rideType))) {
+    const inSurgery=state.emergency?.phase==='surgery'||state.emergency?.phase==='sleep';
+    if (!inSurgery && state.jail?.transition?.kind!=='pursuit' && !state.arrest?.hidden && !state.onTrain && !state.busRide && !state.ferry && (!first || state.handsetOpen) && (!state.inCar || isRider(state.rideType))) {
       player=playerFigure(state);
       if(ejected&&frameView.m.shot.id!=='evicted'){
         const {m,t}=frameView;
@@ -1008,8 +1090,10 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
       figures.push(pilot);
     }
     for (const actor of people) {
-      if (actor.visible && !(state.handsetOpen && actor.id!=='patrol-officer' && distance(actor,state)<3.2) && (quality >= 0.7 || distance(actor, state) < 35)) {
-        figures.push(localCast && distance(actor, state) < 37 ? dailyFigure(actor, state.time) : actor);
+      if (actor.visible && !actor.beast && !(state.handsetOpen && actor.id!=='patrol-officer' && distance(actor,state)<3.2) &&
+          (quality >= 0.7 || priorityFigure(actor, state.scoped) || actor.id==='cell-liv' || distance(actor, state) < 35)) {
+        const live=localCast && distance(actor, state) < 37 ? dailyFigure(actor, state.time) : actor;
+        figures.push(actor.kind==='person'&&state.police?.disguise?.id===actor.id?{...live,noJacket:true}:live);
       }
     }
     evacuee(state,outdoorsActive && localCast && !state.onRoof && !state.swimming);
@@ -1028,17 +1112,20 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     const device=app.graphicsDevice;
     // The rear-facing camera has a different frustum. Keep the nearby cast
     // eligible for the engine's per-camera pass while the mirror is open.
-    cast.update(figures,state.time,camera,state.mirror?null:castFrustum(lens,device.width/device.height));
+    cast.update(figures,state.time,camera,state.mirror?null:castFrustum(lens,device.width/device.height),state.scoped);
     updateDoor(state, dt);
     updateEffects(state,camera);
     showCourse(state);
     showGhost(state);
   }
 
-  return { update, people, kometSocket: cast.kometSocket,
+  return { update, people, standAside:cast.standAside, kometSocket: cast.kometSocket,
     get traffic() { return traffic.traffic; },
+    get visibleVehicles() { return vehicles; },
     reset() {
       for(const m of marks){m.mesh.enabled=false;m.at=undefined;if(m.piece)m.piece.enabled=false;}
+      for(const trail of trails)trail.enabled=false;
+      for(const cable of cables)cable.enabled=false;
       lastShotRef=null;
       accents(null);
       // Restoring an earlier slot invalidates every actor's route and timers.

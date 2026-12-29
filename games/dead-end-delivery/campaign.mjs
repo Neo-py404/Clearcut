@@ -3,6 +3,7 @@ import { sites, placeInside, roomLayout, myRoom } from './premises.mjs';
 import { updateClock } from './habitat.mjs';
 import { filmHistory, recordDispatch, storyInsert } from './story-player.mjs';
 import { cut } from './moments.mjs';
+import {safePickups,handoffDuration} from './moment-shots.mjs';
 import {inverObjective,readInver,inverTotal,atInver,canCatchUp} from './inver.mjs';
 import { refuge, atWarehouse, loadRaid, guardPoint, takePosition, stepRaid, finishRaid } from './warehouse.mjs';
 
@@ -20,14 +21,14 @@ const garage = 'b:-1:0:landmark';
 export function coveredRide(s) {
   const f=s.film;
   if (!f || f.usedRide===f.scene || (!f.lostBag && !f.handed)) return null;
-  if (f.scene==='hideout') return garage;
+  if (f.scene==='hideout') return f.lostBag?garage:refuge;
   if (f.scene==='shelter') return refuge;
   if (f.scene==='home') return HOME_ID;
   return null;
 }
 const bundles = [70,85,90];
 const collection = ['Bündel nehmen','Geld einpacken','Tasche schultern'];
-export const packingTime=1.25;
+export const packingTime=handoffDuration;
 const bankCast=['banker','client','concierge'];
 // These times belong to the simulation. Pausing the game pauses the gesture too.
 export const maskProgress=s=>s.film.scene==='bag' && Number.isFinite(s.film.maskAt) ?
@@ -36,6 +37,12 @@ const responseTime=f=>f.bloodless?36:f.bankHits?.length?14-2*f.bankHits.length:1
 const hasLoot=s=>!!(s.film.code || s.film.blast || s.film.keycard);
 const moneyPoints=roomLayout(sites.bank,'vault').fixtures.filter(f=>f.tag==='money');
 const pickedUp=count=>bundles.slice(0,count).reduce((sum,n)=>sum+n,0);
+export function carryingTake(s){
+  const f=s.film;
+  return !!(f?.bundles && !f.handed && !f.lostBag &&
+    (f.scene==='return'||f.scene==='leave'||f.scene==='service'||f.scene==='evade'||f.scene==='hideout'));
+}
+export const initialTake=s=>carryingTake(s)?pickedUp(s.film.bundles):0;
 const earlyExit=s=>s.film.bundles>0 && s.z<=-3.45;
 const hideTasks=[
   [0,-2.45,'Rolltor schliessen','Vor der Hebebühne'],
@@ -61,8 +68,31 @@ const insideHideout=s=>s.interior===garage && !!s.stars && !s.jail && !s.detaine
 const vaultGate = roomLayout(sites.bank,'bank').fixtures.find(f=>f.tag==='vault-gate');
 const bankDoor = { x:vaultGate.x, z:vaultGate.z-vaultGate.d/2-.385 };
 const teller = { x:0, z:2.73 };
+// Keep both the teller and the two door actions in the player's field of
+// view. Old saves inside the clearance always allow a step out or sideways.
+export function bankApproachBlocked(s,x,z){
+  if(s.interior!==sites.bank)return false;
+  if(s.unit==='vault')return z< -4.76&&z<s.z&&Math.abs(x)<1.52;
+  if(s.unit!=='bank')return false;
+  const f=s.film;
+  if((f.scene==='bag'||f.scene==='counter')&&!f.juriDown){
+    const a=castMember(s,'banker')??teller;
+    const r2=(x-a.x)**2+(z-a.z)**2;
+    if(r2<1.42**2&&r2<(s.x-a.x)**2+(s.z-a.z)**2)return true;
+  }
+  if(f.scene==='till'||f.scene==='unlocked'||f.scene==='fuse'){
+    if(z>bankDoor.z-1.46&&z>s.z&&Math.abs(x-bankDoor.x)<1.54)return true;
+  }
+  return f.scene==='leave'&&z< -5.22&&z<s.z&&Math.abs(x)<1.25;
+}
 const tellDistance = s => Math.hypot(s.x-2.16,s.z-3.9);
-const canAskAgain = s => s.film.scene==='till' && !s.film.juriDown && tellDistance(s)<1.92 && s.x>1.05;
+const askRange=2.33;
+export const tellerCode = code => 'Der Code ist '+code.split('').join(' ')+'. Bitte lass die anderen gehen.';
+const onLock = s => Math.hypot(s.x-bankDoor.x,s.z-bankDoor.z)<=2.27;
+// The centre aisle always belongs to the door. Juri has a separate spot on
+// the right. Never switch the active owner of an already open number pad.
+const canAskAgain = s => s.film.scene==='till' && !s.film.juriDown && !s.film.keypad &&
+  tellDistance(s)<=askRange && s.x>1.3 && (!onLock(s)||tellDistance(s)+.44<Math.hypot(s.x-bankDoor.x,s.z-bankDoor.z));
 const canTakeCard = s => s.film.juriDown && !s.film.code && !s.film.keycard && s.z<2.85 &&
   Math.hypot(s.x-teller.x,s.z-teller.z)<2.2;
 const home = s => s.interior===HOME_ID && myRoom(s);
@@ -72,28 +102,28 @@ export const inOpening = state => inWard(state) || bank.includes(state.film.scen
 export const lockedInScene = inOpening;
 const between = (v, low, high) => Number.isFinite(v) ? Math.max(low, Math.min(high, v)) : low;
 export const scenes = {
-  ward: ['01', 'Sieben Dollar', 'Milo · Marktgasse 17', 'Schon drei Anrufe von der Hausverwaltung. Mein Handy liegt auf dem Küchentisch.'],
+  ward: ['01', 'Sieben Dollar', 'Milo · Marktgasse 17', 'Schon wieder Post.'],
   letter: ['01', 'Letzte Mahnung', 'Vera · Hausverwaltung', 'Lies die rote Zeile. Morgen um acht brauche ich die Miete.'],
   promise: ['01', 'Die Entscheidung', 'Milo · Wohnung 101', 'Siebzehn Schichten. Und doch fehlen mir 173 Dollar. Mein Rucksack steht an der Tür.'],
-  bag: ['02', 'Die Stadtbank', 'Milo · 38 Minuten später', 'Diesmal bin ich nicht wegen eines Kredits hier.'],
+  bag: ['02', 'Die Stadtbank', 'Milo · 38 Minuten später', 'Los.'],
   counter: ['02', 'Vor Ladenschluss', 'Milo', 'Juri kennt mich seit der Schulzeit. Ausgerechnet er hat heute Spätschicht.'],
   till: ['02', 'Hinter dem Schalter', 'Juri', 'Der Weg zur runden Tür ist frei.'],
   fuse: ['02', 'In Deckung', 'Juri', 'Runter vom Schalter! Lauf zurück zum Eingang!'],
-  unlocked: ['02', 'Grünes Licht', 'Milo', 'Die Tür ist auf. Sobald ich drin bin, geht der Alarm los.'],
+  unlocked: ['02', 'Grünes Licht', 'Milo', 'Offen.'],
   vault: ['02', 'Hinter Stahl', 'Milo', 'Links das erste Bündel, rechts das zweite. Die Tasche steht ganz hinten.'],
   return: ['02', 'Volle Tasche', 'Milo', 'Alles drin. Zurück in die Schalterhalle!'],
   leave: ['02', 'Kein Beleg', 'Milo', 'Geradeaus zur Glastür oder durch die grüne Personaltür?'],
   service: ['02', 'Schichtwechsel', 'Milo', 'Hinten ist die Westtür. Wenn der Alarm abläuft, ist die ganze Gasse voll Blaulicht.'],
-  evade: ['03', 'Blaulicht', 'Nela · Nachricht', 'Die Streife sucht dich. Kira hat die Werkstatt West aufgelassen. Schliess dort das Rolltor oder tauch unterwegs unter.'],
-  hideout: ['03', 'Unter dem Rolltor', 'Kira · Nachricht', 'Die Luft ist rein. Komm mit der Tasche zur Werkstatt West.'],
+  evade: ['03', 'Blaulicht', 'Kira · Nachricht', 'Ab in die Garage am Kanalhof! Ich lasse das Tor offen.'],
+  hideout: ['03', 'Am grünen Tisch', 'Kira', 'Kanalhof, Tor 10. Bring mir die Tasche an den Tisch.'],
   shelter: ['03', 'Fünf Minuten', 'Kira', 'Sie haben das Kennzeichen. In fünf Minuten sind sie am Kanal. Versteck dich im Lager an der Kanalstrasse 10.'],
   stand: ['03', 'Allein am Kanal', 'Milo', 'Keiner hier. Schritte draussen. Ich gehe zur gelben Linie vor der Tür.'],
   raid: ['03', 'Drei Schläge', 'Milo', 'Zwei von der Streife. Pistole bereithalten und selbst zielen.'],
   home: ['04', 'Funkstille', 'Tobi · Nachricht', 'Kira bringt deinen Umschlag nach Hause. Hol ihn in Wohnung 101 an der Marktgasse 17.'],
-  inver: ['04', 'Die Sperre von Inver', 'Tobi · Funk', 'Die Werft hinter Inver sucht Leute. Hol dein Auto aus der Heimgarage. Über die Westbrücke kommst du aus der Stadt.'],
+  inver: ['04', 'Raus aus Westkai', 'Tobi · Funk', 'Deine Adresse ist aufgeflogen. Nimm den Wagen und fahr über die A7 nach Inver!'],
   landing: ['04', 'Fester Boden', 'Tobi · Funk', 'Die Küstenstrasse bleibt dicht. Vergiss die Werft. Kira hat dir Stellen hier in Westkai rausgesucht. Schau in Wohnung 101 nach.'],
   profession: ['04', 'Der erste Auftrag', 'Milo', 'So kann es nicht weitergehen. Ich brauche Arbeit. Was will ich morgen machen?'],
-  dealer: ['05', 'Unter den Gleisen', 'Nela · Nachricht', 'Am Schwarzmarkt gibt es Proviant und Ausrüstung. Leg die Miete zur Seite.'],
+  dealer: ['05', 'Unter den Gleisen', 'Nela · Nachricht', 'Hinter den Ständen. Bring Bargeld mit und behalt genug für die Miete.'],
   pay: ['05', 'Der erste Schlüssel', 'Nela · Nachtmarkt', 'Überweis die 180 am Küchentisch. Wenn es nicht reicht, hat Sofia noch eine Schicht für dich.'],
   end: ['05', 'Der Schlüssel bleibt', 'Vera · Hausverwaltung', 'Die 180 sind da. Du kannst bleiben. Nächsten Monat bitte pünktlich.']
 };
@@ -101,6 +131,7 @@ export function loadFilm(data, time) {
   const bankHits=bankCast.filter(id=>Array.isArray(data?.bankHits)&&data.bankHits.includes(id));
   return { scene: validScenes.includes(data?.scene) ? data.scene : 'free',
     reels:filmHistory(data?.reels),
+    rentCancelled:data?.rentCancelled===true,
     inver:readInver(data?.inver,data?.scene),
     raid:data?.scene==='raid'?loadRaid(data?.raid,time):null,
     since: between(data?.since, 0, time), bloodless: !bankHits.length && data?.bloodless !== false,
@@ -110,7 +141,7 @@ export function loadFilm(data, time) {
       between(data.collectingAt,0,time):null,
     code: typeof data?.code==='string' && /^\d{4}$/.test(data.code) ? data.code : '',
     pushed:data?.pushed===true, blast:data?.blast===true, handed:data?.handed===true,
-    lostBag:data?.lostBag===true,
+    lostBag:data?.lostBag===true,arrived:data?.arrived===true,
     canalClosed:data?.scene==='home'&&(data.canalClosed===true||data.handed===true&&data.lesson==='home'),
     usedRide:['hideout','shelter','home'].includes(data?.usedRide)?data.usedRide:'',
     workStep:data?.lostBag===true?Math.floor(between(data?.workStep,0,4)):0,
@@ -118,6 +149,7 @@ export function loadFilm(data, time) {
     retreatAt:data?.blast===true&&['leave','service','evade'].includes(data?.scene)?
       between(data?.retreatAt,0,time+5):0,
     viaSide:data?.viaSide===true, lookout:data?.lookout===true, warned:data?.warned===true, sawPatrol:data?.sawPatrol===true,
+    bagHint:data?.bagHint===true,
     exitRoute:['front','service'].includes(data?.exitRoute)?data.exitRoute:'',
     reassured:data?.reassured===true, cover:Math.floor(between(data?.cover,0,hideTasks.length)),
     entrusted:Math.floor(between(data?.entrusted,0,180)),
@@ -127,7 +159,16 @@ export function loadFilm(data, time) {
     lesson: ['home','drive','stop'].includes(data?.lesson) ? data.lesson : '',
     help: data?.help !== false, chosen: data?.chosen === 'care' ? 'care' : '' };
 }
+// A shift may pay for the rent. Keep one route and one spoken objective
+// while it runs, without clearing the unpaid bill or its optional action.
+export function deferRentGuide(s){
+  if(s.film.scene!=='pay'&&s.film.scene!=='end')return false;
+  const duty=s.careers?.active,coast=s.coast?.active;
+  return !!(s.profession?.active||duty&&!duty.paused||coast&&!coast.paused||
+    s.activities?.active||s.pizzaTarget||s.courierTarget||s.city?.job||s.journeys?.active||s.trialIndex!=null);
+}
 export function filmCue(state) {
+  if(deferRentGuide(state))return null;
   const cue = sceneCue(state.film,state.film.scene);
   if(state.film.scene==='inver'&&(state.film.inver?.foot||state.inCar))return null;
   if (!cue) return null;
@@ -136,6 +177,10 @@ export function filmCue(state) {
     wide: state.manualView!==state.film.scene && ['ward', 'bag', 'end'].includes(state.film.scene) && age < 3.7 };
 }
 function sceneCue(f,scene){
+  if(f.rentCancelled){
+    if(scene==='pay')return ['05','Kein Dauerauftrag','Vera · Hausverwaltung','Sofias Konto ist gesperrt. Schau zu Hause auf die Abrechnung.'];
+    if(scene==='end')return ['05','Die leere Zeile','Milo · Wohnung 101','Null Dollar. Und trotzdem ist es verdammt teuer geworden.'];
+  }
   if(scene==='hideout'&&f.lostBag)return ['03','Zweite Schicht','Kira · Nachricht','Die Tasche ist weg. Komm zur Werkstatt West. Ich habe Arbeit für dich.'];
   if(scene==='home'&&f.canalClosed)return ['04','Lager geräumt','Tobi · Nachricht',f.entrusted?
     'Die Polizei hat das Lager geräumt. Dein Umschlag liegt zu Hause. Geh in Wohnung 101.':
@@ -156,7 +201,11 @@ function advance(state, scene, line) {
   if (scene==='fuse') storyInsert(state,'charge');
   if (scene==='unlocked' && state.film.scene==='fuse') storyInsert(state,'blast');
   if (scene==='shelter'&&state.film.entrusted) storyInsert(state,'parcel');
-  if (scene==='end') storyInsert(state,'reprise');
+  if (scene==='vault') storyInsert(state,'dispatch');
+  if (scene==='inver') storyInsert(state,'warning');
+  if (scene==='dealer'&&state.profession?.role==='hitman'&&!state.life.sniper) storyInsert(state,'contract');
+  if (scene==='end') storyInsert(state,state.film.rentCancelled?'cancelled':'reprise');
+  delete state.film.answerUntil;
   state.film.talking = state.film.keypad = false;
   state.saveDue=true;
   state.film.reply='';
@@ -168,6 +217,7 @@ function advance(state, scene, line) {
   if (cue) state.events.push({ type: 'subtitle', speaker: cue[2], text: line || cue[3], film: true });
 }
 export function newCampaign(s, mode) {
+  s.film.rentCancelled=false;
   s.life.unlocked = false;
   s.life.item = 'none';
   s.life.ammo = mode === 'brutal' ? 12 : 18;
@@ -262,7 +312,8 @@ export function recordBankHit(s){
   return true;
 }
 const sideRisk=s=>bankSearchLevel(s,true)===1?'Vor Ablauf 1 Stern · danach 3':'Hohe Fahndung · 3 Sterne';
-export function filmPoint(s) {
+export function filmPoint(s,forAction=false) {
+  if(!forAction&&deferRentGuide(s))return null;
   switch (s.film.scene) {
     case 'inver':
       if(s.interior===HOME_ID){
@@ -271,14 +322,14 @@ export function filmPoint(s) {
           detail:'Inver · Auto holen',markerOnly:true};
       }
       return null;
-    case 'ward': return point(desk.x,desk.z,'Vera anrufen','Hausverwaltung · Handy am Tisch',2.27);
+    case 'ward': return point(desk.x,desk.z,'Zum Brief','Küchentisch · Miete',2.27);
     case 'letter': return point(desk.x,desk.z,'Mahnung lesen','Miete · $180 bis morgen',2.57);
     case 'promise': return point(-1.45,-4.03,'Rucksack nehmen','Zur Stadtbank aufbrechen',2.17);
     case 'bag': return point(0, .35, 'Inventar öffnen', 'Pistole ausrüsten', 30);
     case 'counter': return point(teller.x,teller.z,'Juri ansprechen','Schalter 2',2.88);
     case 'till':
       if(canTakeCard(s)) return point(teller.x,teller.z,'Dienstkarte nehmen','Schalter 2 · Alternative zur Granate',2.2);
-      if(canAskAgain(s)) return point(2.16,3.9,'Juri erneut fragen','Tresorcode',1.92);
+      if(canAskAgain(s)) return point(2.16,3.9,'Juri erneut fragen','Tresorcode',askRange);
       return point(bankDoor.x,bankDoor.z,'Tresor öffnen',s.film.keycard?'Dienstkarte einsetzen':'Runde Stahltür',2.27);
     case 'fuse': return {x:0,z:-4.75,label:'Deckung suchen',detail:'Zum Eingang',markerOnly:true};
     case 'unlocked': return point(bankDoor.x,bankDoor.z,'Tresor betreten','Entriegelt',2.27);
@@ -307,6 +358,7 @@ export function filmPoint(s) {
       return point(x,z,label,(s.film.cover+1)+'/3 · '+where,1.85);
     }
     case 'hideout': {
+      if(atWarehouse(s)&&!s.film.lostBag)return point(0,.12,'Kira ansprechen','Tasche am grünen Tisch abgeben',2.66);
       if(s.interior!==garage)return null;
       const t=workTask(s.film);
       return t?point(t[0],t[1],t[2],s.film.workStep+'/3 · '+t[3],1.77):
@@ -314,29 +366,40 @@ export function filmPoint(s) {
     }
     case 'stand': case 'raid': return atWarehouse(s)?guardPoint(s):null;
     case 'home': if(atWarehouse(s))return {...roomLayout(refuge,'').exit,label:'Lager verlassen',detail:'Marktgasse 17 · Wohnung 101',markerOnly:true}; return null;
-    case 'profession': return home(s) ? point(0,0,'Beruf wählen','Stellenangebote',30) : null;
+    case 'profession': return home(s) ? {...point(0,0,'Beruf wählen','Stellenangebote',30),fixed:true} : null;
     case 'dealer': return s.unit === 'night' ? point(0, 1.65, 'Nela ansprechen', 'Nachtmarkt', 2.85) : null;
-    case 'pay': return home(s) ? point(desk.x, desk.z, 'Miete überweisen', '$180 · Wohnung 101',2.57) : null;
+    case 'pay': return !home(s)?null:s.film.rentCancelled?
+      point(desk.x,desk.z,'Abrechnung lesen','Keine Abbuchung · $0',2.57):
+      point(desk.x,desk.z,'Miete überweisen','$180 · Wohnung 101',2.57);
     default: return null;
   }
 }
 export function filmObjective(s) {
+  if(deferRentGuide(s))return null;
   const stage = s.film.scene;
   if(stage==='inver')return inverObjective(s);
   if(stage==='landing')return {...entranceFor(buildingFor(HOME_ID)),label:'Zur Wohnung 101 · Beruf wählen'};
-  if(stage==='evade' && hasLoot(s))return {...entranceFor(buildingFor(garage)),label:'Werkstatt West · Deckung suchen'};
-  if(stage==='hideout') return {...entranceFor(buildingFor(garage)),label:workTask(s.film)?.[2]||'Versteck · Kira treffen'};
+  if(stage==='evade' && hasLoot(s) && !s.film.lostBag)return {...entranceFor(buildingFor(refuge)),label:'Verstecken · Garage am Kanalhof'};
+  if(stage==='hideout') {
+    if(atWarehouse(s)&&!s.film.lostBag)return filmPoint(s);
+    if(s.film.lostBag)return {...entranceFor(buildingFor(garage)),label:workTask(s.film)?.[2]||'Werkstatt West · Nachtschicht'};
+    return {...entranceFor(buildingFor(refuge)),label:'Kira treffen · Garage am Kanalhof'};
+  }
   if(stage==='shelter') return {...entranceFor(buildingFor(refuge)),label:'Verstecken · Kanalstrasse 10'};
   if(stage==='stand'||stage==='raid')return filmPoint(s);
   if(stage==='home'||stage==='profession'||(stage==='free' && s.film.lesson)) return {...entranceFor(buildingFor(HOME_ID)),label:'Heimweg · Nach Hause'};
   const id = stage === 'dealer' ? sites.night : stage === 'pay' ? HOME_ID : null;
   if (!id) return null;
+  if(stage==='pay'&&s.film.rentCancelled)return {...entranceFor(buildingFor(id)),label:'Abrechnung · Wohnung 101'};
   return { ...entranceFor(buildingFor(id)), label: stage === 'dealer' ? 'Nela am Nachtmarkt treffen' : 'Miete zahlen · Marktgasse 17, Wohnung 101' };
 }
 export function filmAction(s) {
-  const p = filmPoint(s);
+  const p = filmPoint(s,true);
   if (!p || p.markerOnly || Math.hypot(s.x - p.x, s.z - p.z) > p.radius) return null;
   const action={ ...p, id: 'film:' + s.film.scene };
+  if(s.film.scene==='ward')action.alternate={id:'film:call-vera',label:'Vera anrufen'};
+  if(s.film.scene==='till'&&!s.film.juriDown&&onLock(s)&&canAskAgain(s))
+    action.alternate={id:'film:open-pad',label:'Tresor öffnen'};
   if(s.film.scene==='hideout'&&s.film.workStep===2&&s.film.lostBag)
     Object.assign(action,{meter:.5+.5*Math.sin(3.3*s.time),target:.53,tolerance:.226});
   if(s.film.scene==='return' || (s.film.scene==='vault' && earlyExit(s)))
@@ -359,8 +422,13 @@ export function useFilm(s, id) {
   if (id==='film:call-tobi') {
     cut(s,'spotter');
     s.film.lookout=true;
-    s.events.push({type:'subtitle',speaker:'Tobi · Anruf',text:'Ich bleib dran. Zehn Sekunden vor der Streife melde ich mich. Die Westtür ist hinten im Personalgang.'});
+    s.events.push({type:'subtitle',speaker:'Tobi · Anruf',caller:'tobi',text:'Ich bleib dran. Zehn Sekunden vor der Streife melde ich mich. Die Westtür ist hinten im Personalgang.'});
     s.saveDue=true;
+    return true;
+  }
+  if (stage==='ward' && id!=='film:call-vera'){
+    advance(s,'promise');
+    storyInsert(s,'notice');
     return true;
   }
   if (stage === 'ward') {
@@ -382,7 +450,8 @@ export function useFilm(s, id) {
     s.clockOffset += 38 / 60;
     updateClock(s);
     placeInside(s, sites.bank, 'bank');
-    s.film.maskAt=s.time;
+    // The hood is already on in the final frame of the decision film.
+    delete s.film.maskAt;
     s.life.unlocked = true;
     advance(s, 'bag');
   }
@@ -396,15 +465,17 @@ export function useFilm(s, id) {
     s.heading=Math.atan2(-s.x,teller.z-s.z);
     s.film.talking=true;
     s.film.reply='';
+    delete s.film.answerUntil;
   }
   if (stage === 'till') {
+    delete s.film.answerUntil;
     s.aiming=false;
     s.film.reply='';
     if(canTakeCard(s)){
       s.film.keycard=true;
       s.saveDue=true;
       s.events.push({type:'notification',text:'Dienstkarte · Am Tresor einsetzen'});
-    }else if(canAskAgain(s)) s.film.talking=true;
+    }else if(id!=='film:open-pad'&&canAskAgain(s)) s.film.talking=true;
     else s.film.keypad=true;
   }
   if (stage === 'unlocked') {
@@ -424,7 +495,7 @@ export function useFilm(s, id) {
     const i=s.film.bundles;
     s.aiming=s.scoped=false;
     s.film.collectingAt=s.time;
-    cut(s,['first-notes','second-notes','last-bundle'][i],moneyPoints[i],{story:true});
+    cut(s,safePickups[i],moneyPoints[i],{story:true});
     s.saveDue=true;
   }
   if(stage==='evade') {
@@ -462,18 +533,22 @@ export function useFilm(s, id) {
     s.aiming=false;
     s.film.talking=true;
     s.film.reply='';
-    s.heading=Math.atan2(.55-s.x,1.37-s.z);
+    s.heading=atWarehouse(s)?Math.atan2(-s.x,3.06-s.z):Math.atan2(.55-s.x,1.37-s.z);
   }
   if(stage==='profession') s.openPanel='profession';
   if (stage === 'dealer') {
-    s.life.water++;
-    s.life.meal++;
     s.life.training = false;
     advance(s, 'pay');
     cut(s,'night-market',castMember(s,'dealer'));
     s.openPanel = 'market';
   }
   if (stage === 'pay') {
+    if(s.film.rentCancelled){
+      s.film.chosen='care';
+      advance(s,'end');
+      s.events.push({type:'notification',text:'Miete ausgesetzt · Keine Abbuchung'});
+      return true;
+    }
     if (s.money < 180) {
       s.events.push({ type: 'notification', text: 'Dir fehlen noch $' + (180 - s.money) + ' · Unter Missionen findest du bezahlte Arbeit.' });
       return true;
@@ -495,10 +570,18 @@ export function tellerReply(s,choice) {
       // simply because the player asked about the overdue rent first.
       advance(s,'letter');
       cut(s,'farewell',desk);
-    } else f.talking=false;
+    } else if(['counter','till'].includes(f.scene)&&f.code)finishCode(s);
+    else f.talking=false;
     return true;
   }
-  if(choice==='back') {f.reply='';return true;}
+  if(choice==='back') {delete f.answerUntil;f.reply='';return true;}
+  if(f.scene==='ward' && f.reply && choice==='read'){
+    // "Mahnung lesen" is a continuation of the current reply. Go straight
+    // to the same film as the walk-up trigger instead of opening a new menu.
+    advance(s,'promise');
+    storyInsert(s,'notice');
+    return true;
+  }
   if(f.reply && choice!=='aside') return false;
   if(f.scene==='promise'){
     if(f.packed||!['water','meal'].includes(choice))return false;
@@ -506,7 +589,7 @@ export function tellerReply(s,choice) {
     s.life[choice]++;
     f.talking=false;
     s.saveDue=true;
-    s.events.push({type:'notification',text:(choice==='water'?'Wasser':'Proviant')+' im Rucksack · Kira wartet in der Werkstatt West.'});
+    s.events.push({type:'notification',text:(choice==='water'?'Wasser':'Proviant')+' im Rucksack · Kira wartet am Kanalhof.'});
     return true;
   }
   if(f.scene==='ward') {
@@ -523,7 +606,7 @@ export function tellerReply(s,choice) {
     return true;
   }
   if(f.scene==='hideout') {
-    if(f.lostBag&&choice==='work'&&!f.workStep){
+    if(f.lostBag&&choice==='work'&&!f.workStep&&!atWarehouse(s)){
       f.workStep=1;
       f.talking=false;
       f.reply='';
@@ -537,8 +620,20 @@ export function tellerReply(s,choice) {
       f.entrusted=Math.min(180,s.money);
       s.money-=f.entrusted;
       s.life.kit++;
-      f.hideBy=s.time+300;
-      advance(s,'shelter');
+      if(atWarehouse(s)&&s.rating==='brutal'){
+        // One room, one handover. The shot of the group leaving is followed
+        // by the knock in the same doorway. No second waypoint or travel.
+        f.hideBy=0;
+        if(f.entrusted)storyInsert(s,'parcel',false);
+        f.scene='stand';
+        if(takePosition(s)){
+          advance(s,'raid');
+          if(f.entrusted){s.storyClip='parcel';s.nextStoryClip='knock';}
+        }
+      }else{
+        f.hideBy=s.time+300;
+        advance(s,'shelter');
+      }
       s.events.push({type:'notification',text:f.entrusted?'Kira verwahrt $'+f.entrusted+' · Verbandstasche erhalten':'Verbandstasche erhalten · Lohn gibt es auch nach der Flucht.'});
     } else if(choice==='recap'){
       cut(s,'recap',castMember(s,'kira-garage'));
@@ -550,13 +645,13 @@ export function tellerReply(s,choice) {
       const missing=Math.max(0,180-s.money);
       f.reply=f.bundles+'/3 Bündel · $'+loot+'. '+(f.blast?'Die ganze Strasse hat den Knall gehört.':f.bloodless?
         'Kein Schuss. Juri hat die Leute rausgebracht.':'Nach den Schüssen war das Viertel voller Blaulicht.')+
-        (missing?' Für die Miete fehlen $'+missing+'. Sofia sucht noch Kuriere.':' Das reicht für die Miete.')+
+        (f.rentCancelled?'':missing?' Für die Miete fehlen $'+missing+'. Sofia sucht noch Kuriere.':' Das reicht für die Miete.')+
         (f.juriDown?'':f.exitRoute==='service'?' Juri hat die Westtür gemeldet.':f.exitRoute==='front'?' Juri hat dich am Eingang gesehen.':'');
     } else if(choice==='ask' || choice==='loan') {
       if(choice==='loan')cut(s,'enough',castMember(s,'kira-garage'));
       f.reply=choice==='ask'?'Handy → Fahrschule → Punktlandung. Fahr 30 und bremse im gelben Feld.':
         f.lostBag&&f.workStep===0?'Für die Nachtschicht gibt es neunzig Dollar. Den Rest verdienst du mit Aufträgen.':
-        'Ich behalte bis zu 180 Dollar für die Miete. Zu Hause kriegst du sie zurück.';
+        f.rentCancelled?'Ich bringe den Umschlag zu dir nach Hause.':'Ich behalte bis zu 180 Dollar für die Miete. Zu Hause kriegst du sie zurück.';
     } else return false;
     return true;
   }
@@ -569,7 +664,10 @@ export function tellerReply(s,choice) {
   } else if(choice==='code' && (s.life.item==='pistol'||f.scene==='till')) {
     cut(s,f.code?'reminder':'the-number',castMember(s,'banker'));
     f.code ||= String(1000+Math.floor(Math.random()*9000));
-    f.reply='Der Code ist '+f.code.split('').join(' ')+'. Bitte lass die anderen gehen.';
+    f.reply=tellerCode(f.code);
+    f.answerUntil=s.time+4.15;
+    f.answerX=s.x;
+    f.answerZ=s.z;
     s.saveDue=true;
   } else if(f.scene==='counter' && (choice==='shove'||(choice==='aside' && f.code))) {
     f.pushed=choice==='shove';
@@ -578,6 +676,18 @@ export function tellerReply(s,choice) {
     advance(s,'till',f.pushed?'Hey! Schon gut. Ich gehe zur Seite.':'Ich gehe zur Seite. Dahinter ist die runde Tür.');
   } else return false;
   return true;
+}
+
+function finishCode(s){
+  const f=s.film;
+  delete f.answerUntil;
+  if(f.scene==='counter'){
+    advance(s,'till','Ich mach Platz.');
+    s.heading=Math.atan2(-s.x,bankDoor.z-s.z);
+  }else{
+    f.reply='';
+    f.talking=false;
+  }
 }
 
 export function enterVaultCode(s,code) {
@@ -625,6 +735,17 @@ export function leaveCharge(s) {
 export function filmExit(s) {
   if (!['leave','service'].includes(s.film.scene)) return false;
   s.film.exitRoute=s.film.scene==='service'?'service':'front';
+  // The west exit opens onto another facade. Frame the route north along
+  // the lane, keeping the third-person boom clear of the bank behind Milo.
+  if(s.film.exitRoute==='service'){
+    const bank=buildingFor(sites.bank);
+    const clearance=bank.x-bank.w*.5-s.x-.48;
+    s.heading=-Math.atan2(Math.max(0,Math.min(1.6,clearance)),5.4);
+  }else{
+    // The front door opens on a narrow pavement. Face west along the
+    // escape route so the third-person lens cannot collapse into the wall.
+    s.heading=-Math.PI/2;
+  }
   cut(s,s.film.exitRoute==='front'?'front-exit':'alley');
   s.film.viaSide=false;
   s.life.training = false;
@@ -652,6 +773,31 @@ export function finishInver(s){
 }
 export function filmStep(s) {
   const f=s.film;
+  if(f.scene==='ward' && !f.talking && !s.storyClip && !s.handsetOpen &&
+      s.time-f.since>.55 && Math.hypot(s.x-desk.x,s.z-desk.z)<1.72){
+    useFilm(s,'film:ward');
+  }
+  if(f.talking&&f.answerUntil&&f.code&&['counter','till'].includes(f.scene)&&
+      (s.time>=f.answerUntil||Math.hypot(s.x-f.answerX,s.z-f.answerZ)>.46||!filmAction(s)||s.aiming))finishCode(s);
+  if(atWarehouse(s)&&!f.lostBag&&['evade','hideout'].includes(f.scene)&&!s.arrest&&!s.detained&&!s.defeat&&!s.police.interview){
+    if(f.scene==='evade'||!f.arrived){
+      f.arrived=true;
+      f.dispatchAt=0;
+      s.insideKanalhof=true;
+      // The arrival film crosses the threshold. Resume beyond the open door.
+      s.z=Math.max(s.z,-3.04);
+      s.life.item='none';
+      s.aiming=s.scoped=false;
+      if(f.scene!=='hideout')advance(s,'hideout');
+      if(!f.sawPatrol){
+        s.storyClip='lookout';
+        f.sawPatrol=true;
+        storyInsert(s,'arrival',false);
+        s.nextStoryClip='arrival';
+      }
+      s.saveDue=true;
+    }
+  }
   if(!f.lostBag && (s.jail || !s.money))loseBag(s);
   // Only a completed lift credits the balance. A mid-lift save resumes the
   // same bundle, and the next interactive target appears after settlement.
@@ -693,10 +839,9 @@ export function filmStep(s) {
     if(!s.jail&&!s.arrest&&!s.defeat)s.events.push({type:'notification',
       text:unsafe?'Zu nah am Tresor! · '+s.health+' Leben':'Knall in der Stadtbank · 3 Sterne'});
   }
-  // The first place the player actually waits indoors gets the window shot.
-  // Never interrupt the bank, replay on reload, or trigger in the street.
+  // The older workshop route also uses the passing patrol shot.
   if(f.scene==='evade' && !f.sawPatrol && s.stars && s.police.active && s.interior &&
-    s.interior!==sites.bank && !s.jail && !s.arrest && !s.detained && !s.defeat &&
+    s.interior===garage && !s.jail && !s.arrest && !s.detained && !s.defeat &&
     !s.police.interview && !s.police.order && s.time>=f.dispatchAt+2.3) {
     s.storyClip='lookout';
     f.sawPatrol=true;
@@ -710,7 +855,7 @@ export function filmStep(s) {
     }
   }
   if(f.talking && (!filmAction(s)||s.aiming||(f.scene==='counter' && s.life.item!=='pistol')||(f.scene==='till'&&!canAskAgain(s)))) f.talking=false;
-  if(f.keypad && (!filmAction(s)||s.aiming||canAskAgain(s))) f.keypad=false;
+  if(f.keypad && (!onLock(s)||s.aiming)) f.keypad=false;
   if(f.scene==='fuse' && s.time-f.since>=5) {
     const unsafe=Math.hypot(s.x-bankDoor.x,s.z-bankDoor.z)<5.15;
     if(unsafe) {
@@ -726,7 +871,7 @@ export function filmStep(s) {
     f.warned=true;
     s.saveDue=true;
     const remaining=Math.ceil(f.dispatchAt-s.time);
-    s.events.push({type:'subtitle',speaker:'Tobi · Funk',text:remaining>0?'Noch '+remaining+' Sekunden! Kira wartet in der Werkstatt West.':'Sie sind unterwegs! Melde dich bei Kira.'});
+    s.events.push({type:'subtitle',speaker:'Tobi · Funk',text:remaining>0?'Noch '+remaining+' Sekunden! Kira wartet am Kanalhof.':'Sie sind unterwegs! Melde dich bei Kira.'});
   }
   if(s.jail&&['shelter','stand','raid'].includes(f.scene)) {
     f.raid=null;
@@ -778,7 +923,10 @@ export function filmStep(s) {
   if (s.film.scene === 'end' && s.time - s.film.since > 9) {
     if(s.film.code && !s.film.handed) s.film.lesson='home';
     advance(s, 'free');
-    s.events.push({ type: 'notification', text: 'Wohnung gesichert · Neue Aufträge unter Karriere → Maras B-Seite' });
+    const firstJob=Object.values(s.profession?.cleared||{}).some(count=>count>0);
+    s.events.push({ type:'notification',text:firstJob&&!s.profession.stormDone?
+      'Wohnung gesichert · Kiras Sonderflug im Handy unter Beruf → Sturmvogel':
+      'Wohnung gesichert · Neue Aufträge unter Karriere → Maras B-Seite' });
   }
   if(['free','home'].includes(s.film.scene) && s.film.lesson) {
     if(s.film.scene==='free' && s.interior===HOME_ID) {
@@ -799,7 +947,16 @@ export function sceneCamera(s,frame) {
     const t=maskProgress(s);
     return {eye:[s.x-.76+.38*t,1.68,s.z+1.95+.4*t],aim:[s.x,1.47,s.z],mix:0,fov:42};
   }
-  if(s.film.talking && shot==='hideout') return {eye:[s.x-.87,1.97,s.z-1.76],aim:[.21,1.28,1.37],mix:0};
+  if(shot==='hideout'&&s.manualView!==shot&&atWarehouse(s)&&!s.film.lostBag&&!s.film.talking&&
+      !s.aiming&&!s.stillCuts&&!s.jumpAge&&s.z<-.7&&Math.cos(s.heading)>.52){
+    // The wall is close behind the entrance. See the faces at the far end
+    // over Milo's shoulder instead of aiming into the floor at his feet.
+    const blend=between((s.z+2.9)/2.2,0,1);
+    return {eye:[s.x-.90,2.09,s.z-1.47],aim:[0,1.28,2.5],mix:blend,fov:62};
+  }
+  if(s.film.talking && shot==='hideout') return atWarehouse(s)?
+    {eye:[s.x-.86,2.13,s.z-1.37],aim:[0,1.22,3.06],mix:0,fov:49}:
+    {eye:[s.x-.87,1.97,s.z-1.76],aim:[.21,1.28,1.37],mix:0};
   if(s.film.talking && shot==='ward') {
     // A three-quarter view towards the hand holding the phone. Follow the
     // player's position without changing the stick direction or camera orbit.
@@ -821,7 +978,7 @@ export function sceneCamera(s,frame) {
   const t = Math.min(1, age / 3.8), out = Math.min(1, Math.max(moved / 2.5, (age - 1.5) / 2.1));
   const mix = out * out * (3 - 2 * out);
   if (shot === 'ward' || shot === 'end') return { eye: [-.9-t*.44, 2.84, 3.52-t*.1], aim: [desk.x,1.06,-.678], mix };
-  if (shot === 'bag') return { eye: [5.8 - 2.9 * t,3.68,-3.8], aim: [-0.6,1.13,2.8], mix };
+  if (shot === 'bag') return { eye: [1.18 - .47*t,2.53 - .23*t,-6.41], aim: [-.2,1.52,1.65], mix };
   if (shot === 'letter') return { eye: [desk.x+.59,2.14,desk.z+.24], aim: [desk.x,.77,desk.z], mix };
   return null;
 }

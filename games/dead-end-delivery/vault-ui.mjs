@@ -1,7 +1,9 @@
 import {renderSpeech} from './speech-text.mjs';
 import {gearArt} from './gear-art.mjs';
+import { workIcon } from './shift-art.mjs';
+import { icon } from './ui-art.mjs';
 import {portrait} from './voice-stage.mjs';
-import {enterVaultCode,tellerReply,startFuse,canLeaveCharge,leaveCharge,useKeycard,packingTime} from './campaign.mjs';
+import {enterVaultCode,tellerReply,tellerCode,startFuse,canLeaveCharge,leaveCharge,useKeycard,packingTime} from './campaign.mjs';
 
 // Local prompts never stop the player. Moving away closes a conversation or pad.
 export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLevel}) {
@@ -36,6 +38,11 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
   face.width=112;
   face.height=64;
   const speaker=node('b',header);
+  const dismiss=button(header,'',()=>{if(tellerReply(s,'exit'))finish();});
+  dismiss.setAttribute('aria-label','Gespräch beenden');
+  dismiss.className='teller-dismiss';
+  dismiss.dataset.reply='dismiss';
+  dismiss.append(icon('close'));
   let drawFace,portraitTime=-1;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   speaker.id='teller-name';
@@ -45,6 +52,18 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
   const options=node('div',talk);
   options.className='vault-options';
   let talkSignature='';
+  // Four digits can last anywhere from 4.2 to 5.3 s before playback speed
+  // and loading. Let Juri finish on his own. Walking away, X and the keypad
+  // still interrupt immediately. A stalled audio device cannot trap a player.
+  function waitForDigits(playback,minimum,setUntil,getUntil) {
+    if(!playback?.then||!Number.isFinite(minimum))return;
+    const limit=minimum+3.4;
+    setUntil(limit);
+    const finishLine=()=>{
+      if(getUntil()===limit)setUntil(minimum);
+    };
+    playback.then(finishLine,finishLine);
+  }
   function renderChoices(f) {
     const signature=f.scene+'|'+f.reply+'|'+!!f.code;
     if(signature===talkSignature) return;
@@ -53,30 +72,36 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
     const garage=f.scene==='hideout',ward=f.scene==='ward',told=f.scene==='till',packing=f.scene==='promise';
     face.hidden=!ward;
     if(ward&&!drawFace)drawFace=portrait(face,2,'vera');
-    speaker.textContent=ward?'Vera · Hausverwaltung':packing?'Kira · Nachricht':garage?'Kira & Tobi · Werkstatt':'Juri · Schalter 2';
-    renderSpeech(answer,f.reply || (packing?'Milo, pack was ein. Im Rucksack ist noch Platz für eins. Wenn du nicht weiterweisst, komm in die Werkstatt West.':
+    speaker.textContent=ward?'Vera · Hausverwaltung':packing?'Kira · Nachricht':garage?'Kira · '+(f.arrived?'Kanalhof':'Werkstatt'):'Juri · Schalter 2';
+    renderSpeech(answer,f.reply || (packing?'Milo, für eins ist noch Platz. Wir sehen uns am Kanalhof.':
       ward?'Milo? Na endlich. Es geht um deine Wohnung.':garage?f.lostBag?
         (f.workStep===4?'Die Bühne läuft wieder. Soll ich etwas für deine Miete zurücklegen?':'Die Tasche ist weg. Willst du dir hier etwas verdienen?'):'Hast du die Tasche dabei?':
       told?'Was gibt es noch?':'Bitte bleib ruhig. Was willst du?'));
     if(f.reply?.startsWith('Der Code ist ') && f.code){
       answer.textContent='Der Code ist ';
-      node('strong',answer,f.code.split('').join(' ')).className='vault-code';
-      answer.append('. Bitte lass die anderen gehen.');
+      const digits=f.code.split('').join(' ');
+      node('strong',answer,digits).className='vault-code';
+      answer.append(f.reply.slice(('Der Code ist '+digits).length).replace(/^\.\s*/,''));
     }
     const tobi=garage&&f.reply?.startsWith('Handy');
-    if(greeting||f.reply)speak?.(answer.textContent,ward?'Vera':packing||garage?tobi?'Tobi':'Kira':'Juri',
-      ward?'landlord':packing||garage?tobi?'tobi-garage':'kira-garage':'banker');
-    else stopVoice?.();
+    if(greeting||f.reply){
+      const playback=speak?.(f.reply||answer.textContent,ward?'Vera':packing||garage?tobi?'Tobi':'Kira':'Juri',
+        ward?'landlord':packing||garage?tobi?'tobi-garage':'kira-garage':'banker');
+      if(f.answerUntil)waitForDigits(playback,f.answerUntil,v=>{f.answerUntil=v;},()=>f.answerUntil);
+    }else stopVoice?.();
     const keepFocus=options.contains(document.activeElement);
     options.replaceChildren();
     function choice(id,label,primary=false) {
       const b=button(options,label,()=>{if(b.isConnected && tellerReply(s,id))finish();});
       b.dataset.reply=id;
+      const symbol={read:'letter',code:garage?'cash':ward?'letter':'safe',ask:'talk',loan:'cash',recap:'bank',work:'tool',
+        shove:'guard',aside:'door',water:'water',meal:'meal',promise:'home',back:'talk'}[id];
+      b.prepend(id==='water'||id==='meal'?gearArt(id):workIcon(symbol||'talk'));
       if(primary)b.className='vault-primary';
     }
     if(f.reply) {
-      if(f.scene==='counter' && f.code) choice('aside','Bitte geh zur Seite',true);
-      choice('back','Weitere Frage');
+      if(f.code && (f.scene==='counter'||told)) choice('exit','Zum Tresor',true);
+      else choice('back','Weitere Frage');
     } else if(packing) {
       choice('water','Wasser mitnehmen');
       choice('meal','Sandwich einpacken');
@@ -86,24 +111,15 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
       choice('promise','Morgen hast du das Geld.');
     } else if(garage) {
       if(f.lostBag&&!f.workStep)choice('work','Nachtschicht · +$90',true);
-      choice('ask','Tobi, wie übe ich Fahren?');
-      choice('loan','Was ist mit der Miete?');
-      choice('recap','Wie lief es in der Bank?');
-      choice('code',!s.money?'Ohne Geld zum Lager':'Geld an Kira übergeben',!f.lostBag||!!f.workStep);
+      choice('code',!s.money?'Plan besprechen':'Geld übergeben',!f.lostBag||!!f.workStep);
+      if(!f.lostBag||f.workStep)choice('recap','Wie lief es?');
+      choice('loan','Meine Miete?');
     } else {
-      if(!told) {
-        choice('ask','Wie geht es dir?');
-        choice('loan','Noch eine Chance auf Kredit?');
-      }
-      choice('code',f.code?'Wie war der Code?':'Sag mir den Tresorcode',true);
-      if(!told && f.code) choice('aside','Bitte geh zur Seite');
-      if(!told) choice('shove','Juri beiseiteschieben');
+      choice('code',f.code?'Code wiederholen':'Tresorcode',true);
+      if(!told)choice('ask','Alles okay?');
+      if(!told)choice('shove','Wegschieben');
     }
-    if(ward)choice(f.reply?'exit':'code','Auflegen und Mahnung prüfen',true);
-    else {
-      choice('exit',packing?'Zurück zum Rucksack':'Gespräch beenden');
-      options.lastElementChild.className='vault-close';
-    }
+    if(ward&&f.reply)choice('read','Mahnung lesen',true);
     talk.scrollTop=0;
     if(keepFocus)options.firstElementChild.focus({preventScroll:true});
   }
@@ -134,6 +150,29 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
     display.textContent=input.padEnd(4,'–').split('').join('   ');
   }
   const hint=node('small',pad);
+  // A reminder is a spoken answer, never a pre-filled code or a second
+  // modal. Keep the player's partial entry and keypad coordinates intact.
+  let recallUntil=0;
+  const recall=button(pad,'',()=>{
+    const f=s.film;
+    if(!f.keypad||!f.code||f.juriDown||recallUntil||keys.hidden)return;
+    recallUntil=s.time+4.15;
+    const playback=speak?.(tellerCode(f.code),'Juri','banker');
+    waitForDigits(playback,recallUntil,v=>{recallUntil=v;},()=>recallUntil);
+    cue.textContent='Juri · '+f.code.split('').join(' ');
+    recall.setAttribute('aria-disabled','true');
+  });
+  recall.className='vault-recall';
+  recall.append(workIcon('talk'));
+  const cue=node('span',recall,'Juri fragen');
+  cue.setAttribute('aria-live','polite');
+  function clearReminder(){
+    if(!recallUntil)return;
+    recallUntil=0;
+    cue.textContent='Juri fragen';
+    recall.removeAttribute('aria-disabled');
+    stopVoice?.();
+  }
   const card=button(pad,'Dienstkarte einsetzen',()=>{if(useKeycard(s))finish();});
   card.className='vault-primary';
   for(const key of ['1','2','3','4','5','6','7','8','9','Backspace','0','Enter']) {
@@ -150,6 +189,9 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
       hint.textContent='Milo legt die Granate. Lauf danach sofort zurück zum Eingang!';
       keys.hidden=true;
       card.hidden=true;
+      recall.hidden=true;
+      clearReminder();
+      hint.hidden=false;
       pad.classList.add('ready');
     } else if(startFuse(s)) finish();
   });
@@ -241,7 +283,9 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
       title.textContent=locked?'Tresor · Zugang':'Tresor · Vierstelliger Code';
       hint.textContent=f.keycard?'Dienstkarte am Leser verwenden.':locked?
         'Juris Dienstkarte liegt am Schalter. Hol sie oder wähle die Granate.':f.juriDown?
-        'Du hast den Code von Juri. Als Alternative bleibt die Granate.':'Code vergessen? Schliesse das Feld und frag Juri neben der Tür.';
+        'Du hast den Code von Juri. Als Alternative bleibt die Granate.':'';
+      hint.hidden=!hint.textContent;
+      recall.hidden=!!f.juriDown||!f.code;
       charge.textContent='Granate legen · 5 s';
       delete charge.dataset.confirm;
       keys.hidden=locked;
@@ -251,6 +295,8 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
       else digit('Backspace');
     }
     pad.hidden=!f.keypad;
+    if(recallUntil&&(closing||f.juriDown||s.time>=recallUntil))clearReminder();
+    if(f.juriDown&&!recall.hidden)recall.hidden=true;
     if(opening)pad.focus({preventScroll:true});
     if(closing) {
       input='';
@@ -310,7 +356,7 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
     } else if(!talk.hidden && /^(?:[1-6]|Escape)$/.test(event.key)) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if(!event.repeat) (event.key==='Escape'?options.lastElementChild:options.children[Number(event.key)-1])?.click();
+      if(!event.repeat) (event.key==='Escape'?dismiss:options.children[Number(event.key)-1])?.click();
     }
   }
   window.addEventListener('keydown',handleKey,true);

@@ -1,3 +1,4 @@
+import { icon } from './ui-art.mjs';
 // New worlds are local and per mode. The former slot-four archive, global
 // preferences, album and saves in the other mode are never replacement targets.
 export function worldName(value){
@@ -86,7 +87,12 @@ export function worldChooser({opener,dialog,slots,slotKey,scenes,nightMode,prepa
         num.textContent=title?slot.number+' · '+title:'Welt '+slot.number;
         if(title)num.title=title;
         info.textContent=describe(slot);
-        button.append(num,info);
+        const badge=document.createElement('span');
+        badge.className='slot-picture';
+        badge.setAttribute('aria-hidden','true');
+        badge.dataset.state=slot.used?'occupied':'empty';
+        badge.append(icon(slot.used?(night?'moon':'sun'):'add'));
+        button.append(badge,num,info);
         button.addEventListener('click',()=>choose(slot));
         list.append(button);
       }

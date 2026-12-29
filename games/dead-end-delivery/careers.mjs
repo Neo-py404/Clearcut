@@ -1,6 +1,6 @@
 import { places, buildingFor, civicSites } from './map.mjs';
 import { islandPortals, trainStops } from './island.mjs';
-import { inOpening } from './campaign.mjs';
+import { activitiesOnHold } from './activities.mjs';
 import { raiseAlarm } from './patrol.mjs';
 import { filmHistory, storyInsert } from './story-player.mjs';
 import { cut } from './moments.mjs';
@@ -8,7 +8,7 @@ import { cut } from './moments.mjs';
 const sites = new Map([...places,...islandPortals,...trainStops].map(p=>[p.id,p]));
 const interiors = {
   museum:[civicSites.museum,1.9,-.7], bank:[civicSites.bank,1.4,.6],
-  night:[civicSites.nightMarket,2.1,-.9], hospital:[civicSites.hospital,-2.5,.8],
+  night:[civicSites.nightMarket,2.1,-.25], hospital:[civicSites.hospital,-2.5,.8],
   justice:[civicSites.justice,1,.35], cave:['cave',-1.9,1.8], mine:['mine',1.8,-1.7]
 };
 for (const [id,[door,x,z]] of Object.entries(interiors)) {
@@ -348,8 +348,7 @@ function clockIn(s) {
   return shifts[i][3][s.careers.shifts[i]%2];
 }
 const count=n=>Number.isSafeInteger(n) && n>0 ? Math.min(n,999999) : 0;
-const opening=s=>s.film && inOpening(s);
-const occupied=s=>s.activities?.active || s.trialIndex!=null || s.unit==='cell' || opening(s) ||
+const occupied=s=>s.activities?.active || s.trialIndex!=null || activitiesOnHold(s) ||
   (s.profession?.active && (!s.careers?.active || s.careers.active.paused));
 const countShifts=c=>c.shifts.reduce((a,b)=>a+b,0);
 const conclusion=history=>history.reduce((a,n)=>a+n,0)>history.length/2 ? 1 : 0;

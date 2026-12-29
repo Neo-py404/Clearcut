@@ -66,16 +66,45 @@ export function createDeliveryMeter() {
 }
 
 export const reportKey = 'studyflow-dead-end-fps-v1';
+
+// Compare only with the exact rendering options measured by the player.
+// Changes to sound, subtitles and touch controls do not invalidate a run.
+export function frameProfile(p){
+  return [p.rendering,p.look,p.renderScale,p.viewDistance,+!!p.adaptive,+!!p.rayLight,
+    +!!p.rayDepth,+!!p.surfaceRays].join('-');
+}
+export function frameAdvice(p,score){
+  if(!score||score.active||score.partial||score.profile!==frameProfile(p)||score.frames<90)return null;
+  const stalls=score.slow/score.frames;
+  if(score.fps<28.5||score.p95>42||stalls>.05){
+    if(p.surfaceRays)return {surfaceRays:false};
+    if(!p.adaptive)return {adaptive:true};
+    if(p.viewDistance>130||(!p.viewDistance&&['high','ultra'].includes(p.rendering)))return {viewDistance:120};
+    if(p.rayLight)return {rayLight:false,rayDepth:false,surfaceRays:false};
+    if(p.renderScale>60)return {renderScale:Math.max(60,p.renderScale-15)};
+    if(p.rendering!=='eco')return {rendering:'eco'};
+    if(p.viewDistance!==60)return {viewDistance:60};
+  }else if(score.fps>53&&score.p95<23&&stalls<.005&&p.renderScale<120){
+    return {renderScale:Math.min(120,p.renderScale+10)};
+  }
+  return null;
+}
 export function loadReports(value) {
   if (!Array.isArray(value)) return [];
   const reports = [];
   for (const record of value.slice(-3)) {
     if (typeof record?.title !== 'string' || record.title.length > 140) continue;
     const { title, elapsed, frames, slow, p95, longest, minEdge, maxEdge } = record;
+    const quick=record.quick===true;
     if (![elapsed, frames, slow, p95, longest, minEdge, maxEdge].every(Number.isFinite) ||
-        elapsed < 60000 || frames < 1 || frames > 1e6 || p95 < 0 || longest < 0 || slow < 0 || slow > frames ||
+        elapsed < (quick?15000:60000) || frames < 1 || frames > 1e6 || p95 < 0 || longest < 0 || slow < 0 || slow > frames ||
         minEdge < 1 || maxEdge < minEdge || maxEdge > 32768) continue;
-    reports.push({ title, elapsed, frames, slow, p95, longest, minEdge, maxEdge, fps: 1000 * frames / elapsed });
+    const score={ title, elapsed, frames, slow, p95, longest, minEdge, maxEdge, fps: 1000 * frames / elapsed };
+    if(quick)score.quick=true;
+    if(typeof record.profile==='string'&&/^[a-z0-9.-]{8,80}$/.test(record.profile))score.profile=record.profile;
+    if(Array.isArray(record.trace)&&record.trace.length<=60&&record.trace.every(v=>Number.isInteger(v)&&v>=0&&v<=1000))
+      score.trace=record.trace.slice();
+    reports.push(score);
   }
   return reports;
 }
@@ -87,13 +116,17 @@ export function reportText(score) {
     score.minEdge + '–' + score.maxEdge + ' px'].join(' · ');
 }
 
-// A bounded one-minute sample for device comparisons. This supplements the
+// A bounded device comparison or a 15-second preview. This supplements the
 // short rolling windows that drive adaptive resolution. No network requests.
 export function createFrameReport(duration = 60000) {
   const buckets = new Uint32Array(4001); // quarter-millisecond bins, capped at one second
   let last, elapsed, frames, longest, slow, minEdge, maxEdge, active = false;
-  let title = '';
-  function start(label) {
+  let title = '',length=duration,profile='',trace=[],tickFrames=0;
+  function start(label,signature='',quick=false) {
+    length=quick?15000:duration;
+    profile=signature;
+    trace=[];
+    tickFrames=0;
     title = label;
     active = true;
     last = undefined;
@@ -114,8 +147,20 @@ export function createFrameReport(duration = 60000) {
     longest = Math.max(longest, ms);
     minEdge = Math.min(edge, minEdge);
     maxEdge = Math.max(edge, maxEdge);
+    // Count actual presents in fixed one-second bins. A long stall must
+    // leave empty bins instead of reporting a burst of phantom frames.
+    if(profile){
+      while(trace.length<60&&elapsed>(trace.length+1)*1000){
+        trace.push(Math.min(1000,frames-1-tickFrames));
+        tickFrames=frames-1;
+      }
+      if(trace.length<60&&elapsed===(trace.length+1)*1000){
+        trace.push(Math.min(1000,frames-tickFrames));
+        tickFrames=frames;
+      }
+    }
     buckets[Math.min(buckets.length - 1, Math.round(ms * 4))]++;
-    if (elapsed < duration) return false;
+    if (elapsed < length) return false;
     active = false;
     return true;
   }
@@ -123,9 +168,12 @@ export function createFrameReport(duration = 60000) {
     if (!frames) return null;
     let remaining = Math.ceil(frames * 0.95), i = 0;
     while (remaining > buckets[i] && i < buckets.length - 1) remaining -= buckets[i++];
-    return { title, active, frames, slow, elapsed, fps: frames * 1000 / elapsed, p95: i / 4, longest, minEdge, maxEdge };
+    return { title, active, ...(!active && elapsed < length ? {partial:true} : {}), frames, slow, elapsed, fps: frames * 1000 / elapsed, p95: i / 4, longest, minEdge, maxEdge,
+      ...(length===15000?{quick:true}:{}),...(profile?{profile,trace:trace.slice()}:{}) };
   }
-  return { start, pause, sample, result, stop() { active = false; },
+  // Early phone readings are inspectable, but only completed tests enter history.
+  return { start, pause, sample, result, finish() { active = false; }, stop() { active = false; frames=0; },
+    get profile(){return profile;},
     get active() { return active; },
-    get remaining() { return active ? Math.ceil((duration - elapsed) / 1000) : 0; } };
+    get remaining() { return active ? Math.ceil((length - elapsed) / 1000) : 0; } };
 }

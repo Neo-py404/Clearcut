@@ -1,3 +1,8 @@
+import { storyInsert } from './story-player.mjs';
+import { roundsLeft } from './rounds.mjs';
+import {skyline,tracks,storms,hasClearance,forestActor,airTarget,airHint,airAction,stormSpeaker,
+  resupply,fieldLines,relayId,villaId,collarSite} from './summit.mjs';
+import {strikeRelay} from './city-damage.mjs';
 import {renderShifts,shiftTime} from './shift-ui.mjs';
 import { places, buildingFor, berths, HOME_ID } from './map.mjs';
 import { terrainHeight,trainStops } from './island.mjs';
@@ -8,6 +13,7 @@ import { roomFor } from './habitat.mjs';
 import { raiseAlarm } from './patrol.mjs';
 import { reportIncident } from './living.mjs';
 import {ticket,gradeFor} from './dispatch-board.mjs';
+import {stationSignal,underCover} from './ridge-hut.mjs';
 
 export const roles = {
   courier: ['Pizza-Kurier','Mit Sofia die Stadt kennenlernen. Halte die Pizza warm und finde neue Kunden.','food'],
@@ -30,20 +36,31 @@ export const accepted={
   hitman:'Keine Namen im Telefon. Nur eine Stimme und der nächste Treffpunkt.'
 };
 const int=(n,limit)=>Number.isInteger(n)?Math.max(0,Math.min(limit,n)):0;
-export function restoreProfession(raw,time=Infinity,rating){
+export function restoreProfession(raw,time=Infinity,rating,loadingSave=false){
   const role=keys.includes(raw?.role) && (rating!=='friendly'||raw.role==='courier')?raw.role:null;
   const cleared=Object.fromEntries(keys.map(k=>[k,int(raw?.cleared?.[k],missions[k].length)]));
   const rank=role?cleared[role]:0;
   const completed=Object.fromEntries(keys.map(k=>[k,int(raw?.completed?.[k],9999999)]));
   const replayed=Object.fromEntries(keys.map(k=>[k,int(raw?.replayed?.[k],9999)]));
   const slot=role && (rank||replayed[role]||completed[role]) && Number.isInteger(raw?.slot) && raw.slot>=0 && raw.slot<=2?raw.slot:null;
-  const main=role && (slot!=null?boardJob(role,completed[role],slot):missions[role][rank]);
+  const storm=role&&slot==null&&raw?.stormDone!==true&&Object.hasOwn(storms,raw?.storm)&&
+    (!rating||raw.storm===(rating==='friendly'?'rescue':'strike'))?raw.storm:null;
+  // Pre-update jobs have different step coordinates. Keep the route, pay and
+  // targets of an accepted contract, then switch to the new series on finish.
+  const legacy=role==='hitman'&&slot==null&&!storm&&Object.hasOwn(oldJobs,rank)&&
+    (raw?.legacy===true||loadingSave&&raw?.edition==null);
+  const main=role && (slot!=null?boardJob(role,completed[role],slot):storm?storms[storm]:legacy?oldJobs[rank]:missions[role][rank]);
   const branch=raw?.branch===true && raw.stage>0 && branches.get(main);
-  const active=!!main && raw?.active===true && Number.isInteger(raw.stage) &&
+  const active=!!main && (raw?.storm==null||!!storm) && raw?.active===true && Number.isInteger(raw.stage) &&
     raw.stage>=0 && raw.stage<(branch||main).steps.length;
   return {role,cleared,completed,replayed,slot:active?slot:null,active,stage:active?raw.stage:0,branch:active && !!branch,
+    edition:1,legacy:active&&legacy,storm:active?storm:null,stormDone:raw?.stormDone===true,
     started:active && Number.isFinite(raw.started)?Math.min(time,Math.max(0,raw.started)):0,
-    retryAt:active && Number.isFinite(raw.retryAt) && raw.retryAt>time?Math.min(time+.45,raw.retryAt):0,
+    retryAt:active && Number.isFinite(raw.retryAt) && raw.retryAt>time?
+      Math.min(time+((branch||main).steps[raw.stage].kind==='target'?60:.45),raw.retryAt):0,
+    attempt:active?int(raw.attempt,999999):0,
+    ...(active&&main===tracks&&raw.stage>=3&&Number.isFinite(raw.beastAt)?
+      {beastAt:Math.max(0,Math.min(time,raw.beastAt))}:{}),
     mistakes:active?int(raw.mistakes,99):0,best:int(raw?.best,999999),rounds:int(raw?.rounds,9999)};
 }
 function allowed(s,k){
@@ -63,9 +80,10 @@ export function renderProfession(tools) {
   const history=missions[key]||[],n=p.cleared[key]||0;
   const ready=hasRadio(p),active=!!p.active;
   const liveSlot=active&&p.slot!=null;
+  const special=active&&p.storm;
   const stage=active?p.stage:0;
   const branch=branches.get(history[n]);
-  const current=liveSlot?boardJob(key,p.completed[key],p.slot):(p.branch&&branch)||history[n];
+  const current=liveSlot?boardJob(key,p.completed[key],p.slot):special?storms[special]:p.legacy?oldJobs[n]:(p.branch&&branch)||history[n];
   const left=current?bonusSeconds(s,current):0;
   function accept(slot){
     if(slot==null?!startContract(s):!startDispatch(s,slot)){
@@ -87,11 +105,21 @@ export function renderProfession(tools) {
     ...boardJob(key,p.completed[key],slot),slot,accept:()=>accept(slot)
   })):[];
   renderShifts(tools,{
-    key,first,n,liveSlot,active,stage,current,history,offers,roles:picks,
+    key,first,n,liveSlot,active,stage,current,history,offers,roles:picks,special,
+    extra:!active&&hasClearance(s)&&!p.stormDone?storms[s.rating==='friendly'?'rescue':'strike']:null,
+    launch(){
+      const closed=s.siteDamage?.closed?.[relayId];
+      if(closed&&s.rating==='brutal'){
+        message('Südhof gesperrt · Noch '+shiftTime(Math.max(0,Math.ceil(closed.until-s.time))));
+        return;
+      }
+      if(!startStorm(s)){message(blockedBy(s)||'Beende zuerst den aktuellen Einsatz.');return;}
+      changed();close();
+    },
     title:roles[key]?.[0],total:history.length,size:firstShiftSize,finished:!current,
     arc:shiftTitle,season:n<firstShiftSize?1:2,episode:n%firstShiftSize+1,
     best:p.best,rank:gradeFor(p.completed[key]||0),radioCount:p.completed[key]||0,
-    who:supervisors[key],branch:!liveSlot&&!stage?branch:null,goal:active?professionGoal(s):null,
+    who:special?stormSpeaker:supervisors[key],branch:!liveSlot&&!special&&!stage?branch:null,goal:active?professionGoal(s):null,
     eligible:!p.mistakes&&left>0,left,bonus:current?bonusPay(current):0,
     block:blockedBy(s),accept:()=>accept(null),
     stop(){
@@ -141,6 +169,12 @@ function train(from,to){
 }
 const mission=(title,story,pay,...steps)=>({title,story,pay,steps});
 
+const oldJobs={
+  0:mission('Roter Faden','Ein Bandenmitglied trägt die rote Jacke. Verwechsle niemanden.',66,take('dealer','Auftragsfoto holen'),target('harbor','Viktor'),quiet('hide','Verfolger abschütteln')),
+  2:mission('Kleingeld','Ein Erpresser lauert am Kiosk.',84,inspect('cafe','Hinweis abholen'),target('tea-kiosk','Bernd'),quiet('garden','Spuren verwischen'))
+};
+export const specialBriefs=[...Object.values(oldJobs),...Object.values(storms)];
+
 export const missions={
   courier:[
     mission('Noch warm','Die erste Schachtel ist für Lu. Fahr damit zum Kanal.',28,take('pizzeria','Margherita abholen'),drop('delivery','Lu die Pizza übergeben')),
@@ -185,12 +219,12 @@ export const missions={
     mission('Blaulicht','Die Hafenbande ist zurück. Koordiniere den Einsatz.',204,inspect('harbor','Hafenmeister befragen'),drive('quay-office','Spur verfolgen'),rescue('courier','Geisel helfen'),suspect('hide','Fahrer stellen'),suspect('dealer','Anführer festnehmen'),drop('police','Fall abschliessen'))
   ],
   hitman:[
-    mission('Roter Faden','Ein Bandenmitglied trägt die rote Jacke. Verwechsle niemanden.',66,take('dealer','Auftragsfoto holen'),target('harbor','Viktor'),quiet('hide','Verfolger abschütteln')),
+    skyline,
     mission('Kalte Pizza','Die Bande bedroht die Pizzeria. Sofia hat einen Namen.',79,inspect('pizzeria','Sofia befragen'),target('market','Rico'),quiet('garage','Kira Bericht erstatten')),
-    mission('Kleingeld','Ein Erpresser lauert am Kiosk.',84,inspect('cafe','Hinweis abholen'),target('tea-kiosk','Bernd'),quiet('garden','Spuren verwischen')),
+    tracks,
     mission('Letzter Zug','Ein Kurier wartet auf den letzten Zug.',101,drive('station','Zum Nordbahnhof fahren'),target('cinema','Vito'),quiet('park','Am Teich untertauchen')),
     mission('Schwarzer Regen','Am Ufer treffen sich zwei Rivalen.',118,inspect('shipyard','Foto abgleichen'),target('flea-market','Lenn'),target('pier','Nico Grau'),quiet('beach','Anruf bestätigen')),
-    mission('Fernblick','Nela hat ein Präzisionsgewehr. Teste das Visier auf freier Strecke.',133,take('dealer','Präzisionsauftrag abholen'),target('sports','Falk',32),quiet('park','Im Park warten')),
+    mission('Fernblick','Nela hat eine Sniper. Teste das Visier auf freier Strecke.',133,take('dealer','Präzisionsauftrag abholen'),target('sports','Falk',32),quiet('park','Im Park warten')),
     mission('Adlerhöhe','Ein Schmugglerboss tritt zum Trinken auf seinen Balkon. Halte mindestens 95 m Abstand.',154,inspect('ridge','Aussichtspunkt erreichen'),target('villa','Silvio',95),quiet('pass','Zum Pass zurückziehen')),
     mission('Die zweite Uhr','Ein Doppelgänger am Strand warnt den Boss.',168,inspect('beach','Uhren vergleichen'),target('shipyard','Renzo',28),quiet('restaurant','Im Lokal melden')),
     mission('König der Kurven','Jemand verkauft die Pläne für die Rennstrecke.',185,drive('time-trial','Zur Startlinie fahren'),target('trial-east','Jonas'),target('trial-west','Eli'),quiet('trial-finish','Am Ziel aussteigen')),
@@ -241,7 +275,8 @@ const bonusPay=m=>Math.ceil(m.pay*.15);
 const bonusSeconds=(s,m)=>Math.max(0,Math.ceil(timeLimit(m)-(s.profession.stage?s.time-s.profession.started:0)));
 function resetContract(p){
   p.slot=null;
-  Object.assign(p,{active:false,stage:0,branch:false,started:0,mistakes:0,retryAt:0});
+  delete p.beastAt;
+  Object.assign(p,{active:false,stage:0,branch:false,started:0,mistakes:0,retryAt:0,attempt:0,storm:null,legacy:false});
 }
 function blockedBy(s){
   if(s.pizzaTarget||s.courierTarget)return 'Schliesse zuerst deine Lieferung ab.';
@@ -260,6 +295,17 @@ export function startContract(s){
   s.journal.waypoint=null;
   s.events.push({type:'subtitle',speaker:supervisors[p.role],text:missions[p.role][p.cleared[p.role]].story});
   s.events.push({type:'notification',text:'Zeitbonus ab dem ersten Halt · '+professionGoal(s).name});
+  return true;
+}
+export function startStorm(s){
+  const p=s.profession;
+  if(!hasClearance(s)||p.active||p.stormDone||!allowed(s,p.role)||s.film.scene==='profession'||blockedBy(s))return false;
+  if(s.rating==='brutal'&&s.siteDamage?.closed?.[relayId])return false;
+  resetContract(p);
+  p.active=true;
+  p.storm=s.rating==='friendly'?'rescue':'strike';
+  s.journal.waypoint=null;s.saveDue=true;
+  s.events.push({type:'subtitle',speaker:stormSpeaker,text:storms[p.storm].story});
   return true;
 }
 const hasRadio=p=>!!(p?.role && (p.cleared[p.role]||p.replayed[p.role]||p.completed[p.role]));
@@ -284,26 +330,35 @@ function current(s){
     if(!mission?.steps[p.stage])return null;
     return {p,rank:Math.min(11,1+Math.floor(serial/3)),serial:'f'+serial+'-'+p.slot,mission,task:mission.steps[p.stage]};
   }
-  const rank=p.cleared[p.role], main=missions[p.role][rank];
+  if(p.storm){
+    const mission=storms[p.storm];
+    if(p.storm!==(s.rating==='friendly'?'rescue':'strike')||!mission?.steps[p.stage])return null;
+    return {p,rank:1,serial:'storm',mission,task:mission.steps[p.stage]};
+  }
+  const rank=p.cleared[p.role], main=p.legacy?oldJobs[rank]:missions[p.role][rank];
   const mission=p.branch && branches.get(main) || main;
   if(!mission?.steps[p.stage])return null;
   return {p,rank,mission,task:mission.steps[p.stage]};
 }
-const actorId=({p,rank,serial})=>'brief-'+p.role+'-'+(serial??rank)+'-'+p.stage;
+const actorId=({p,rank,serial})=>'brief-'+p.role+'-'+(serial??rank)+'-'+p.stage+(p.attempt?'-'+p.attempt:'');
 const aircraft=s=>['plane','helicopter'].includes(s.rideType);
 const driving=s=>s.inCar && !aircraft(s) && !['boat','skate'].includes(s.rideType);
 function hint(s,c){
   const t=c.task;
+  if(t.air)return airHint(s,t);
   if(t.kind==='train')return s.stars?'Erst Fahndung loswerden':s.onTrain?'Ausstieg '+t.arrival.title:'Als Fahrgast einsteigen';
   if(t.kind==='signal')return s.interior===HOME_ID?'Wohnung 101 · Tisch':'Zu Hause oder im Büro';
   if(t.kind==='target'){
+    if(c.p.retryAt>s.time)return 'Neuer Versuch in '+Math.ceil(c.p.retryAt-s.time)+' s';
     const down=s.down?.[actorId(c)];
     if(down)return 'Neuer Versuch in '+Math.max(1,Math.ceil(down.until+8-s.time))+' s';
-    if(t.range)return !s.life.sniper?'Präzisionsgewehr bei Nela':'Visier ab '+t.range+' m';
-    if(!s.life.ammo)return 'Munition bei Nela';
+    if(t.tycoon)return s.life.item!=='sniper'?'Sniper wählen':s.scoped?'Goldene Krawatte':'6× antippen';
+    if(t.range)return !s.life.sniper?'Sniper bei Nela':'Visier ab '+t.range+' m';
+    if(!roundsLeft(s))return 'Munition bei Nela';
   }
   if(t.kind==='fly')return !s.inCar||!aircraft(s)?'Flugzeug oder Heli':'Mind. 10 m Höhe';
   if(t.kind==='drive')return !driving(s)?'Auto oder Rad':'Am Ziel anhalten';
+  if(t.at==='refuge-stone'&&s.stars)return underCover(s)?'Funkgerät':'Rotes Dach';
   if(t.kind==='quiet' && s.stars)return 'Erst Fahndung loswerden';
   if(s.inCar && Math.hypot(t.x-s.x,t.z-s.z)<15)return 'Aussteigen';
   return '';
@@ -317,11 +372,17 @@ export function workRoute(s){
 export function professionGoal(s){
   const c=current(s);if(!c)return null;
   const {p,task,mission}=c;
-  const label=(p.stage+1)+'/'+mission.steps.length+' · '+task.label;
+  const supply=resupply(s,c);
+  if(supply)return {...supply,id:'contract:resupply:'+p.stage};
   const extra=hint(s,c);
   const left=p.stage && !p.mistakes && bonusSeconds(s,mission);
-  const stop=s.onTrain&&task.kind==='train'?task.arrival:task;
+  const stop=task.air?airTarget(s,task):task.clue==='beacon'?{...task,...collarSite(s)}:
+    s.onTrain&&task.kind==='train'?task.arrival:task;
+  const shelter=task.at==='refuge-stone';
+  const label=(p.stage+1)+'/'+mission.steps.length+' · '+task.label;
   return {x:stop.x,z:stop.z,id:'contract:'+p.role+':'+(c.serial??c.rank)+':'+p.stage,name:stop.name,computer:task.kind==='signal',
+    ...(task.air?{air:task.air}:{}),...(task.tycoon?{balcony:true,lookout:skyline.steps[0]}:{}),
+    ...(task.beast?{beast:true}:{}),...(shelter?{shelter:true}:{}),
     progress:left?'Bonus '+shiftTime(left):'',label:extra?label+' · '+extra:label};
 }
 export function professionAction(s){
@@ -329,8 +390,14 @@ export function professionAction(s){
   if(!c||s.interior||s.onRoof||s.swimming||s.seat||s.climb||s.onTrain||s.busRide||s.jumpAge||s.wheelUntil>s.time||
     s.knockedAt!=null||s.construction?.operating||s.plunge)return null;
   const {p,task,mission,rank}=c;
+  if(resupply(s,c))return null;
+  if(task.air){
+    const operation=airAction(s,task);
+    return operation?{...professionGoal(s),...operation}:null;
+  }
   if(task.kind==='target'||task.kind==='signal'||task.kind==='train')return null;
-  const dist=Math.hypot(s.x-task.x,s.z-task.z);
+  const point=task.clue==='beacon'?collarSite(s):task;
+  const dist=Math.hypot(s.x-point.x,s.z-point.z);
   if(dist>(task.kind==='fly'?60:task.kind==='drive'?17:task.at==='pier'?8:3.75))return null;
   const a={...professionGoal(s),label:task.label,detail:mission.title+' · '+(p.stage+1)+'/'+mission.steps.length};
   if(task.kind==='drive'||task.kind==='fly'){
@@ -338,7 +405,11 @@ export function professionAction(s){
     if(task.kind==='fly' && (!aircraft(s)||!(s.altitude>=10)))return null;
     if(task.kind==='drive' && (!driving(s)||Math.abs(s.speed)>2))return null;
   } else if(s.inCar)return null;
-  if(task.kind==='quiet' && s.stars>0)return {...a,disabled:true,detail:'Verfolger abschütteln · '+s.stars+' Sterne'};
+  if(a.shelter){
+    if(s.stars>0)return {...a,...stationSignal(s)};
+    return {...a,label:'Kira anrufen',detail:'Funkgerät · 3/3'};
+  }
+  if(task.kind==='quiet' && s.stars>0)return {...a,disabled:true,detail:'Verfolger abschütteln · '+s.stars+(s.stars===1?' Stern':' Sterne')};
   if(!p.stage && branches.has(mission))a.alternate={...a,id:a.id+':extra',
     label:(branches.get(mission).choice||(p.role==='courier'?'Mit Eistee':'Mit Beleg'))+' · $'+branches.get(mission).pay};
   if(['timing','arrest','rescue'].includes(task.kind)){
@@ -356,11 +427,23 @@ function finishStep(s,c){
   if(!p.stage)p.started=s.time;
   p.stage++;
   p.retryAt=0;
+  p.attempt=0;
   s.journal.waypoint=null;
   s.saveDue=true;
   s.gesture={pose:({take:'collect',drop:'handover',inspect:'survey',rescue:'resuscitate',arrest:'cuff',theft:'pry',timing:'wind'})[task.kind]||'nod',at:s.time};
   if(p.stage>=mission.steps.length){
+    if(mission===tracks){s.passUntil=s.time+60;s.gesture.pose='handover';}
     const bonus=bonusSeconds(s,mission)>0 && p.mistakes===0?bonusPay(mission):0;
+    if(p.storm){
+      s.events.push({type:'subtitle',speaker:stormSpeaker,text:fieldLines[p.storm]});
+      p.stormDone=true;
+      resetContract(p);
+      p.best=Math.max(p.best,mission.pay+bonus);
+      s.money+=mission.pay+bonus;
+      s.events.push({type:'notification',receipt:{pay:mission.pay,bonus,radio:false,unlock:'Sturmvogel'},
+        text:mission.title+' · Geschafft! +$'+(mission.pay+bonus)});
+      return;
+    }
     const radio=p.slot!=null;
     if(radio)p.completed[p.role]++;
     else p.cleared[p.role]++;
@@ -378,8 +461,17 @@ function finishStep(s,c){
         !radio&&p.cleared[p.role]===1?'Funk frei':''};
     s.events.push({type:'notification',receipt,text:mission.title+' geschafft. +$'+mission.pay+
       (bonus?' und $'+bonus+' Zeitbonus.':'.')+tip});
+    if(!radio&&rank===0&&!p.stormDone&&s.film?.scene!=='pay')s.events.push({type:'notification',text:'Kira hat einen Sonderflug für dich · Handy → Beruf → Sturmvogel'});
     if(!radio&&!next)s.events.push({type:'subtitle',speaker:'Milo',text:endOfShift[p.role]});
-  }else s.events.push({type:'notification',text:task.kind==='signal'?'Signal verbunden':professionGoal(s).label});
+  }else if(!mission.art)s.events.push({type:'notification',text:task.kind==='signal'?'Signal verbunden':professionGoal(s).label});
+  if(mission===skyline){
+    if(task.at==='refuge-stone'){
+      s.gesture={pose:'receiver',at:s.time};
+      s.stationCallUntil=s.time+3.6;
+    }
+    const text=task.tycoon?fieldLines.shelter:task.clue==='scope'?fieldLines.balcony:fieldLines.safe;
+    s.events.push({type:'subtitle',speaker:stormSpeaker,text});
+  }
 }
 export function doContract(s,id){
   const action=professionAction(s),c=current(s);
@@ -396,8 +488,32 @@ export function doContract(s,id){
     s.events.push({type:'notification',text:'Knapp daneben. Warte auf die goldene Zone.'});
     return false;
   }
+  if(action.radio){
+    c.p.retryAt=s.time+.41;
+    s.attentionFadesAt=Math.min(s.attentionFadesAt,s.time+.18);
+    s.gesture={pose:'receiver',at:s.time};
+    s.events.push({type:'notification',text:s.stars>1?'Signal empfangen · Noch '+(s.stars-1)+'×':'Kira ist auf Empfang.'});
+    s.saveDue=true;
+    return true;
+  }
+  if(c.task.air==='drop'){
+    if(c.p.storm==='strike'&&!strikeRelay(s))return false;
+    s.stormDrop={at:s.time,x:s.x,z:s.z,altitude:s.altitude,rescue:c.p.storm==='rescue'};
+  }
   finishStep(s,c);
+  if(c.task.clue==='whistle')storyInsert(s,'tracker');
+  if(c.task.clue==='case')storyInsert(s,'airstrip');
+  if(c.task.clue==='scope'||c.task.clue==='whistle'){
+    const next=c.mission.steps[c.p.stage];
+    s.heading=Math.atan2(next.x-s.x,next.z-s.z);
+    s.summitLook={at:s.time,balcony:!!next.tycoon};
+  }
   return true;
+}
+export function updateContract(s){
+  if(!s.profession?.active||!s.profession.storm||!s.inCar||s.rideType!=='helicopter'||s.altitude<12||s.parked?.damage>=100)return;
+  const c=current(s);
+  if(c?.task.air==='launch')finishStep(s,c);
 }
 // External steps are completed only by the actual game action, never by
 // tapping a waypoint outside the building or near a railway station.
@@ -438,21 +554,22 @@ export function professionActors(s){
   const c=current(s);
   if(!c||s.interior)return [];
   const {p,rank,task}=c;
-  if(!['rescue','arrest','target','drop','inspect'].includes(task.kind))return [];
+  if(task.clue||resupply(s,c)||!['rescue','arrest','target','drop','inspect'].includes(task.kind))return [];
   const mark=task.kind==='target',balcony=mark && task.at==='villa';
   const distance=Math.hypot(task.x-s.x,task.z-s.z);
   if(distance>(mark?196:50))return [];
   const x=task.x+(balcony?Math.sin(s.time*.49)*.39:.57),z=task.z+(balcony?-.25:.31);
   const id=actorId(c);
-  if(s.down?.[id])return [];
+  if(s.down?.[id]||mark&&p.retryAt>s.time)return [];
+  if(task.beast)return [forestActor(s,task,id)];
   const kind=task.kind==='arrest'?'suspect':mark?'target':'resident';
   const contact=task.target || (p.role==='courier' && !rank?'Lu':task.at==='pizzeria'?'Sofia':
     ['Ari','Nora','Dario','Lena','Miro','Liv'][(rank+p.stage)%6]);
   return [{id,x,z,heading:balcony?Math.PI:Math.atan2(s.x-x,s.z-z),kind:'adult',name:contact,
     role:mark?'Zielperson':kind==='suspect'?'Verdächtiger':'Auftrag',adult:true,visible:true,contractKind:kind,
-    storyActor:!mark,variant:mark?4:rank+2,pose:balcony?'sip':task.kind==='rescue'?'kneel':kind==='suspect'?'surrender':'wave',
-    y:balcony?buildingFor('b:land:adler:4').baseY+buildingFor('b:land:adler:4').h*.45+.27:terrainHeight(x,z)+.12,
-    emotion:mark?'angry':'neutral',emotionAge:0}];
+    storyActor:!mark,tycoon:!!task.tycoon,variant:mark?4:rank+2,pose:balcony?'sip':task.kind==='rescue'?'kneel':kind==='suspect'?'surrender':'wave',
+    y:balcony?buildingFor(villaId).baseY+buildingFor(villaId).h*.45+.27:terrainHeight(x,z)+.12,
+    emotion:mark&&!task.tycoon?'angry':'neutral',emotionAge:0}];
 }
 export function contractHit(s,actor){
   const c=current(s);
@@ -461,9 +578,17 @@ export function contractHit(s,actor){
   const d=Math.hypot(s.x-actor.x,s.z-actor.z);
   if(c.task.range && (d<c.task.range||s.life.item!=='sniper'||!s.scoped)){
     c.p.mistakes=Math.min(99,c.p.mistakes+1);
+    // The medical system owns the prior casualty until treatment. A blocked
+    // ambulance must not lock the contract or silently despawn its patient.
+    c.p.attempt=(c.p.attempt+1)%1000000;
+    c.p.retryAt=s.time+60;
     s.saveDue=true;
     return false;
   }
   finishStep(s,c);
+  if(actor.beast){
+    c.p.beastAt=s.time;
+    s.beastFall={x:actor.x,z:actor.z,y:actor.y,heading:actor.heading,at:s.time};
+  }
   return true;
 }

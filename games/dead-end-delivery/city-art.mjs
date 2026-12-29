@@ -1,11 +1,13 @@
 import { APARTMENT_IDS, BLOCK, HOME_ID, berths, buildingFor, civicSites, cityRoadWidth, districtFor, gardenWalk, greenJunction, greenLink, isCityFringe, propsFor, publicSpaceFor, shopTrade as tradeFor, waterways } from './map.mjs';
 import { highStreet } from './high-street.mjs';
 import { portals, bookShelf } from './premises.mjs';
+import { curbInlet } from './underworks.mjs';
 import { canopy, lathe } from './canopy.mjs';
 import {hillsidePlot, terrainHeight} from './island.mjs';
 
 // Static scenery shares the block's vertex-colour batch. Each silhouette survives
 // the distance cut, small lettering and surface details only appear up close.
+import {auditorium,aisle,cinemaSeat} from './projection.mjs';
 const ink = 0x30344c, cream = 0xffe4b6, rust = 0xb85647, gold = 0xffbb4d;
 const sea = 0x27818b, mint = 0x92d6be, teal = 0x286270, steel = 0x7c91a0;
 const accents = [0x9a6277, 0xcd6550, 0x397485, 0x729458, 0x526693, 0x9e614f];
@@ -641,13 +643,14 @@ export function drawStreetDetails(g,cx,cz,detail) {
   for (const p of portals) if ((p.id==='sewer' || p.id==='outfall') && here(p)) hatch(g,p,detail);
   if (!detail) return;
   // Recessed curb inlets along the downhill edge of a paved segment.
-  const width=cityRoadWidth(cx,cz,true);
-  if(width && !isCityFringe(cx,cz) && cz>-6 && cz<6) {
-    const x=cx*BLOCK+14,z=cz*BLOCK+width/2-.42;
+  const lid=curbInlet(cx,cz);
+  if(lid) {
+    const {x,z}=lid;
     g.floor(x,.036,z,1.52,.68,0x767483);
     g.floor(x,.043,z,1.39,.58,0x292635);
     for(let i=-3;i<=3;i++) g.floor(x+i*.18,.048,z,.07,.6,0x646476);
     panel(g,x,.07,z+.43,1.52,.085,ink);
+    for(const side of [-1,1])g.floor(x+side*.73,.052,z,.11,.6,0x58d9c9);
   }
   const props = propsFor(cx,cz);
   for (const id of Object.values(civicSites)) {
@@ -1546,6 +1549,8 @@ export function drawRoomDetails(g, room) {
     panel(g, 0, 1.03, back - 0.04, 1.64, 1.04, ink);
     panel(g, 0, 1.1, back - 0.05, 1.5, 0.9, cream);
     wallPrint(g, back, style);
+  } else if(kind==='cinema'){
+    aisle(g,w,d);
   } else if (industrial) {
     for (const s of [-1, 1]) g.floor(s * 2.9, 0.016, 0, 0.12, d, gold);
   } else {
@@ -1638,6 +1643,7 @@ export function drawRoomDetails(g, room) {
           0.16, 0.31 - Math.abs(i - 1) * 0.047, teal);
         break;
       case 'chair':
+        if(kind==='cinema'){cinemaSeat(g,x,z,w,d,h);break;}
         g.box(x, h, z + (f.heading ? 1 : -1) * d * 0.41, w, 0.58, 0.14, color);
         if(compact)g.floor(x,h+.012,z,w*.89,d*.72,cream);
         else g.box(x, h, z, w * 0.89, 0.055, d * 0.72, cream);
@@ -1718,10 +1724,11 @@ export function drawRoomDetails(g, room) {
         }
         break;
       case 'screen':
-        panel(g, x, 0.24, face, w * 0.93, h - 0.44, 0xffad74, 0x70578f);
-        panel(g, x, 0.59, face - 0.02, 1.23, 1.23, gold);
-        for (let i = 0; i < 29; i++) panel(g, x + (i - 14) * w * 0.03, 0.24, face - 0.05, w * 0.03,
-          0.32 + i * 11 % 7 * 0.09, ink);
+        auditorium(g,x,face,w);
+        // The fallback skyline stays behind the widest projected image.
+        panel(g,x,1.12,face-.114,7.67,3.17,0xffad74,0x70578f);
+        panel(g,x,2.27,face-.115,1.31,1.18,gold);
+        for(let i=0;i<25;i++)panel(g,x+(i-12)*.304,1.12,face-.116,.307,.33+i*11%8*.16,ink);
         break;
       case 'arcade':
       case 'ticket':

@@ -379,6 +379,56 @@
 .mission-lead:has(.shift-art) .mission-copy strong { max-width:74%; }
 .mission-copy .order-strip { margin:5px 0 0; }
 .mission-arrow { color:#fff5e1; font-size:1.55rem; text-shadow:0 1px 5px #000; }
+/* Single, paused objective on the phone during custody and the A7 escape. */
+.mission-brief { background:linear-gradient(155deg,#293956,#18223c 77%); border:1px solid #526683; border-radius:15px; overflow:hidden; margin-bottom:10px; }
+#menu .brief-art { display:block; width:100%; height:auto; image-rendering:pixelated; }
+.brief-meta,.brief-actions,.brief-title { display:flex; gap:8px; align-items:center; padding:0 13px; }
+.brief-meta { flex-wrap:wrap; justify-content:space-between; margin-top:13px; font-size:.85rem; font-weight:800; color:#ffda93; line-height:1.3; }
+.brief-meta b { color:#78f5d0; font-variant-numeric:tabular-nums; }
+.brief-meta .urgent { color:#ffab97; }
+.brief-title { margin-top:9px; color:#fff4df; font-size:1.2rem; line-height:1.2; text-wrap:balance; }
+#menu .mission-brief p { margin:5px 13px 0; line-height:1.4; color:#cfdbef; font-size:.94rem; text-wrap:pretty; }
+.brief-route { display:flex; gap:10px; margin:16px 12px 0; padding:0; list-style:none; }
+.brief-route li { position:relative; display:grid; gap:7px; justify-items:center; flex:1; min-width:0; text-align:center; font-size:.78rem; font-weight:700; line-height:1.1; color:#b9c6db; }
+.brief-route li:not(:last-child)::after { content:''; width:6px; height:6px; border:solid #8d9cb4; border-width:2px 2px 0 0; position:absolute; right:-8px; top:16px; transform:rotate(45deg); }
+#menu .brief-route .work-icon { width:40px; height:40px; padding:5px; border-radius:10px; background:#10182d; }
+#menu .brief-route [aria-current] { color:#82ffda; }
+#menu .brief-route [aria-current] .work-icon { background:#184747; box-shadow:0 0 0 2px #68e9c8; }
+.brief-route .done::before { content:'✓'; position:absolute; top:-4px; left:calc(50% + 8px); padding:2px 4px; font-size:11px; font-weight:900; color:#0c3034; background:#82ffda; border-radius:50%; }
+.brief-actions { margin:17px 0 13px; }
+.brief-actions.story-actions { padding:0; margin:0 0 9px; }
+#menu .brief-actions button { flex:1; min-height:46px; padding:7px; }
+#menu .brief-notice { border-left:3px solid #ffca68; color:#ffdf9e; font-weight:700; padding:4px 10px; margin:0 0 10px; }
+@media(max-width:420px),(max-height:520px) {
+  .brief-route { margin:11px 8px 0; gap:5px; }
+  .brief-route li { font-size:.71rem; }
+  .brief-route li:not(:last-child)::after { top:14px; right:-5px; width:5px; height:5px; }
+  #menu .brief-route .work-icon { width:34px; height:34px; }
+  .brief-title { font-size:1.05rem; }
+  .brief-meta { font-size:.8rem; }
+  .brief-actions { margin:11px 0; }
+}
+@media(max-height:520px) {
+  #menu .brief-art { display:none; }
+  .brief-meta { margin-top:8px; }
+  .brief-title { margin-top:5px; }
+  .brief-actions { margin-block:9px; }
+}
+@media(max-width:345px) and (max-height:610px) {
+  #menu .brief-art { display:none; }
+}
+@media(max-height:379px) {
+  #menu[data-kind=missions]:has(.mission-brief) .status-strip { display:none; }
+  #menu[data-kind=missions]:has(.mission-brief) .phone-bar { padding-block:4px; }
+  #menu .brief-notice { margin:0 0 4px; padding:0 8px; font-size:.8rem; }
+  .mission-brief { display:grid; grid-template-columns:1fr 140px; margin-bottom:4px; }
+  .brief-meta { grid-column:1/-1; }
+  .brief-title,.mission-brief p { grid-column:1; }
+  #menu .mission-brief p { margin:4px 7px 9px 13px; line-height:1.25; font-size:.84rem; }
+  .mission-brief .brief-actions { grid-column:2; grid-row:2/4; padding:0 9px 0 0; flex-direction:column; }
+  #menu .mission-brief .brief-actions button { width:100%; font-size:.86rem; }
+  .brief-route { display:none; }
+}
 .mission-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:1px 0 10px; }
 #menu .mission-tile {
   font-size:.95rem; color:#fff4dc; min-width:0; min-height:66px; padding:7px 8px; text-align:left;
@@ -619,6 +669,15 @@ summary.duty-heading::after {
 
 
 /* The route preview keeps the destination fixed while comparing fares. */
+#menu .list-row[data-taxi] { border-radius:12px; margin:10px 0; padding:12px; border:1px solid #526683; background:#21314b; }
+#menu .list-row[data-taxi=mission] { border-color:#618c99; background:#183449; }
+#menu .list-row[data-taxi] small { display:flex; align-items:center; gap:5px; color:#81f2cf; font-weight:800; margin-bottom:5px; }
+#menu .list-row[data-taxi] small .icon { width:16px; height:16px; }
+#menu .list-row[data-taxi] button { min-height:44px; }
+@media(max-width:490px) {
+  #menu .list-row[data-taxi] { flex-direction:column; align-items:stretch; }
+  #menu .list-row[data-taxi] > div { flex:auto; }
+}
 .job-go { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:9px; align-items:start; }
 #menu .job-travel { min-height:50px; font-size:.96rem; padding-inline:12px; justify-content:center; }
 .trip-app { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }

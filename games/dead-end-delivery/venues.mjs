@@ -1,3 +1,4 @@
+import { films, showing, keepPlace, cuePlace } from './screenings.mjs';
 import { places, buildingFor } from './map.mjs';
 import { activitySummary } from './activities.mjs';
 
@@ -15,7 +16,7 @@ export function venueFor(state) {
   if (state.inCar || state.swimming || state.onRoof || state.climb || state.altitude > 2) return null;
   const id = state.interior ? buildingFor(state.interior)?.kind :
     destinations.find(p => Math.hypot(p.x - state.x, p.z - state.z) <= (p.id === 'sports' ? 15 : 9))?.id;
-  return Object.hasOwn(programme, id) ? { id, label: programme[id][0] } : null;
+  return Object.hasOwn(programme,id) ? {id,label:id==='cinema'?'Film ansehen':programme[id][0]} : null;
 }
 
 export function createVenues(saved) {
@@ -185,7 +186,8 @@ const pick = n => Math.floor(Math.random()*n);
 export function mountVenue(container, state, { complete, close, routeFilm }) {
   const venue = venueFor(state);
   if (!venue) return () => {};
-  const { id, label } = venue;
+  const { id } = venue;
+  const [label]=programme[id];
   const [, speaker, instructions] = programme[id];
   const record = state.venues[id];
   const film = id === 'cinema', race = id === 'arcade', jump = id === 'gym' || id === 'sports';
@@ -203,7 +205,7 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
     return node;
   }
   const header = add('div','head');
-  add('strong','title', encore ? 'Strandkino · Zugabe' : label, header);
+  const title=add('strong','title',film?'Heute im Lichtspielhaus':label,header);
   const score = add('span','score',film ? record.wins + '× gesehen' : 'Rekord ' + record.best, header);
   function updateScore(text) {
     if (score.textContent !== text) score.textContent = text;
@@ -220,11 +222,19 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
   quit.type = 'button';
   let frame, previous, running = false, disposed = false, buttons = [];
   let projection;
+  function releaseFilm(){
+    if(!projection)return;
+    keepPlace(state.city,showing(state.city),projection);
+    projection.onerror=projection.onended=projection.ontimeupdate=projection.onloadedmetadata=null;
+    projection.pause();
+    projection.removeAttribute('src');
+    projection.load();
+  }
   let t, round, elapsed, points, lane, target, hazard, zone, width, flight, takeoff, metres, order, served;
   function dispose() {
     if (disposed) return;
     disposed = true;
-    if(projection) {projection.pause(); projection.removeAttribute('src'); projection.load();}
+    releaseFilm();
     cancelAnimationFrame(frame);
     root.removeEventListener('keydown', key);
     root.remove();
@@ -325,6 +335,7 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
     lane = 1;
     nextRound();
     if (film) {
+      title.textContent=encore?'Strandkino · Zugabe':label;
       actions(['Pause'], () => {
         running = !running;
         buttons[0].textContent = running ? 'Pause' : 'Weiter';
@@ -391,35 +402,65 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
   else if (race) draw.race(0,1,0,2,.25);
   else if (jump) draw.jump(0,53,100,20,0,0);
   else draw.table(0,[0,1,2],drinks);
-  actions([film ? 'Film ab' : 'Start'],start);
-  if(film) {
-    const movie=add('button','action','Caminandes · 2:26',controls);
-    movie.type='button';
-    movie.onclick=()=>{
-      controls.replaceChildren();
-      buttons=[];
+  if(!film)actions(['Start'],start);
+  else {
+    function programmeList(){
+      if(disposed)return;
+      if(projection){
+        releaseFilm();
+        projection.replaceWith(canvas);
+        projection=null;
+        root.classList.remove('projecting');
+      }
+      title.textContent='Heute im Lichtspielhaus';
+      score.textContent=record.wins+'× gesehen';
+      status.textContent=encore?'Als Zugabe · Minas Strandkino':'Im Vorprogramm · '+label;
+      actions([...films.map(f=>f.button),'Vorfilm · 0:20'],i=>films[i]?screenFilm(films[i]):start());
+      buttons[films.indexOf(showing(state.city))].setAttribute('aria-current','true');
+    }
+    function screenFilm(f){
+      if(disposed)return;
+      if(state.city)state.city.cinemaFilm=f.id;
       const video=projection=document.createElement('video');
-      video.controls=true;
-      video.playsInline=true;
+      root.classList.add('projecting');
+      video.controls=video.playsInline=true;
       video.className='cinema-film';
-      video.setAttribute('aria-label','Caminandes · Gran Dillama');
-      video.src='./assets/gran-dillama.mp4';
+      video.setAttribute('aria-label',f.title);
+      video.src='./assets/'+f.file;
       routeFilm?.(video);
       canvas.replaceWith(video);
-      header.querySelector('strong').textContent='Caminandes · Gran Dillama';
-      status.textContent='© Blender Foundation · (CC) caminandes.com · CC BY-SA 3.0 · Bild und Ton für Tablets komprimiert';
+      title.textContent=f.title;
+      status.textContent=f.credit+' · Bild und Ton komprimiert';
+      score.textContent=f.display;
+      actions(['Programm'],programmeList);
       const credit=add('a','credit','Lizenz',controls);
-      credit.href='https://creativecommons.org/licenses/by-sa/3.0/';
-      credit.target='_blank'; credit.rel='noopener';
-      video.addEventListener('loadedmetadata',()=>{
-        const last=state.city?.filmTime||0;
-        if(last>1 && last<video.duration-1) video.currentTime=last;
-      });
-      video.ontimeupdate=()=>{ if(state.city && !disposed) state.city.filmTime=Math.floor(video.currentTime); };
-      video.onended=()=>{if(disposed)return; if(state.city) state.city.filmTime=0; points=0;finish(true,'Der Abspann läuft. Bis zur nächsten Vorstellung!');};
-      video.onerror=()=>{if(!disposed)status.textContent='Film nicht verfügbar. Versuche es mit dem kurzen Vorfilm.';};
-      video.play().catch(()=>{if(!disposed)score.textContent='▶ zum Abspielen';});
-    };
+      credit.href='https://creativecommons.org/licenses/'+f.license+'/';
+      const source=add('a','credit','Original',controls);
+      source.href=f.source;
+      for(const link of [credit,source]){
+        link.target='_blank';
+        link.rel='noopener';
+      }
+      video.onloadedmetadata=()=>{
+        if(video!==projection||disposed)return;
+        cuePlace(state.city,f,video);
+        video.ontimeupdate=()=>{if(!video.seeking)keepPlace(state.city,f,video);};
+      };
+      video.onended=()=>{
+        if(disposed)return;
+        if(state.city)state.city[f.bookmark]=0;
+        points=0;
+        finish(true,'Der Abspann läuft. Bis zur nächsten Vorstellung!');
+      };
+      video.onerror=()=>{
+        if(disposed)return;
+        status.textContent='Dieses Video lässt sich gerade nicht laden. Im Programm läuft auch ein Vorfilm.';
+        actions(['Programm','Vorfilm'],i=>{programmeList();if(i===1)start();});
+      };
+      video.play().catch(()=>{if(!disposed&&video===projection)score.textContent='▶ zum Abspielen';});
+    }
+    if(state.interior)screenFilm(showing(state.city));
+    else programmeList();
   }
   return dispose;
 }

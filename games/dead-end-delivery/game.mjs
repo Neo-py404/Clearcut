@@ -1,12 +1,16 @@
+import { injuryCaption } from './injuries.mjs';
 import { createGameSession, bindStudyReturn } from '../shared/session.mjs';
 import { worldChooser, worldName, difficultyOf } from './world-slots.mjs';
 import { createTitleShow } from './title-show.mjs';
 import { createGameVoice } from './voice-player.mjs';
 import { connectStick } from '../shared/touch-stick.mjs';
 import { footAxes, scaleFootStick, walkInView, wrapView } from './on-foot.mjs';
-import { storyPlayer, dispatchPlayer, isEpilogue } from './story-player.mjs';
+import { storyPlayer, storyInsert, dispatchPlayer, isEpilogue } from './story-player.mjs';
 import { cuffTiming, slipCuffs } from './arrest.mjs';
-import { configureCuts, interruptCut } from './moments.mjs';
+import { configureCuts, interruptCut, framing } from './moments.mjs';
+import { nightGuide } from './night-guide.mjs';
+import {summitHud} from './summit-ui.mjs';
+import { emergencyUI } from './emergency-ui.mjs';
 import { renderSpeech } from './speech-text.mjs';
 import { createWorld } from './world.mjs';
 import { buildingFor, buildingDirectory, BLOCK, districtFor, districtNames, HOME_ID } from './map.mjs';
@@ -17,10 +21,14 @@ import { createDialogue } from './dialogue.mjs';
 import { createGameState, updateGame, interact, getInteraction, getObjective, serializeGame, drainEvents, localStop, refreshCast, availableActions,landFromInver } from './simulation.mjs';
 import {atInver,inverMilestones} from './inver.mjs';
 import { distance, timeLabel, clamp, roomFor } from './habitat.mjs';
-import { isAir, isRider, horn, types, usesFuel } from './fleet.mjs';
+import {onSand} from './strand.mjs';
+import { isAir, isRider, isVessel, horn, types, usesFuel, touchSteer } from './fleet.mjs';
 import { aimTarget, pursuitLabel, duelOfficer, settlePoliceDuel } from './patrol.mjs';
+import { maxStars, wantedStars, wantedNames } from './pursuit.mjs';
 import { mountDuel } from './duel.mjs';
 import { settleStreetDuel } from './street-duels.mjs';
+import { chamber, magazines, roundsLeft } from './rounds.mjs';
+import {metroHud} from './metro-ui.mjs';
 import { fireWeapon, firearm, arm, lowerWeapon, gearNames, readyToAim, reloadTime } from './equipment.mjs';
 import { roadVehicle, canLean, enterWindow, leaveWindow, leaning, vehicleIntegrity } from './vehicle-sight.mjs';
 import { displayTarget } from './road-view.mjs';
@@ -37,8 +45,8 @@ import { createRadio } from './radio.mjs';
 import { decorate, icon } from './ui-art.mjs';
 import { ALBUM_KEY, loadAlbum, photoStop, savePicture, snapshot, stamp } from './city-pass.mjs';
 import { finishPhoto } from './walks.mjs';
-import { createFrameReport, createDeliveryMeter, loadReports, reportKey } from './frame-report.mjs';
-import { filmPoint, filmCue, inOpening, newCampaign, equipItem, scenes as storyChapters } from './campaign.mjs';
+import { createFrameReport, createDeliveryMeter, frameProfile, loadReports, reportKey } from './frame-report.mjs';
+import { filmPoint, filmCue, inOpening, newCampaign, equipItem, tellerReply, scenes as storyChapters } from './campaign.mjs';
 import { myRoom } from './premises.mjs';
 import { updateHints, inputHint, toggleHint, paintTravel } from './handset.mjs';
 import {contractRoom,focusPicture,paintWorkTrail,paintWorkReceipt} from './shift-guide.mjs';
@@ -47,12 +55,16 @@ import { nearbyGames } from './side-games.mjs';
 import { consume } from './living.mjs';
 import { createVaultUI } from './vault-ui.mjs';
 import { createCityUI } from './city-ui.mjs';
+import { portrait } from './voice-stage.mjs';
 import { custodyProgress, useCustody, custodyStep, settleCellDuel } from './custody.mjs';
+import { fileHud, undergroundHud } from './underworks-ui.mjs';
 import { gearArt } from './gear-art.mjs';
 import { carriedSupply, supplies, supplyGesture, supplyNames } from './inventory.mjs';
 import { renderQuality } from './lighting.mjs';
+import { displayDefaults, validateDisplay, drawingSize, presetDistance } from './preferences.mjs';
+import { createSettings } from './game-settings.mjs';
 import { boardTrick } from './city-atlas.mjs';
-import { focusReady, focusSpan, airSignal } from './focus.mjs';
+import { focusReady, focusSpan, airSignal, touchAimGain } from './focus.mjs';
 import { operationFor, availableOperation } from './operation-sites.mjs';
 import { mountOperations } from './operation-shell.mjs';
 
@@ -65,6 +77,7 @@ for(const name of ['meal','water','kit','gear']){
 }
 const canvas = byId('canvas'), begin = byId('begin'), startup = byId('startup');
 const menu = byId('menu'), startLook = byId('start-look'), stick = byId('joystick');
+const quickDialog=byId('quick-settings');
 const interaction = byId('interact'), alternate = byId('alternate'), detail = byId('interaction-detail');
 const cameraButton = byId('camera-mode'), talkButton = byId('talk');
 const reticle = byId('reticle');
@@ -95,10 +108,10 @@ let backupKey = key + '-manual';
 const preferencesKey = baseKey + '-controls';
 const legacyLookKey = 'studyflow-dead-end-look-v1';
 const defaults = {
-  size: 1, inset: 22, lift: 26, captions: 1.02, background: 'dark', lefty: false,
+  size: 1, inset: 22, lift: 26, captions: 1.02, background: 'dark', captionLanguage:'de', lefty: false,
   zoom: 1, sensitivity: 1, voice: false, sound: false, look: 'pixel', radar: true, adaptive: true, telemetry: false,
   rendering:'high', rayLight:false,marketSeason:'1',cuts:'all',speechTempo:1,voiceVolume:100,deviceVoice:true,
-  autoFocus:true,graphicHits:true,difficulty:'normal',...mixDefaults,
+  autoFocus:true,touchAssist:true,driveAssist:true,graphicHits:true,difficulty:'normal',...mixDefaults,...displayDefaults,
 };
 const prefs = { ...defaults };
 let hasSave = false, unreadableSlot = false;
@@ -113,6 +126,8 @@ try {
 if (['pixel', 'sunset'].includes(params.get('style'))) prefs.look = params.get('style');
 if (params.get('perf') === '1') prefs.telemetry = true;
 for(const name of Object.keys(mixDefaults))prefs[name]=mixValue(prefs,name);
+validateDisplay(prefs);
+if(prefs.captionLanguage!=='en')prefs.captionLanguage='de';
 if(![.86,1,1.13].includes(prefs.speechTempo))prefs.speechTempo=1;
 const startDifficulty=byId('start-difficulty');
 prefs.difficulty=difficultyOf(prefs.difficulty);
@@ -131,6 +146,8 @@ function emptyWorld() {
 }
 let session = createGameSession(key, restoreOrStart, serializeGame, () => state);
 const state = session.state;
+const rescue = emergencyUI(state,sound);
+const guide = nightGuide(state);
 const pressed = new Set(), hold = new Set(), input = { moveX: 0, moveY: 0 };
 let gunPointer=null;
 const keyBindings = { w: 'forward', arrowup: 'forward', s: 'backward', arrowdown: 'backward',
@@ -142,7 +159,8 @@ const followUpLines = [];
 let entered = false, cameraMode = 'third', jumpQueued = false, sprint = false, nearbyActor;
 let graphicsLost = false, loadingSince = 0;
 let ops=null,openOperation,openDuel,duelActive=false;
-let lookOffset = 0, pitch = 0, drag, armedFocus = null;
+let lookOffset = 0, pitch = 0, drag, armedFocus = null, vaultTurn = null;
+const summitCue=summitHud(byId('hud'));
 let walkTo=null, hasMouse=matchMedia('(any-pointer:fine) and (any-hover:hover)').matches;
 let cashBalance, gainUntil=0, lastNeed='', lastLock='', heartIndex=-1, touchMode=navigator.maxTouchPoints>0;
 let renderLabel = 'WebGL 2', latestFrame = '', lastWeather, lastDistrict, saveFailed = false;
@@ -158,7 +176,10 @@ let heardOnPhone=null;
 function readLine(text,actor,options={}){
   // Text emitted on the very tick a movie starts already enters the journal.
   // Never launch that reading just to cut it off with the opening frame.
-  if(!voice.available||!prefs.voice||state.storyClip)return;
+  if(!voice.available||!prefs.voice)return;
+  // During back-to-back films storyClip already holds the *next* shot.
+  // The current film still owns the speaker until the last frame.
+  if(options.owner!=='film'&&(state.storyClip||movie.active()))return;
   const playback=voice.speak(text,actor,{tempo:prefs.speechTempo,...options});
   if(options.owner==='phone'){
     heardOnPhone=null;
@@ -171,26 +192,45 @@ function readLine(text,actor,options={}){
   return playback;
 }
 const filmLine=owner=>(text,actor,seconds,continueLine)=>readLine(text,actor,{seconds,continueLine,owner});
-const movie=storyPlayer({pause,resume,speak:filmLine('film'),stopVoice:()=>voice.stop(),warm:voice.warm,holdVoice:voice.hold,
+const captionLanguage=()=>prefs.captionLanguage;
+const movie=storyPlayer({pause,resume,captionLanguage,speak:filmLine('film'),stopVoice:()=>voice.stop(),warm:voice.warm,holdVoice:voice.hold,
   routeFilm:video=>sound.routeFilm(video,voice.available&&prefs.voice&&prefs.voiceVolume>0)});
-const cutaway=dispatchPlayer(sound.routeFilm,filmLine('cutaway'),()=>voice.stop('cutaway'));
-let speakerActor;
+const cutaway=dispatchPlayer(sound.routeFilm,filmLine('cutaway'),()=>voice.stop('cutaway'),captionLanguage);
+let speakerActor,callPortrait;
 function syncLips(){
+  if(callPortrait){
+    if(elapsed>=messageEnds||!callPortrait.face.isConnected)callPortrait=null;
+    else if(!callPortrait.face.parentElement.hidden && elapsed>=callPortrait.next){
+      const t=elapsed-callPortrait.since;
+      const level=voice.speaking?voice.level():!prefs.voice&&t<4.8?.34+.32*Math.sin(23*t):0;
+      callPortrait.draw(level,t*1000);
+      callPortrait.next=elapsed+.075;
+    }
+  }
   const id=voice.person;
   const actor=id&&(state.extraPeople?.find(a=>a.id===id)||world.people.find(a=>a.id===id));
   if(speakerActor&&speakerActor!==actor)speakerActor.speechLevel=0;
   speakerActor=actor;
   if(actor)actor.speechLevel=voice.level();
 }
-function running() { return !ops && entered && !graphicsLost && !menu.open && !document.hidden && !movie.active(); }
+function running() { return !ops && entered && !graphicsLost && !menu.open && !quickDialog.open && !document.hidden && !movie.active(); }
 function showScene() {
   if(!state.storyClip || !running())return false;
   const clip=state.storyClip;
   delete state.storyClip;
-  state.manualView=state.film.scene;
+  if(state.nextStoryClip){
+    state.storyClip=state.nextStoryClip;
+    delete state.nextStoryClip;
+  }
+  if(clip==='knock' && state.film.scene==='raid'){
+    pitch=0;
+    enterSight();
+  }
+  state.manualView=(clip==='lookout'||clip==='arrival')&&state.film.scene==='hideout'?'':state.film.scene;
   // The chapter payout is still readable when the last shot fades.
   if(!isEpilogue(clip))messageEnds=0;
   save();
+  report.pause();
   movie.start(clip,prefs.sound);
   return true;
 }
@@ -199,6 +239,7 @@ function setText(element, text) {
 }
 function show(id, on) { const element = byId(id); if (element.hidden === !!on) element.hidden = !on; }
 function clearInput() {
+  vaultTurn=null;
   pressed.clear();
   hold.clear();
   gunPointer=null;
@@ -239,11 +280,12 @@ function restore(imported = null) {
     const next = imported || createGameState(file.data);
     if (next.film.scene !== 'free' && (next.film.scene === 'shift') !== (state.rating === 'friendly')) return false;
     next.rating = state.rating;
+    next.stars=Math.min(next.stars,maxStars(next));
     if (!saveFailed) localStorage.setItem(key, JSON.stringify(serializeGame(next)));
     for (const k of Object.keys(state)) delete state[k];
     Object.assign(state, next);
     configureCuts(state,prefs.cuts,matchMedia('(prefers-reduced-motion: reduce)').matches);
-    state.autoFocus=prefs.autoFocus;state.graphicHits=prefs.graphicHits;
+    state.autoFocus=prefs.autoFocus;state.graphicHits=prefs.graphicHits;state.liveNews=prefs.liveNews;
     state.difficulty=prefs.difficulty;
     cashBalance=state.money;
     gainUntil=receiptEnds=0;
@@ -268,16 +310,20 @@ function restore(imported = null) {
 }
 
 function applySettings(changed) {
+  let stored=true;
+  if(changed==='rayLight'&&!prefs.rayLight)prefs.rayDepth=prefs.surfaceRays=false;
+  if(report.active&&report.profile!==frameProfile(prefs))report.stop();
   voice.configure(prefs);
-  if(Object.hasOwn(mixDefaults,changed)){
-    prefs[changed]=mixValue(prefs,changed);
+  if(Object.hasOwn(mixDefaults,changed)||changed==='masterMix'||changed==='voiceVolume'){
+    if(Object.hasOwn(mixDefaults,changed))prefs[changed]=mixValue(prefs,changed);
     sound.configure(prefs);
-    try{localStorage.setItem(preferencesKey,JSON.stringify(prefs));}catch{/* Current session only. */}
-    return;
+    try{localStorage.setItem(preferencesKey,JSON.stringify(prefs));}catch{stored=false;}
+    return stored;
   }
   configureCuts(state,prefs.cuts,matchMedia('(prefers-reduced-motion: reduce)').matches);
   state.autoFocus=prefs.autoFocus;
   state.graphicHits=prefs.graphicHits;
+  state.liveNews=prefs.liveNews;
   state.marketSeason=prefs.marketSeason;
   startDifficulty.value=state.difficulty=difficultyOf(prefs.difficulty);
   const css = document.documentElement.style;
@@ -295,16 +341,16 @@ function applySettings(changed) {
     if(sound.supported||sound.records.native){
       try { prefs.sound = sound.enable(prefs.sound); } catch { prefs.sound = false; }
     }
-    broadcast.configure(state,prefs);
+    if(!quickDialog.open)broadcast.configure(state,prefs);
     if (changed === 'sound' && prefs.sound) sound.play('notice');
   }
   if (changed) {
     try {
       localStorage.setItem(legacyLookKey, prefs.look);
       localStorage.setItem(preferencesKey, JSON.stringify(prefs));
-    } catch { /* In-memory settings remain in effect. */ }
+    } catch { stored=false; }
   }
-  if (!world) return;
+  if (!world) return stored;
   world.setView(lookOffset, pitch, prefs.zoom);
   world.setStyle(prefs.look);
   resize();
@@ -312,12 +358,16 @@ function applySettings(changed) {
   latestFrame = '';
   lastRadar = -1;
   show('telemetry', prefs.telemetry || report.active);
+  return stored;
 }
-function startReport() {
+function startReport(quick=false) {
+  const distance=prefs.viewDistance||presetDistance(renderQuality(prefs.rendering).detail);
   report.start(renderLabel + ' · ' + (prefs.look === 'pixel' ? 'Pixelstadt' : 'Küstenstadt') +
-    (prefs.adaptive ? ' · Adaptiv' : ' · Fix') + ' · ' + canvas.clientWidth + '×' + canvas.clientHeight);
+    (prefs.adaptive ? ' · Adaptiv' : ' · Fix') + ' · ' + canvas.clientWidth + '×' + canvas.clientHeight+
+    ' · '+prefs.rendering+' · '+prefs.renderScale+' % · '+distance+' m',frameProfile(prefs),quick);
   show('telemetry', true);
-  say({ type: 'notification', text: 'FPS-Test läuft · Spiele eine Minute wie gewohnt.' });
+  say({ type: 'notification', text: quick?(prefs.uiLanguage==='en'?'FPS test · Play normally for 15 seconds.':'FPS-Test · Spiele 15 Sekunden weiter.'):
+    'FPS-Test läuft · Spiele eine Minute wie gewohnt.' });
 }
 function takePhoto(tripName) {
   if (!running() || pendingPhoto || state.aiming || state.time - state.lastShot < 1) return;
@@ -353,6 +403,9 @@ startLook.addEventListener('change', () => { prefs.look = startLook.value; apply
 startDifficulty.addEventListener('change',()=>{ prefs.difficulty=difficultyOf(startDifficulty.value);applySettings('difficulty'); });
 const slots = byId('start-slot');
 const titleShow=createTitleShow(startup);
+const quickSettings=createSettings({prefs,defaults,apply:applySettings,pause,resume,sound,voice,
+  report,reports,startQuickTest(){if(menu.open)phone.close();startReport(true);},
+  entered:()=>entered,readout:()=>({width:canvas.width,height:canvas.height,backend:renderLabel})});
 if(params.get('mode')==='friendly')document.querySelector('[name=rating][value=friendly]').checked=true;
 // Old city bookmarks now select the regular fourth story without bypassing the prologue.
 const requestedSlot = params.get('slot') || (params.get('stadt') === 'lichtbrueck' ? '4' : '1');
@@ -435,6 +488,16 @@ worldChooser({opener:newWorld,dialog:worldDialog,slots,slotKey,scenes:storyChapt
 function presentLine(event) {
   const target = byId('subtitle');
   renderSpeech(target,event.text,event.speaker ? event.speaker + ' · ' : '');
+  callPortrait=null;
+  if(event.caller==='tobi'){
+    const face=document.createElement('canvas');
+    face.width=112;face.height=64;
+    face.setAttribute('aria-hidden','true');
+    target.prepend(face);
+    const draw=portrait(face,1,event.caller);
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      callPortrait={face,draw,since:elapsed,next:elapsed};
+  }
   target.hidden = false;
   messageEnds = elapsed + Math.max(4, event.text.length / 13);
   // A completed preview counts once. Still archive and caption the briefing.
@@ -447,6 +510,9 @@ function say(event) {
   if (event.type === 'subtitle') {
     followUpLines.length = 0;
     archive(state, event.speaker, event.text, event.person);
+    // Closing the bag can synchronously start the bank film before done().
+    // Keep the chapter entry, but don't read it over the film or after it.
+    if(event.film&&movie.active())return;
     if (event.local) { messageEnds=0; readLine(event.text,event.speaker,{person:event.person,owner:'street'}); return; }
     presentLine(event);
   } else if(event.receipt) {
@@ -506,15 +572,26 @@ function visibleInteractionVehicle(car) {
   return false;
 }
 function currentInteraction() {
-  return getInteraction(state, world.ambient, visibleInteractionVehicle);
+  if(dialogue?.active||framing(state))return null;
+  return getInteraction(state, world.ambient, visibleInteractionVehicle, world.people);
 }
 function action(requested) {
-  if (!running() || state.police.interview || state.film.talking || state.film.keypad || state.wheelUntil>state.time) return;
+  if(framing(state))return;
+  if(running()&&state.film.talking&&state.film.answerUntil&&!requested) {
+    tellerReply(state,'exit');
+    return;
+  }
+  if (!running() || dialogue?.active || state.police.interview || state.film.talking || state.film.keypad || state.wheelUntil>state.time) return;
   const primary = currentInteraction();
+  if(primary?.id==='fitness:lift'&&(!requested||requested===primary.id)){
+    if(!primary.disabled)phone.open('bench',interaction,primary);
+    return;
+  }
   if(primary?.id.startsWith('fight-')&&(!requested||requested===primary.id)){
     openOperation(primary.id.slice(6));
     return;
   }
+  if (!requested && !primary && !byId('vault-turn').hidden) return faceVaultExit();
   if (!requested && !primary && nearbyActor) { dialogue.start(); return; }
   if (state.jail && primary) {
     if(primary.pickAction && (!requested || requested===primary.id)){
@@ -537,8 +614,24 @@ function action(requested) {
     return;
   }
   if(state.walkPhoto){takePhoto(state.walkPhoto);state.walkPhoto=null;}
-  if(selected?.id==='cell:bars' && !selected.disabled)sound.play('file');
+  if(['cell:bars','cell:dig','cell:burrow'].includes(selected?.id)&&!selected.disabled)sound.play('file');
+  if(['cell:cover','cell:spoon','cell:poster'].includes(selected?.id)&&!selected.disabled)sound.play('zip');
   if (selected && !selected.disabled) {
+    if(state.seat&&selected.prop?.kind==='chair'&&roomFor(state)?.kind==='cinema'){
+      resetStick();
+      walkTo=null;
+      state.heading=state.seat.heading;
+      pitch=lookOffset=0;
+      world.setView(0,0,prefs.zoom);
+    }
+    if(selected.id.startsWith('contract:')&&state.summitLook?.at===state.time){
+      clearInput();
+      lookOffset=-viewOffset();
+      pitch=state.summitLook.balcony?-.35:-.47;
+      world.setView(lookOffset,pitch,prefs.zoom);
+      sound.play(state.summitLook.balcony?'scope':'tuned');
+      delete state.summitLook;
+    }
     if(selected.id==='film:stand'){
       clearInput();
       lookOffset=pitch=0;
@@ -557,11 +650,18 @@ function action(requested) {
         selected.id.startsWith('activity:') && ['portrait', 'voices', 'steam', 'birds'].includes(subject) &&
         /Foto|fotografieren|Auslöser|aufnehmen/.test(selected.label)) takePhoto();
     const transition = wasInside !== state.interior || wasInCar !== state.inCar || state.unit !== oldUnit;
+    if(selected.id==='metro:alight'||selected.id==='metro:choose'){
+      resetStick();
+      walkTo=null;
+      lookOffset=-viewOffset();
+      pitch=0;
+      world.setView(lookOffset,0,prefs.zoom);
+    }
     if(selected.pulse&&state.induction?.at===state.time){
       const {complete,positive,good}=state.induction;
       sound.play(good?'magnet':'static',complete?2:Number(positive));
-    }else if((selected.id.startsWith('voyage:')||selected.id==='film:hideout')&&selected.meter!=null)
-      sound.play(state.gesture?.pose==='repair'&&state.gesture.at===state.time?'tuned':'static');
+    }else if((selected.id.startsWith('voyage:')||selected.id==='film:hideout'||selected.radio)&&selected.meter!=null)
+      sound.play(state.gesture?.pose===(selected.radio?'receiver':'repair')&&state.gesture.at===state.time?'tuned':'static');
     else if(selected.id.startsWith('round:')&&state.parkRound){
       const r=state.parkRound;
       sound.play(!r.good?'static':r.p.mode==='box'?'strike':selected.id.endsWith(':0')?'key0':'key2');
@@ -571,7 +671,7 @@ function action(requested) {
       // boarding and exit still get feedback with inserts switched off.
       const cue=state.moment;
       if(!cue||cue.manual||cue.at!==state.time||!(cue.shot.id.startsWith('pull-')||cue.shot.id==='seat-belt')){
-        sound.play(state.rideType==='bike'?'bike':['skate','boat','motorcycle'].includes(state.rideType)?'strap':'car-door');
+        sound.play(state.rideType==='bike'?'bike':['skate','boat','jetski','motorcycle'].includes(state.rideType)?'strap':'car-door');
       }
     }
     else if(selected.id==='repel'){
@@ -582,12 +682,17 @@ function action(requested) {
       resetStick();
       walkTo=null;
       if(wasInside!==state.interior || oldUnit!==state.unit){
-        if(state.film.scene==='free'&&!state.jail&&!state.onTrain&&!state.inCar&&!state.arrest&&state.manualView==='free'){
+        if(!selected.id.startsWith('metro:')&&roomFor(state)?.kind!=='cinema'&&state.film.scene==='free'&&!state.jail&&!state.onTrain&&!state.inCar&&!state.arrest&&state.manualView==='free'){
           // Preserve the player's last manual view through ordinary doors.
           // Authored sequences still set a ready-to-play direction on arrival.
           if(cameraMode==='first')state.heading=previousLook;
           else lookOffset=wrapView(previousLook-state.heading-viewOffset());
-        }else lookOffset=pitch=0;
+        }else{
+          // A story door sets an authored heading. Cancel the decorative
+          // pixel-camera offset here so moving sideways follows the pavement.
+          lookOffset=-viewOffset();
+          pitch=0;
+        }
       }
       world.setView(lookOffset, pitch, prefs.zoom);
       lastRadar = -1;
@@ -607,7 +712,7 @@ function action(requested) {
   }
 }
 function switchCamera() {
-  if (!running()) return;
+  if (!running()||framing(state)) return;
   if(state.leaning){toggleWindow();return;}
   interruptCut(state,true);
   walkTo=null;
@@ -619,7 +724,7 @@ function switchCamera() {
     lookOffset=-viewOffset();
     state.manualView=state.film.scene;
   } else if(state.inCar) {
-    const pixelOffset=prefs.look==='pixel'&&!state.aiming&&!isAir(state.rideType)&&state.rideType!=='boat'?.32:0;
+    const pixelOffset=prefs.look==='pixel'&&!state.aiming&&!isAir(state.rideType)&&!isVessel(state.rideType)?.32:0;
     lookOffset=wrapView(lookOffset+(cameraMode==='first'?pixelOffset:-pixelOffset));
   } else lookOffset=pitch=0;
   world.setView(lookOffset, pitch, prefs.zoom);
@@ -639,13 +744,16 @@ function updateNavigation(next) {
     say({ type: 'notification', text: 'Angekommen · ' + waypoint.name });
   }
   const room = roomFor(state), goal = currentObjective();
-  const district = room ? room.name : state.swimming ? 'Im Wasser' : state.onRoof ? 'Dach · ' + buildingFor(state.onRoof).name
-    : localDistrict(state.x,state.z) || districtNames[districtFor(Math.floor(state.x / BLOCK), Math.floor(state.z / BLOCK))] || 'Westkai';
+  const fin=state.fin,alert=state.swimming&&(fin?.phase==='warn'||fin?.phase==='rush');
+  const district = room ? room.name : state.swimming ? (alert?directionArrow(fin)+' Hai · Ausweichen!':'Im Wasser') : state.onRoof ? 'Dach · ' + buildingFor(state.onRoof).name
+    : state.inCar&&state.rideType==='jetski'?'Jetski · Küste':onSand(state.x,state.z)?'Sichelstrand':localDistrict(state.x,state.z) || districtNames[districtFor(Math.floor(state.x / BLOCK), Math.floor(state.z / BLOCK))] || 'Westkai';
   if (lastDistrict !== district) {
+    byId('district').classList.toggle('fin-alert',alert);
     lastDistrict = district;
     setText(byId('district'), district);
   }
   show('district', true);
+  metroHud(byId('metro-route'),state);
   if (world.pending > 4 && !room) loadingSince ||= elapsed;
   else loadingSince = 0;
   show('stream-status', loadingSince && elapsed - loadingSince > 0.25);
@@ -676,6 +784,7 @@ function updateNavigation(next) {
     drawDistrictMap(byId('mini'), state, goal, { compact: true, route: getObjective(state) });
   }
   show('travel', state.inCar);
+  stick.classList.toggle('pull-out',!!(state.inCar&&state.westMerge&&Math.abs(state.speed)<1.5));
   if (state.inCar) {
     paintTravel(types[state.rideType].name,Math.round(Math.abs(state.speed)*3.6),
       isAir(state.rideType)?Math.round(state.altitude):null,
@@ -695,6 +804,13 @@ function setPressed(id, on) {
 function bestContact() {
   const visible = world.people.filter(actor=>{
     if (!actor.visible || Math.abs(actor.x-state.x)>4 || Math.abs(actor.z-state.z)>4) return false;
+    // Leave the centre aisle clear. A guest in another row should not
+    // greet a new arrival or interrupt the projector when Milo sits down.
+    if (actor.roomKind==='cinema' && actor.seat && !state.talkTarget) {
+      const dx=actor.x-state.x,dz=actor.z-state.z;
+      if (dx*dx+dz*dz>1.88*1.88 || state.seat &&
+          dx*Math.sin(world.cameraBearing)+dz*Math.cos(world.cameraBearing)<.52) return false;
+    }
     if (cameraMode!=='first') return true;
     const p=world.projectActor(actor);
     return p.x>=-.03 && p.x<=1.03 && p.y>=-.16 && p.y<=1.22 &&
@@ -712,6 +828,7 @@ function bestContact() {
 }
 function lockedView() {
   if(state.defeat)return 'defeat';
+  if(state.emergency)return state.emergency.phase==='street'?'aid':'care';
   if(state.arrest)return 'arrest';
   if(state.streetDuelCall?.detain || state.police.surrender?.defeated)return 'wait';
   if(state.knockedAt!=null || state.time-state.riseAt<.65)return 'down';
@@ -759,13 +876,18 @@ function statusOverlays() {
       dialogue?.clear();
       clearInput();
       followUpLines.length=0;
+      if(state.emergency){
+        walkTo=null;
+        pitch=lookOffset=0;
+        if(document.pointerLockElement===canvas)document.exitPointerLock();
+      }
       if(lock==='arrest'){
         sound.play('cuffs');
         if(document.pointerLockElement===canvas)document.exitPointerLock();
       }
     } else {
       delete hud.dataset.locked;
-      if(lastLock==='defeat') {sound.play('revive'); pitch=lookOffset=0;}
+      if(lastLock==='defeat'||lastLock==='care') {sound.play('revive'); pitch=lookOffset=0;}
     }
     lastLock=lock;
     heartIndex=-1;
@@ -808,6 +930,7 @@ function statusOverlays() {
   }
   lastNeed=warn?need:'';
   const guard=custodyProgress(state);
+  undergroundHud(state,guard,name=>sound.play(name));
   show('cell-watch',!!(guard?.guardClock||guard?.hint));
   if(guard?.guardClock||guard?.hint) {
     const box=byId('cell-watch');
@@ -817,7 +940,7 @@ function statusOverlays() {
   }
   return !!lock;
 }
-let alertedPatrol=null, approachBanner;
+let alertedPatrol=null, approachBanner, announcedLevel=0;
 function streetHud(locked) {
   const crossing=state.signal;
   const walking=crossing && !locked && !state.interior && !state.inCar && !state.stars &&
@@ -845,14 +968,21 @@ function streetHud(locked) {
   show('chase',state.stars>0);
   if(!active) {
     alertedPatrol=null;
+    announcedLevel=0;
     approachBanner?.cancel();
     approachBanner=null;
   }
   if(!state.stars)return;
-  const launch=active && alertedPatrol!==patrol && !movie.active() && !state.storyClip && !byId('hud').hidden;
-  setText(chase,launch||approachBanner?'Polizei unterwegs · '+state.stars+'★':lit?'Luftsuche · '+state.stars+'★':pursuitLabel(state));
+  const launch=active && (alertedPatrol!==patrol||state.stars>=4&&announcedLevel<state.stars) &&
+    !movie.active() && !state.storyClip && !byId('hud').hidden;
+  const unit=state.stars>=4?wantedNames[state.stars]:'Polizei';
+  setText(chase,launch||approachBanner?unit+' unterwegs · '+state.stars+'★':lit?'Luftsuche · '+state.stars+'★':pursuitLabel(state));
+  if(state.stars<announcedLevel)announcedLevel=state.stars;
   if(!launch)return;
   alertedPatrol=patrol;
+  announcedLevel=state.stars;
+  approachBanner?.cancel();
+  approachBanner=null;
   // Use the badge's actual dock. It moves when the screen rotates, the
   // telemetry changes, or mouse controls take the place of touch controls.
   if(!chase.animate||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
@@ -861,7 +991,8 @@ function streetHud(locked) {
   // Give the same warning a higher starting point for that shot only.
   const insert=state.moment&&!state.moment.manual&&state.time<state.moment.at+state.moment.shot.seconds;
   const high=innerWidth<780?Math.min(114,innerHeight*.23):Math.max(46,innerHeight*.09);
-  const spot=insert?high:innerHeight*(state.aiming?.342:.45);
+  const busy=!byId('speech').hidden||!!nearbyActor||state.aiming;
+  const spot=insert?high:innerHeight*(busy?.318:.413);
   const shift='translate('+(innerWidth/2-rect.x-rect.width/2)+'px,'+(spot-rect.y-rect.height/2)+'px)';
   const scale=insert?Math.min(1.53,innerWidth*.55/Math.max(1,rect.width)):Math.min(2.1,innerWidth*.86/Math.max(1,rect.width));
   const centre={transform:shift+' scale('+scale+')',backgroundColor:'#921d3a',color:'#fff'};
@@ -886,11 +1017,14 @@ function refreshHud() {
   show('wound',wounded && elapsed-hitStart<.43);
   if(wounded)byId('wound').style.opacity=Math.max(0,1-(elapsed-hitStart)/.43);
   setText(byId('health'), '♥ ' + health);
-  byId('health').setAttribute('aria-label', 'Leben ' + health);
+  const condition=injuryCaption(state);
+  byId('health').setAttribute('aria-label','Leben '+health+(condition?' · '+condition:''));
+  show('injury-status',!!condition&&!locked);
+  setText(byId('injury-status'),condition);
   setText(byId('money'), '$' + state.money);
   byId('money').setAttribute('aria-label', 'Geld ' + state.money + ' Dollar');
-  setText(byId('stars'), '★'.repeat(state.stars) + '☆'.repeat(3 - state.stars));
-  byId('stars').setAttribute('aria-label', 'Fahndungsstufe ' + state.stars);
+  setText(byId('stars'), wantedStars(state));
+  byId('stars').setAttribute('aria-label', 'Fahndungsstufe ' + state.stars+' von '+maxStars(state));
   const clock = byId('clock'), weather = state.weather==='rain'&&alpineSnow(state)?'snow':state.weather === 'sun' && state.night ? 'moon' : state.weather;
   if (weather !== lastWeather) {
     clock.replaceChildren(icon(weather), document.createElement('span'));
@@ -910,8 +1044,8 @@ function refreshHud() {
     alternate.dataset.action = next.alternate.id;
     setText(alternate, next.alternate.label);
   }
-  interaction.hidden = !next;
-  detail.hidden = !next?.detail || next.id==='film:bag' && state.film.help;
+  interaction.hidden = !next || next.id==='metro:walk'||next.id==='metro:ride';
+  detail.hidden = interaction.hidden||!next?.detail || next.id==='cell:file' || next.id==='film:bag' && state.film.help;
   const storyPoint = filmPoint(state);
   if (next) {
     setText(interaction, next.label);
@@ -954,7 +1088,7 @@ function refreshHud() {
   show('up', !!rig || driving && isAir(state.rideType));
   show('down', !!rig || driving && isAir(state.rideType));
   show('brake', driving||!!state.swing?.free||!!state.downhill);
-  show('jump', !riding && !driving && !rig && !state.busRide && !state.onTrain && !state.climb && !state.swimming && !state.seat);
+  show('jump', state.unit!=='metro' && !riding && !driving && !rig && !state.busRide && !state.onTrain && !state.climb && !state.swimming && !state.seat);
   const loaded=focusReady(state);
   byId('jump').classList.toggle('focus-ready',!!loaded);
   byId('jump').setAttribute('aria-label',loaded?'Zeitlupensprung':'Springen');
@@ -966,7 +1100,7 @@ function refreshHud() {
   show('lean-toggle',tools&&canLean(state));
   setPressed('mirror-toggle',!!state.mirror);
   setPressed('lean-toggle',!!state.leaning);
-  setText(byId('lean-toggle'),state.leaning?'Zurück · '+state.life.ammo:'Hinauslehnen');
+  setText(byId('lean-toggle'),state.leaning?'Zurück · '+roundsLeft(state):'Hinauslehnen');
   show('equip', !driving && !state.parkRound && !riding && readyToAim(state));
   const id=state.life.item;
   const ready=!state.parkRound && !riding && readyToAim(state);
@@ -997,11 +1131,14 @@ function refreshHud() {
   nearbyActor = state.parkRound || state.wheelUntil>state.time || inOpening(state) || rig || state.onTrain || state.busRide || state.inCar || state.aiming && id!=='pistol' ? null : bestContact();
   if(state.film.talking || state.film.keypad || locked || state.skateSession || riding || state.film.scene==='raid'||next?.id==='repel') nearbyActor=null;
   if(nearbyActor?.id==='licht-noa'&&next?.id.startsWith('voyage:')&&next.id!=='voyage:noa')nearbyActor=null;
-  dialogue.update(nearbyActor,next);
+  // A pet following Milo may be behind the parked car or well outside
+  // the frame. Don't let its passive prompt displace the active front door.
+  if(nearbyActor?.animal&&!state.talkTarget&&next?.id.startsWith('enter-')&&
+      next.id==='enter-'+currentObjective()?.id)nearbyActor=null;
   show('food', !!foodFor(state));
   const venue = venueFor(state);
   const offers = !inOpening(state) && nearbyGames(state);
-  show('sidegames', offers?.length);
+  show('sidegames', offers?.length && !(venue?.id==='cinema' && (state.seat || !state.interior || innerHeight<460)));
   if (offers?.length) setText(byId('sidegames').lastElementChild, offers.length === 1 ? offers[0].title : 'Minispiele · ' + offers.length);
   show('venue', !!venue);
   if (venue) {
@@ -1025,8 +1162,15 @@ function refreshHud() {
   if (followUpLines.length && messageEnds <= elapsed) presentLine(followUpLines.shift());
   byId('subtitle').hidden = messageEnds <= elapsed || !!state.film.talking || !!state.film.keypad;
   byId('toast').hidden = toastEnds <= elapsed;
+  // Anchor only once the local venue, inventory and captions are laid out.
+  dialogue.update(nearbyActor,next);
   updateHints(state, world, state.parkRound||state.downhill||next?.pulse?null:next, nearbyActor, currentObjective(), storyPoint, filmCue(state),inside);
+  const turnBack=!vaultTurn && storyPoint && state.film.scene==='return' && !framing(state) && !next &&
+    Math.cos(footView()-Math.atan2(storyPoint.x-state.x,storyPoint.z-state.z))<-.60;
+  show('vault-turn',turnBack);
+  if (turnBack || vaultTurn) byId('focus-action').hidden=true;
   vaultUI?.update();
+  guide.update(next,running());
   updateCityUI?.();
   document.querySelector('.phone-button').classList.toggle('pending', !!state.activities.offer);
 }
@@ -1036,7 +1180,7 @@ function refreshHud() {
 function bindAction(button, callback) {
   let touchId, lastTouch = -Infinity;
   const run = pointer => {
-    if (!running()) return;
+    if (!running()||framing(state)) return;
     callback();
     if (pointer && running()) canvas.focus({ preventScroll: true });
   };
@@ -1103,6 +1247,7 @@ function toggleMirror(){
   refreshHud();
 }
 function aim() {
+  if(framing(state))return;
   if(state.inCar){toggleWindow();return;}
   interruptCut(state,true);
   if(state.crossing||state.swing)return;
@@ -1113,13 +1258,22 @@ function aim() {
   if (state.aiming) {
     if (cameraMode === 'third') state.heading = view;
     lookOffset = 0;
+    if(firearm(state.life.item))enterSight();
     world.setView(0, pitch, prefs.zoom);
   } else lookOffset=-viewOffset();
   refreshHud();
 }
 function enterSight() {
   const savedPitch=pitch;
-  if(cameraMode!=='first')switchCamera();
+  // A weapon can be selected in a paused inventory. Do not call switchCamera,
+  // which intentionally ignores input while a dialog owns the screen.
+  if(cameraMode!=='first'){
+    cameraMode='first';
+    world.setCameraMode(cameraMode);
+    setText(cameraButton.querySelector('span'),'1. Person');
+    cameraButton.setAttribute('aria-pressed','true');
+    walkTo=null;
+  }
   pitch=savedPitch;
   lookOffset=0;
   state.aimPitch=pitch;
@@ -1157,6 +1311,7 @@ function drawForShot(){
   return state.aiming;
 }
 function fire(automatic=false) {
+  if(framing(state))return;
   if(!drawForShot())return;
   if(state.wheelUntil>state.time || !state.aiming || lockedView())return;
   interruptCut(state,true);
@@ -1171,12 +1326,12 @@ function fire(automatic=false) {
     if(gun&&!state.leap&&!state.inCar&&cameraMode!=='first')enterSight();
     sound.play(gun?'shot':state.throwFX?.item||'shot',state);
     if(automatic){
-      if(!state.life.ammo)lowerWeapon(state);
-      if(!state.life.ammo||state.shot?.hitId)state.saveDue=true;
+      if(!roundsLeft(state))lowerWeapon(state);
+      if(!roundsLeft(state)||state.shot?.hitId)state.saveDue=true;
     }else done();
     return true;
   }
-  if(gun&&!state.life.ammo)sound.play('dry');
+  if(gun&&!roundsLeft(state))sound.play('dry');
   events();
   return false;
 }
@@ -1194,6 +1349,7 @@ function headlights() {
 }
 
 control('interact', () => action());
+control('file-pulse',()=>action('cell:file'));
 control('break-free',attemptEscape);
 function fightOfficer(){
   const opponent=running() && duelOfficer(state);
@@ -1225,6 +1381,19 @@ control('need-warning',()=>{
     done();
   }
 });
+// Turning is an explicit shortcut. Walking through the vault and choosing
+// an exit are still the player's actions. A new look gesture wins immediately.
+function faceVaultExit(){
+  if(state.film.scene!=='return'||vaultTurn||byId('vault-turn').hidden)return;
+  const target=filmPoint(state);
+  if(!target)return;
+  const from=footView();
+  walkTo=null;
+  vaultTurn={elapsed:0,from,pitch,delta:wrapView(Math.atan2(target.x-state.x,target.z-state.z)-from),
+    duration:matchMedia('(prefers-reduced-motion: reduce)').matches?.001:.42};
+  state.manualView=state.film.scene;
+}
+control('vault-turn',faceVaultExit);
 control('focus-action', () => action());
 control('lesson-toggle',toggleHint);
 function showChoices(main,anchor){
@@ -1293,6 +1462,7 @@ function changeGear(item) {
     state.heading=view;
     state.aiming=true;
     lookOffset=0;
+    if(firearm(item))enterSight();
   } else if(wasAiming) lookOffset=-viewOffset();
   world.setView(lookOffset,pitch,prefs.zoom);
   return true;
@@ -1311,14 +1481,15 @@ function refreshQuickSlots(ready) {
   show('quick-gear', ready || starter);
   const quick = byId('quick-gear');
   if (quick.firstElementChild.dataset.item !== gear) quick.firstElementChild.replaceWith(gearArt(gear));
-  const count = firearm(gear) ? state.life.ammo : state.life[gear] || 0;
+  const count = firearm(gear) ? roundsLeft(state) : state.life[gear] || 0;
   const active = !held && (state.aiming || gear === 'none');
-  const label = gearNames[gear]+(gear === 'none' ? '' : (active ? ' wegstecken' : ' ausrüsten')+' · '+count+(firearm(gear)?' Schuss':' Stück'));
+  const special=firearm(gear)&&state.life.magazine&&magazines.find(g=>g.id===chamber(state));
+  const label = gearNames[gear]+(special?' · '+special.name:'')+(gear === 'none' ? '' : (active ? ' wegstecken' : ' ausrüsten')+' · '+count+(firearm(gear)?' Schuss':' Stück'));
   quick.title = label;
   quick.classList.toggle('depleted', gear === 'none');
   quick.setAttribute('aria-label', label);
   setPressed('quick-gear', active);
-  setText(quick.lastElementChild, gear === 'none' ? '' : String(count));
+  setText(quick.lastElementChild, gear === 'none' ? '' : (special?special.mark+' ':'')+count);
   for (const [item, name] of Object.entries(supplyNames)) {
     const id = 'quick-'+item, button = byId(id), count = state.life[item];
     show(id, visible);
@@ -1380,12 +1551,12 @@ for (const item of Object.keys(supplies)) {
 control('quick-use',()=>selectSupply(carriedSupply(state),true));
 const firing=byId('shoot');
 function beginBurst(event){
-  if(gunPointer!==null||event.button!==0||!running()||state.life.item!=='mg'||lockedView())return false;
+  if(gunPointer!==null||event.button!==0||!running()||state.life.item!=='mg'||lockedView()||framing(state))return false;
   if(!state.aiming&&(event.currentTarget!==firing||!drawForShot()))return false;
   event.preventDefault();
   if(document.pointerLockElement!==canvas){
     event.currentTarget.setPointerCapture(event.pointerId);
-    if(!drag)drag={id:event.pointerId,x:event.clientX,y:event.clientY,distance:8,burst:true};
+    if(!drag)drag={id:event.pointerId,x:event.clientX,y:event.clientY,distance:8,burst:true,at:event.timeStamp};
   }
   gunPointer=event.pointerId;
   hold.add('burst');
@@ -1436,6 +1607,7 @@ document.addEventListener('pointerdown', event => {
   walkTo=null;
 }, {passive:true,capture:true});
 function selectInWorld(x,y) {
+  if(framing(state)||state.film.talking||state.film.keypad)return;
   if(running()&&leaning(state))return fire();
   if (!running() || state.construction?.operating || state.inCar || state.onTrain || state.busRide || state.crossing || state.swing) return;
   if (state.aiming) return fire();
@@ -1475,20 +1647,24 @@ canvas.addEventListener('wheel',e=>{
   world.setView(lookOffset,pitch,prefs.zoom);
 },{passive:false});
 canvas.addEventListener('pointerdown', event => {
-  if (!running() || drag) return;
+  if (!running() || drag || framing(state)) return;
   if (event.pointerType==='mouse' && event.button===2) {if(!state.inCar&&state.life.item==='sniper')scope();else aim();return;}
   if (event.button !== 0) return;
   if(event.pointerType==='mouse'&&beginBurst(event))return;
   if (document.pointerLockElement===canvas) {if(state.aiming)fire();else action();return;}
   canvas.setPointerCapture(event.pointerId);
-  drag = { id:event.pointerId, x:event.clientX, y:event.clientY, distance:0 };
+  drag = { id:event.pointerId, x:event.clientX, y:event.clientY, distance:0, at:event.timeStamp };
 });
 function dragAim(event){
+  if(framing(state)||state.film.talking||state.film.keypad||state.talkTarget||state.police.interview)return;
   const locked=document.pointerLockElement===canvas;
   if (!running() || (!locked && (!drag || drag.id!==event.pointerId))) return;
   const mx=locked?event.movementX:event.clientX-drag.x, my=locked?event.movementY:event.clientY-drag.y;
-  if(mx||my)interruptCut(state,false,'look',mx,my);
-  const gain=state.scoped?(state.life.item==='sniper'?.155:.49):1;
+  if(mx||my){vaultTurn=null;interruptCut(state,false,'look',mx,my);}
+  let gain=state.scoped?(state.life.item==='sniper'?.155:.49):1;
+  if(!locked && event.pointerType==='touch' && prefs.touchAssist && state.aiming && firearm(state.life.item))
+    gain*=touchAimGain(Math.hypot(mx,my),event.timeStamp-drag.at,!!armedFocus);
+  if(!locked)drag.at=event.timeStamp;
   const dx=mx*(locked?.003:.008)*prefs.sensitivity*gain,dy=my*(locked?.0025:.005)*prefs.sensitivity*gain;
   if (!locked) {drag.distance+=Math.hypot(mx,my);drag.x=event.clientX;drag.y=event.clientY;}
   pitch = clamp(pitch + dy, -.95, 1.1);
@@ -1511,8 +1687,13 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.
 });
 const shortcuts = { m: 'map', j: 'missions', p: 'phone', b: 'inventory', t: 'bus', n:'voyage' };
 window.addEventListener('keydown', event => {
-  if(ops)return;
+  if(ops||quickDialog.open)return;
   if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if(event.key==='F2'&&!event.repeat&&!worldDialog.open&&!graphicsLost&&(!entered||running())){
+    event.preventDefault();
+    quickSettings.open(entered?byId('hud-settings'):byId('title-settings'));
+    return;
+  }
   inputHint('keyboard');
   touchMode=false;
   if(!event.repeat)mouseHint();
@@ -1524,16 +1705,31 @@ window.addEventListener('keydown', event => {
   }
   if (menu.open) {
     if (event.target.matches('input,select,textarea')) return;
-    if (shortcuts[k] === phone.current && !event.repeat) { event.preventDefault(); phone.close(); }
+    if ((shortcuts[k] === phone.current || k==='m'&&state.unit==='tunnel'&&phone.current==='inventory') && !event.repeat) { event.preventDefault(); phone.close(); }
     return;
   }
   if (!running()) return;
   if(k==='escape'&&state.moment&&world.insertActive){
-    interruptCut(state,true);
+    if(!framing(state)||state.time-state.moment.at>1.45)interruptCut(state,true,'skip');
     event.preventDefault();
     return;
   }
+  if(framing(state)){
+    event.preventDefault();
+    // A held direction can resume naturally. One-shot actions such as E,
+    // Space or a hotbar slot must never be replayed when the shot ends.
+    if(Object.hasOwn(keyBindings,k))pressed.add(k);
+    return;
+  }
   if (lockedView()) {
+    if(state.emergency?.phase==='street' && Object.hasOwn(keyBindings,k)){
+      event.preventDefault();
+      pressed.add(k);
+    }
+    if(state.emergency?.phase==='surgery'&&!event.repeat&&(k==='e'||k==='x')){
+      event.preventDefault();
+      rescue.choose(k==='e'?'stay':'leave');
+    }
     if(k==='e'&&state.arrest&&!event.repeat){event.preventDefault();attemptEscape();}
     if(k==='e' && state.knockedAt!=null && !event.repeat)action();
     return;
@@ -1585,6 +1781,7 @@ window.addEventListener('keyup', event => {
   if(pressed.delete(k)&&k==='r')state.saveDue=true;
 });
 function pause(source) {
+  world?.pauseScreen();
   ops?.pause();
   cutaway.stop();
   broadcast.pause();
@@ -1660,10 +1857,14 @@ function resume() {
   sound.wake();
   meter.reset();
   if (!app) return;
-  if(ops){app.autoRender=ops.playing;app.renderNextFrame=true;return;}
+  if(ops){
+    if(!movie.active())ops.finishSeat?.();
+    app.autoRender=ops.playing;app.renderNextFrame=true;return;
+  }
   app.autoRender = running();
   lastRadar = -1;
   if (running()) {
+    if(showScene())return;
     broadcast.configure(state,prefs);
     world.setWaypoint(state.journal.waypoint);
     world.update(state, 0);
@@ -1679,13 +1880,15 @@ function exit() { pause(); broadcast.dispose(); save(); }
 window.addEventListener('pagehide', exit);
 window.addEventListener('pageshow', e => { if (e.persisted) resume(); });
 bindStudyReturn(byId('study-return'), exit);
+bindStudyReturn(byId('quick-return'), exit);
 bindStudyReturn(document.querySelector('.dialog-return'), exit);
 
 function beginPlay(prepared=false) {
-  if(entered||worldDialog.open)return;
+  if(entered||worldDialog.open||quickDialog.open)return;
   prefs.sound=byId('start-sound').checked;
   prefs.voice=byId('start-voice').checked;
   state.rating = document.querySelector('input[name="rating"]:checked').value === 'brutal' ? 'brutal' : 'friendly';
+  state.stars=Math.min(state.stars,maxStars(state));
   if (!hasSave&&!prepared) newCampaign(state, state.rating);
   refreshCast(state);
   world.reset(state);
@@ -1715,7 +1918,24 @@ function footView(){
   return wrapView(state.heading+(cameraMode==='first'?0:lookOffset+viewOffset()));
 }
 function readControls(dt) {
-  if(lockedView())return {};
+  if(state.emergency?.phase==='street'){
+    const crawl={...input};
+    for(const k of pressed)if(Object.hasOwn(keyBindings,k))crawl[keyBindings[k]]=true;
+    return crawl;
+  }
+  if(lockedView()||framing(state)){jumpQueued=false;return {};}
+  if(vaultTurn){
+    const t=vaultTurn;
+    const f=clamp((t.elapsed+=dt)/t.duration,0,1);
+    if(state.film.scene!=='return'||pressed.has('arrowleft')||pressed.has('arrowright'))vaultTurn=null;
+    else{
+      const mix=f*f*(3-2*f);
+      state.heading=wrapView(t.from+t.delta*mix);
+      lookOffset=0;
+      pitch=t.pitch*(1-mix);
+      if(f>=1)vaultTurn=null;
+    }
+  }
   const controls = { ...input, brake: hold.has('brake') || pressed.has(' '), up: hold.has('up'), down: hold.has('down'),
     jump: jumpQueued, sprint };
   for (const k of pressed) if (Object.hasOwn(keyBindings, k)) controls[keyBindings[k]] = true;
@@ -1741,6 +1961,8 @@ function readControls(dt) {
     return controls;
   }
   if (!state.inCar && !state.climb) scaleFootStick(controls);
+  if(state.inCar&&prefs.driveAssist&&!isAir(state.rideType)&&!isVessel(state.rideType))
+    controls.moveX=touchSteer(controls.moveX,controls.moveY,state.speed);
   if (!state.inCar && (cameraMode === 'first' || state.aiming)) {
     // The left thumb moves and the right one looks. Arrow keys still turn.
     const axes = footAxes({ ...controls, left: pressed.has('a'), right: pressed.has('d') });
@@ -1803,7 +2025,7 @@ function playFrame(dt) {
   if(!state.aiming||state.life.item!=='mg'||lockedView()){
     hold.delete('burst');
     pressed.delete('r');
-  }else if((hold.has('burst')||pressed.has('r'))&&state.life.ammo)fire(true);
+  }else if((hold.has('burst')||pressed.has('r'))&&roundsLeft(state))fire(true);
   const inFlight=!!state.leap&&state.aiming&&!state.defeat&&!state.arrest;
   show('air-clock',inFlight);
   byId('hud').classList.toggle('airborne',inFlight&&!state.stillCuts);
@@ -1836,11 +2058,13 @@ function playFrame(dt) {
   world.setView(lookOffset, pitch, prefs.zoom, controls.cameraBearing);
   world.setWaypoint(state.trialIndex === null ? state.journal.waypoint : null);
   world.update(state, state.leap?Math.max(0,state.time-worldStart):dt);
+  rescue.render(world,touchMode);
   byId('hud').classList.toggle('insert',world.insertActive);
+    byId('hud').classList.toggle('framed',framing(state)&&world.insertActive);
   byId('hud').classList.toggle('survey-site',world.insertActive&&!!state.moment?.tower);
   if (nearbyActor) dialogue.position();
   events();
-  const quiet=messageEnds<=elapsed&&!followUpLines.length&&byId('speech').hidden&&!world.insertActive;
+  const quiet=!state.emergency&&messageEnds<=elapsed&&!followUpLines.length&&byId('speech').hidden&&!world.insertActive;
   cutaway.update(state,quiet&&running()&&byId('incoming').hidden&&byId('timing').hidden&&
     (!voice.speaking||voice.owner==='cutaway'),prefs.sound);
   const bulletin=broadcast.update(state,dt,prefs,quiet&&!cutaway.active()&&!state.customCast&&!state.jail&&
@@ -1850,8 +2074,9 @@ function playFrame(dt) {
   const indoorTiming = state.jail || state.profession?.active || state.voyage.active || state.parkRound || state.film.scene==='hideout' ||
     state.interior && (myRoom(state) || roomFor(state)?.kind === 'gym');
   const active = indoorTiming ? getInteraction(state) : state.activities.active ? getObjective(state) : null;
-  const timed = active?.meter != null && (indoorTiming || !state.interior && !state.onRoof && !state.climb && distance(state, active) < active.radius);
+  const timed = active?.meter != null && active.id!=='fitness:lift' && (indoorTiming || !state.interior && !state.onRoof && !state.climb && distance(state, active) < active.radius);
   show('timing', timed);
+  fileHud(state,active);
   if (timed) {
     byId('timing').classList.toggle('komet-frequency',!!state.parkRound||active.id?.startsWith('voyage:')||false);
     setTimingBar(byId('timing'),active);
@@ -1873,6 +2098,7 @@ function playFrame(dt) {
       reticle.style.top = (100 * clamp(point.y, 0.04, 0.96)).toFixed(2) + '%';
     }
   }
+  summitCue(state,world,!world.insertActive&&!state.emergency&&!state.storyClip&&running(),state.aiming&&armedFocus);
   if (elapsed - lastHud >= (timed ? 0.04 : 0.11)) { refreshHud(); lastHud = elapsed; }
   const now = performance.now();
   const reading = meter.frame(now, prefs.adaptive);
@@ -1886,7 +2112,8 @@ function playFrame(dt) {
     if (reports.length > 3) reports.shift();
     try { localStorage.setItem(reportKey, JSON.stringify(reports)); } catch { /* Keep results in this session. */ }
     show('telemetry', prefs.telemetry);
-    say({ type: 'notification', text: 'Test fertig · Ø ' + score.fps.toFixed(1) + ' FPS · Details unter Einstellungen' });
+    say({ type: 'notification', text: prefs.uiLanguage==='en'?'Test complete · '+score.fps.toFixed(1)+' FPS · See settings':
+      'Test fertig · Ø ' + score.fps.toFixed(1) + ' FPS · Details unter Einstellungen' });
   }
   if (prefs.telemetry || report.active) setText(byId('telemetry'), renderLabel + ' · ' + (latestFrame || 'misst …') + ' · ' +
     canvas.width + '×' + canvas.height + ' · ' + (report.active ? 'Test ' + report.remaining + ' s' : world.chunks + ' Blöcke'));
@@ -1940,7 +2167,7 @@ async function initialise() {
     dialogue.clear();
     cancelAnimationFrame(zoomFrame);
     if(document.pointerLockElement===canvas)document.exitPointerLock?.();
-    world.setVisible(false);
+    if(prison||state.interior)world.setVisible(false);
     show('hud',false);
     duelActive=true;
     let stopReason=null;
@@ -1961,7 +2188,7 @@ async function initialise() {
       app.renderNextFrame=true;
     };
     try {
-      const duel=mountDuel({pc,app,canvas,root,prefs,profile:state,sound,enabled:prefs.sound,
+      const duel=mountDuel({pc,app,canvas,root,world,prefs,profile:state,sound,enabled:prefs.sound,
         touch:touchMode,returnToCity:finish},{...challenge,difficulty:prefs.difficulty});
       ops=duel;
       if(prison){
@@ -2017,6 +2244,11 @@ async function initialise() {
     };
     try{
       ops=mountOperations({pc,app,canvas,root:opsRoot,prefs,profile:state,
+        seatFilm:(enabled,soundOn)=>{
+          storyInsert(state,'backseat',false);
+          save();
+          if(enabled)movie.start('backseat',soundOn);
+        },
         checkpoint:n=>{
           const road=state.film.inver;
           if(inver&&inverMilestones.includes(n)&&n>road.cleared){
@@ -2040,13 +2272,14 @@ async function initialise() {
     }
   };
   phone = createPhone({ state, world, prefs, radio:broadcast, save, done, say, refresh: refreshHud, applySettings, pause, resume, handset,
+    deviceSettings:quickSettings.open,
     openOperation,
     chooseAction:action,effect:(cue,variant)=>{
       if(cue==='work-stop'||cue==='work-page')phoneTap();
       sound.play(cue,variant);
     },changeGear,
     previewMix:sound.checkMix,stopPreview:sound.previewEnd,routeFilm:sound.routeFilm,mixSupported:sound.supported,records:sound.records,
-    replayClip:name=>movie.start(name,prefs.sound),
+    replayClip:name=>movie.start(name,prefs.sound,true),
     speak:(text,actor,person)=>readLine(text,actor,{person,owner:'phone'}),stopVoice:()=>voice.stop('phone'),
     voiceLevel:voice.phoneLevel,voiceRecorded:voice.recorded,
     get slot() { return slots.value === 'archive' ? 'Archiv' : slots.value; },
@@ -2068,13 +2301,12 @@ async function initialise() {
     if (!width || !height) return;
     const preset=renderQuality(prefs.rendering);
     const quality=prefs.adaptive?meter.scale():1;
-    const factor=Math.min(devicePixelRatio||1,preset.pixelRatio,preset.pixels/Math.max(width,height))*quality;
-    const drawWidth = Math.max(1, Math.round(width * factor));
-    const drawHeight = Math.max(1, Math.round(height * factor));
+    const [drawWidth,drawHeight]=drawingSize(width,height,devicePixelRatio,preset,prefs.renderScale,quality);
     if (canvas.width !== drawWidth || canvas.height !== drawHeight) device.resizeCanvas(drawWidth, drawHeight);
     // Pixel resolution adapts independently from world range and visibility.
     // Sustained overload can simplify neighboring facades at the same range.
-    world.setQuality(preset.detail,prefs.rayLight,prefs.adaptive && meter.compact());
+    const rays=prefs.rayLight&&(prefs.rayDepth?'deep':true);
+    world.setQuality(preset.detail,rays,prefs.adaptive && meter.compact(),prefs.viewDistance,prefs.surfaceRays);
     app.renderNextFrame = true;
   };
   // Safari can reclaim a GPU context while the tab is in the background.
@@ -2083,6 +2315,7 @@ async function initialise() {
     graphicsLost = true;
     pendingPhoto = null;
     pause();
+    if(quickDialog.open)quickDialog.close();
     phone.close();
     const stored = save();
     latestFrame = '';

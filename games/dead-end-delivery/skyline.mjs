@@ -202,13 +202,19 @@ function plaque(g,x,z,y,word,cell,color,facing) {
   sign(g.lights||g,x,y+cell,z+facing*(depth*.5+.024),word,cell,color,facing);
 }
 
+export function towerCanopy(b){
+  if(!b.tower||b.civic)return null;
+  return {x:b.x,z:b.z-b.d*.5-.96,w:b.w-.12,d:2.23,bottom:2.877,top:3.15};
+}
+
 export function towerLobby(g,b,detail) {
-  const {x,z,h,d,w,civic,beacon,tower}=b;
+  const {x,z,h,d,w,beacon,tower}=b;
   const {frame,trim,neon}=materials[tower];
   const front=z-d*.5;
-  if(!civic) {
-    g.box(x,2.88,front-.96,w-.12,.27,2.23,frame);
-    g.floor(x,2.877,front-.96,w-.12,2.23,trim);
+  const canopy=towerCanopy(b);
+  if(canopy) {
+    g.box(x,canopy.top-.27,canopy.z,canopy.w,.27,canopy.d,frame);
+    g.floor(x,canopy.bottom,canopy.z,canopy.w,canopy.d,trim);
     (g.lights||g).box(x,2.9,front-2.1,w-.24,.088,.081,neon);
     if(detail) plaque(g,x,front-.37,3.3,beacon,Math.min(.28,(w-1)/(beacon.length*4+2)),white,-1);
   }

@@ -2,6 +2,7 @@ import {shiftArt,shiftLights,stepPicture,stepWord,workIcon} from './shift-art.mj
 import {activityPictures,transport} from './city-symbols.mjs';
 import {fillPictures,streetPictures} from './shift-guide.mjs';
 import {stopPhrases} from './voice-cast.mjs';
+import {summitCover,stormOffer} from './summit-ui.mjs';
 
 export function shiftTime(secs){
   const left=Math.max(0,Math.ceil(secs));
@@ -248,12 +249,12 @@ export function activityTicket(tools,card,job,accept,metres,showMap,single){
 function banner(node,m){
   const card=node('header',null,'job-cover');
   const copy=node('div',null,'job-headline');
-  const series=m.liveSlot?'Funk · '+m.rank:m.finished?'Beide Staffeln geschafft':
+  const series=m.special?'Kira · Sturmvogel':m.liveSlot?'Funk · '+m.rank:m.finished?'Beide Staffeln geschafft':
     'Staffel '+m.season+' · Folge '+m.episode;
-  const name=node('strong',m.current?.title||m.title);
+  const name=node('strong',m.special?m.current.title.split(' · ').at(-1):m.current?.title||m.title);
   copy.append(node('small',series),name);
-  card.append(shiftArt(m.key,m.n),shiftLights(m.key),copy);
-  if(!m.finished&&!m.liveSlot){
+  card.append(m.current?.art?summitCover(m.current.art):shiftArt(m.key,m.n),shiftLights(m.key),copy);
+  if(!m.finished&&!m.liveSlot&&!m.special){
     const tick=node('div',null,'job-segments');
     tick.setAttribute('aria-hidden','true');
     for(let i=1;i<=m.size;i++)tick.append(node('i',null,i<m.episode?'past':i===m.episode?'today':''));
@@ -316,7 +317,7 @@ export function renderShifts(tools,m){
   roleLabel.prepend(workIcon(picked[m.key]));
   role.append(roleLabel,node('span',m.n+' / '+m.total));
   left.append(role,banner(node,m));
-  if(m.season===2&&!m.liveSlot&&!m.finished)left.append(node('span',m.arc,'arc-title'));
+  if(m.season===2&&!m.liveSlot&&!m.finished&&!m.special)left.append(node('span',m.arc,'arc-title'));
   if(m.finished){
     right.append(node('h2','Alle '+m.total+' Einsätze geschafft'));
     right.append(button('Noch einmal',m.restart,null,'job-primary'));
@@ -354,6 +355,7 @@ export function renderShifts(tools,m){
     main.append(footer);
     if(m.active)more.append(button('Einsatz zurücklegen',m.stop));
   }
+  if(m.extra)right.append(stormOffer(tools,m.extra,m.launch));
   if(live){
     live.append(node('p',m.rank+' · '+m.radioCount+' beendet','job-note'));
     for(const job of m.offers){

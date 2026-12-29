@@ -31,9 +31,12 @@ function makeOccluders(cx,cz,state) {
     const minZ=Math.max(0,cell(b.front-oz)),maxZ=Math.min(7,cell(b.back-oz-b.top*sunZ));
     for(let iz=minZ;iz<=maxZ;iz++)for(let ix=minX;ix<=maxX;ix++)grid[iz*8+ix].push(b);
   }
-  for(let i=Math.max(-5,cx-1);i<=Math.min(TILE,cx+3);i++){
+  for(let i=Math.max(-16,cx-1);i<=Math.min(TILE,cx+3);i++){
     for(let j=Math.max(-TILE,cz-2);j<=Math.min(TILE,cz+1);j++){
-      for(const b of buildingsFor(i,j))insert(b.x,0,b.z,b.w*.499,b.h,b.d*.499);
+      for(const b of buildingsFor(i,j)){
+        if(state?.siteDamage?.closed?.[b.id])continue;
+        insert(b.x,0,b.z,b.w*.499,b.h,b.d*.499);
+      }
       if(i>cx+1||j<cz-1)continue;
       for(const p of propsFor(i,j)){
         if(p.kind!=='tree'||state?.construction?.trees?.[p.id]?.fallen)continue;

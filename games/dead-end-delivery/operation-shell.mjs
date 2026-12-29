@@ -157,10 +157,19 @@ export function mountOperations(ctx,id){
   }
   function skip(){
     if(screen==='highlight'){endHighlight();return;}
-    if(screen!=='film')return;
+    if(screen!=='film'||story)return;
     skipCue(r);
     if(story&&r.phase==='won'){exit(true);return;}
     settleScreen();
+  }
+  // Keep the road and its input frozen under the short rear-seat film.
+  // The existing arrival choreography then takes over on this exact bridge.
+  function finishSeat(){
+    if(closed||screen!=='backseat')return;
+    root.hidden=false;
+    if(config.sound)audio(true);
+    mode(r.cine?'film':'play');
+    draw();
   }
   function settleScreen(){
     if(r.cine){
@@ -212,7 +221,16 @@ export function mountOperations(ctx,id){
         if(event.type==='checkpoint')ctx.checkpoint(event.cleared);
         if(event.type==='bridge'){
           profile.film.inver.bridge=true;
-          ctx.save();release();
+          release();
+          if(ctx.seatFilm&&config.cuts!=='off'){
+            r.events.length=0;
+            mode('backseat');
+            root.hidden=true;
+            ctx.seatFilm(true,config.sound);
+            return;
+          }
+          if(ctx.seatFilm)ctx.seatFilm(false,false);
+          else ctx.save();
         }
       }
       if(r.phase==='won'){exit(true);return;}
@@ -397,5 +415,5 @@ export function mountOperations(ctx,id){
     root.style.setProperty('--op','#ffbb54');
     start();
   }else select(id);
-  return {update,pause,exit,get playing(){return ['play','film','select','highlight'].includes(screen);}};
+  return {update,pause,exit,finishSeat,get playing(){return ['play','film','select','highlight'].includes(screen);}};
 }

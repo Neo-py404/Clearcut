@@ -1,3 +1,4 @@
+import {metroFloor,metroFits} from './metro.mjs';
 import { BLOCK, APARTMENT_IDS, HOME_ID, buildingFor, buildingsFor, interiorFor, propsFor, isLand, isWater, TILE, skywalks } from './map.mjs';
 import { roomLayout, myRoom } from './premises.mjs';
 import { cut } from './moments.mjs';
@@ -66,12 +67,13 @@ export function useOutfit(state, key, value) {
   const { clothes, outfit } = state;
   if (!clothes[key].includes(value)) {
     if (key === 'accessory' && value >= 5) return false;
-    const price = wardrobePrices[key];
+    const price = key==='accessory' && value===4 ? 0 : wardrobePrices[key];
     if (state.money < price) return false;
     state.money -= price;
     clothes[key].push(value);
   }
   outfit[key] = value;
+  if(key==='accessory'&&state.life)state.life.outfitName='custom';
   state.emotion = { name: 'happy', since: state.time };
   return true;
 }
@@ -275,10 +277,16 @@ export function insideWorld(x, z, r = 0) {
 }
 
 import { atlasFits } from './city-atlas.mjs';
+import {hut,frame as hutFrame} from './ridge-hut.mjs';
 
 export function groundFits(state, x, z, radius, clearance = 0, swim = false, ignoreId = null) {
+  if(z>518-radius&&z<528+radius&&x>41-radius&&x<51+radius&&clearance<hut.apex+.36){
+    if(clearance>1.37&&boxHit(x,z,radius,hut))return false;
+    if(hutFrame.some(p=>clearance<p.h+.13&&boxHit(x,z,radius,p)))return false;
+  }
   const library=state.districtLife?.project?.stage;
   if(library && clearance<(library===1 ? .46 : 2.12) && boxHit(x,z,radius,bookcase))return false;
+  if(clearance<3.18&&!metroFits(x,z,radius))return false;
   if(!atlasFits(x,z,radius,clearance))return false;
   if (!insideWorld(x, z, radius) || !constructionFits(state,x,z,radius,clearance)) return false;
   if(clearance>2)for(const bridge of skywalks) {
@@ -352,15 +360,16 @@ export function worldHeight(state) {
   if(state.plunge)return terrainHeight(state.x,state.z)+Math.max(0,state.plunge.height-8.15*(state.time-state.plunge.at)**2);
   if (state.onTrain) return state.railY || 0;
   if (state.seat) return state.seat.y - 0.43;
+  if(state.interior&&state.unit==='metro')return metroFloor(state.z);
   if (state.interior) return 0;
   if (state.climb) return state.climb.y;
   if (state.onRoof) return (buildingFor(state.onRoof)?.h ?? 0) + 0.28;
-  if(state.inCar&&state.rideType==='boat'){
+  if(state.inCar&&(state.rideType==='boat'||state.rideType==='jetski')){
     const depth=canalDepth(state.x,state.z);
     if(depth||inLicht(state.x,state.z))return -.9-depth*2.6;
   }
   const y = terrainHeight(state.x, state.z);
-  if (state.inCar && state.rideType !== 'boat') return y + (state.altitude || 0);
+  if (state.inCar && state.rideType !== 'boat' && state.rideType !== 'jetski') return y + (state.altitude || 0);
   return y + (isWater(state.x, state.z) ? 0.02 : 0.13);
 }
 
@@ -373,7 +382,7 @@ export function objectAction(state) {
     return distance(state, point) < 2.65 ? { id: 'down', label: 'Absteigen', detail: building.name, building } : null;
   }
   const room = roomFor(state);
-  const near = room ? room.seats.filter(s => distance(s, state) < 2.1) : nearbyProps(state, 2.38);
+  const near = room ? room.seats.filter(s => !s.reserved&&distance(s, state) < 2.1) : nearbyProps(state, 2.38);
   near.sort((a, b) => distance(state, a) - distance(state, b));
   for (const p of near) {
     if (p.crushed) continue;
@@ -382,7 +391,7 @@ export function objectAction(state) {
     if (!label) continue;
     const detail = { bench: 'Parkbank', chair: 'Stuhl', sofa: 'Sofa', ladder: 'Leiter',
       bin: 'Müllkübel', box: 'Karton' }[p.kind];
-    return { id: 'use:' + p.id, label, detail, prop: p };
+    return { id: 'use:' + p.id, label, detail:room?.kind==='cinema'?'Kinosessel':detail, prop: p };
   }
   return null;
 }

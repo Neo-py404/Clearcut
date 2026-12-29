@@ -28,7 +28,7 @@
   .game-bottom .round-actions:has(#shoot:not([hidden])) { max-width:calc(100vw - 130px); gap:5px; }
 }
 .hud.scoping .game-top,.hud.scoping .on-road,.hud.scoping #speech,.hud.scoping #focus-action { display:none!important; }
-#recovery, #gain, #need-warning, #cell-watch, #rise { position:absolute; z-index:14; }
+#recovery, #need-warning, #cell-watch, #rise { position:absolute; z-index:14; }
 #recovery:not([hidden]) { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; inset:0;
   text-align:center; padding:14vh 5vw 0; background:radial-gradient(ellipse at 50% 40%,#14132822 7%,#1d09246b 61%,#090718dd);
   color:#f3e3d1; box-shadow:inset 0 0 0 75vmax rgb(14 11 30 / var(--shade,0)); }
@@ -37,7 +37,8 @@
 #recovery-detail { font-weight:650; text-shadow:0 2px 4px #141225; max-width:33em; line-height:1.5; }
 .recovery-line { height:4px; width:min(50vw,280px); background:#fff3; border-radius:5px; overflow:hidden; margin-top:6px; }
 .recovery-line i { display:block; height:100%; width:100%; transform-origin:left; transform:scaleX(var(--remaining)); background:#ff967d; }
-.hud[data-locked] > :not(#recovery):not(#rise):not(.messages):not(#break-free) { display:none !important; }
+.hud[data-locked]:not([data-locked="aid"]) > :not(#recovery):not(#rise):not(.messages):not(#break-free) { display:none !important; }
+.hud[data-locked="aid"] > :not(.game-bottom) { display:none !important; }
 .hud[data-locked="wait"] > #patrol-distance:not([hidden]) {display:block!important;}
 #wound {position:absolute;inset:0;z-index:2;pointer-events:none;
   background:radial-gradient(ellipse at center,transparent 45%,#b4163433 70%,#b40c29ae);}
@@ -47,14 +48,22 @@
   border:1px solid #f57a7d;border-radius:8px;color:#fff3ee;
 }
 #lost-health {top:36%;left:62%;}
+#injury-status {
+  align-self:flex-end;white-space:nowrap;margin:0;padding:.34em .62em;
+  color:#ffcf7c;background:#231b29f0;border:1px solid #e9aa603b;border-radius:.55em;
+  font-weight:800;font-size:.87em;font-variant-numeric:tabular-nums;pointer-events:none;
+}
+#injury-status::before {content:'✚';margin-right:.42em;color:#ff8682;}
+@media(max-height:530px){#injury-status{font-size:.75em;padding:.23em .46em;}}
 #patrol-distance {top:max(16%,env(safe-area-inset-top));left:50%;transform:translateX(-50%);text-align:center;max-width:42vw;}
 #police-duel {background:#9f2542;color:white;}
 @media(max-width:600px) { #patrol-distance {top:26%;max-width:55vw;font-size:.75rem;} }
 @media(prefers-reduced-motion:reduce) { #wound {background:none;box-shadow:inset 0 0 0 6px #dc4060;} }
 .hud[data-locked="defeat"] .messages, .hud[data-locked="down"] .messages { display:none; }
 #rise { left:50%; transform:translateX(-50%); bottom:15vh; padding:.75em 1.5em; font-size:1.05rem; pointer-events:auto; }
-#gain { color:#64ffd3; font-size:1.5rem; text-shadow:0 1px 6px #0a0c26; font-weight:900; top:calc(var(--pad-y) + 93px);
-  right:calc(var(--pad-x) + 124px); padding:3px 11px; border-radius:10px; background:#11273be8; pointer-events:none; }
+.cash-balance { display:grid; justify-items:center; line-height:1.05; font-variant-numeric:tabular-nums; }
+.cash-balance:has(#gain:not([hidden])) #money { font-size:.79em; color:#e2e9f5; }
+#gain { color:#64ffd3; font-size:1.05em; text-shadow:0 1px 6px #0a0c26; font-weight:900; pointer-events:none; }
 #need-warning { top:calc(var(--pad-y) + 123px); right:var(--pad-x); background:#422335f5; color:#ffceae;
   max-width:min(240px,38vw); font-size:.87rem; padding:.52rem .77rem; text-wrap:balance; pointer-events:auto; }
 #cell-watch:not([hidden]) { display:flex; flex-direction:column; gap:4px; top:calc(var(--pad-y) + 109px); right:var(--pad-x);
@@ -62,13 +71,12 @@
 #cell-watch strong { color:#a8ede0; font-size:.93rem; }
 #cell-watch .game-button { pointer-events:auto; }
 @media(max-width:680px) {
-  #gain { top:132px; right:12px; font-size:1.18rem; }
   #need-warning { top:176px; max-width:47vw; }
   #cell-watch:not([hidden]) { top:150px; max-width:47vw; }
 }
 @media(prefers-reduced-motion:no-preference) {
   #gain:not([hidden]) { animation:gain-in .28s ease-out; }
-  @keyframes gain-in { from { opacity:.1; transform:translateY(14px) scale(.82); } }
+  @keyframes gain-in { from { opacity:.1; transform:translateY(5px) scale(.82); } }
 }
 #menu[data-kind="entry"] { width:min(440px,94vw); height:auto; max-height:90dvh; background:#111a2c; border:1px solid #53708a; }
 #menu[data-kind="entry"] #menu-body { display:grid; gap:10px; }

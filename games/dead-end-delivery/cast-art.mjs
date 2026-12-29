@@ -99,6 +99,11 @@ function rig(Geometry, detailed) {
           m[j] = u * e + w * f;
           m[j + 1] = w * e - u * f;
           m[j + 2] = v * c - p[j + 1] * d;
+          if(node.fold!=null){
+            m[j]*=node.fold;
+            m[j+1]*=node.fold;
+            m[j+2]*=node.fold;
+          }
           m[j + 3] = p[j] * x + p[j + 1] * y + p[j + 2] * z + p[j + 3];
         }
         for (let i = start; i < end; i += 3) {
@@ -140,7 +145,12 @@ function face(r, tone, emotion, glasses, injury) {
         s * (injury?-.49:mad ? .43 : worried ? -.34 : 0),
       );
     }
-    if(injury){
+    if(injury==='bruise'&&s<0){
+      patch(x,-.044,.226,.153,.099,0x885066,-.21);
+      patch(x+.024,-.059,.227,.094,.063,0x624765,.12);
+      patch(x-.056,-.106,.227,.05,.043,0x82445c);
+      patch(x,-.014,.229,.093,.026,ink,.18);
+    }else if(injury&&injury!=='bruise'){
       patch(x,-.014,.228,.094,.022,ink,-s*.32);
       patch(x-s*.026,-.019,.229,.037,.018,ink,s*.49);
     }else if (joy) {
@@ -223,10 +233,18 @@ function hairstyle(r, style, color, cap, officer, hero) {
 // and collision, while a named character keeps their clothes between rooms.
 const namedLooks = new Map(Object.entries({
   pizzeria: 'pizza', baker: 'chef', doctor: 'doctor', patient: 'patient', banker: 'bank',
+  'kira-garage':'kira', 'tobi-garage':'tobi', 'tob-garage':'tobi', 'canal-driver':'mara',
   concierge: 'bank', dealer: 'night', guide: 'host', construction: 'site',
   rika: 'fox', jaro: 'fox', zora: 'fox', k7:'relay',
   toni: 'chess', rosa: 'patchwork', 'cell-liv': 'guard', 'cell-rosi': 'inmate', 'cell-kenan': 'inmate', 'cell-dario': 'inmate'
 }));
+// Match the three close-ups in render_kanalhof.py, including the older
+// garage's 'tob-garage' ID. Shared jobs must not inherit the crew's outfits.
+const kanalhof = {
+  kira:{skin:0xd8945e, top:0x376b84, pants:0x191c35, cap:0x255264, boot:0xed3845},
+  tobi:{skin:0x91503c, top:0x2c435f, pants:0x624148, boot:0xed3845},
+  mara:{skin:0xb77253, top:0x22a87f, pants:0x255664, cap:0x1b946c, boot:white},
+};
 const uniforms = new Map();
 for (const [look, roles] of Object.entries({
   pizza: ['Pizzabäckerin'],
@@ -243,13 +261,18 @@ for (const [look, roles] of Object.entries({
   biker: ['Motorradkurier'],
 })) for (const role of roles) uniforms.set(role, look);
 const jackets = {
+  agent: 0x171f37, undershirt: 0xe4e0d8,
   relay: 0x20506a,
   pizza: 0xd8433f, chef: 0xf6ead3, doctor: 0xf7f7ed, patient: 0x8ccdcc,
   bank: 0x2e4266, host: 0x514266, uniform: 0x25456b, counter: 0x41a89c,
-  garden: 0xf5cf7d, night: 0x363047, fox: 0x243549, mechanic: 0x447899, sport: 0x2ab6ac,
+  garden: 0xf5cf7d, night: 0x363047, fox: 0x243549, mechanic: 0x376b84, sport: 0x2ab6ac,
   biker: 0x345278, courier: 0xdf5965, chess: 0x354b66, patchwork: 0x934c66, inmate: 0x7798b2, guard: 0x303957
 };
 function wardrobe(actor) {
+  if(actor.surgeon)return 'surgeon';
+  if(actor.tycoon||actor.look==='host')return 'host';
+  if (actor.special && actor.kind === 'police') return 'agent';
+  if (actor.noJacket) return 'undershirt';
   if (actor.kind === 'player' && actor.komet) return 'komet';
   if (actor.helmet) return 'helmet';
   if (actor.id === 'singer' && actor.role === 'Sängerin') return '';
@@ -261,7 +284,14 @@ function wardrobe(actor) {
 function details(r, look, width, shirt, variant) {
   const { bevel, box, patch, detailed } = r;
   const kitchen = look === 'pizza' || look === 'chef';
-  if (kitchen || look === 'counter' || look === 'garden' || look === 'mechanic') {
+  if(look==='tobi'){
+    patch(-.108,.319,.173,.119,.114,0x345371);
+    patch(-.108,.349,.175,.077,.015,gold);
+    for(const s of sides)patch(.062*s,.433,.175,.15,.017,gold,.45*s);
+  } else if(look==='mara'){
+    bevel(0,.474,0,width+.027,.089,.354,gold);
+    for(const s of sides)box(.063*s,.392,.186,.017,.163,.022,white);
+  } else if (kitchen || look === 'counter' || look === 'garden' || look === 'mechanic' || look === 'kira') {
     const apron = look === 'pizza' ? white : look === 'chef' ? 0x284b66 : look === 'counter' ? 0x704334 :
       look === 'garden' ? 0x337453 : 0x254264;
     bevel(0, .024, 0, width + .033, .192, .366, apron);
@@ -471,12 +501,13 @@ function kometWings(r, kometColors) {
   }
 }
 
-function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors, injury, raid, masked=false) {
+function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors, injury, raid, masked=false, losses=0, loot=false) {
   const { joint, box, bevel, patch, detailed } = r;
   const hero = kind === 'player', police = kind === 'police', worker = look === 'site';
   const child = kind === 'child', medic = kind === 'medic' && look !== 'doctor', komet = look === 'komet';
-  const tone = skin[hero ? 0 : v % 6], hairColor = hero ? 0x20192e : hair[(v + Math.floor(v / 5)) % 6];
-  const shirt = komet ? kometColors.shell : jackets[look] ?? (medic
+  const crew=kanalhof[look];
+  const tone = crew?.skin ?? skin[hero ? 0 : v % 6], hairColor = crew?0x271a32:hero ? 0x20192e : hair[(v + Math.floor(v / 5)) % 6];
+  const shirt = komet ? kometColors.shell : crew?.top ?? jackets[look] ?? (medic
     ? 0x1f9698
     : police
     ? 0x384d79
@@ -484,9 +515,9 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     ? 0xf48437
     : tops[hero ? outfit.top % 6 : (v * 5 + Math.floor(v / 3)) % 6]);
   const trim = police || worker ? gold : hero || medic ? white : tint(shirt, .68);
-  const pants = komet ? kometColors.dark : look === 'patient' ? 0xc7e9e3 : look === 'inmate' ? shirt : hero || police || medic || look ? 0x303653 :
+  const pants = crew?crew.pants:komet ? kometColors.dark : look === 'patient' ? 0xc7e9e3 : look === 'inmate' ? shirt : hero || police || medic || look ? 0x303653 :
     [0x424065, 0x684357, 0x3b697e, 0x59614b][v % 4];
-  const boot = komet ? kometColors.plate : hero ? shoes[outfit.shoes % 5] : police || worker ? ink : shoes[v % 5];
+  const boot = crew?crew.boot:komet ? kometColors.plate : hero ? shoes[outfit.shoes % 5] : police || worker ? ink : shoes[v % 5];
   const extra = komet ? 4 : hero ? outfit.accessory : look === 'courier' || child ? 0 : police || look || medic ? 4 : (v + 3) % 5;
   const width = hero || police ? .46 : .409 + .023 * (v % 5);
 
@@ -510,12 +541,12 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
       patch(0,.083,.175,.2,.026,0x0e2139);
     }
   }
-  if(police&&raid){
+  if(police&&(raid||look==='agent')){
     bevel(0,.226,0,.498,.304,.383,0x242b43);
     for(const s of sides)box(.153*s,.382,0,.073,.178,.317,0x232c49);
     for(const s of [-1,0,1])box(s*.137,.129,.214,.105,.093,.062,0x384563);
     box(0,.268,.199,.261,.077,.033,0x101429);
-    box(0,.274,.219,.205,.027,.009,0x8adcea);
+    box(0,.274,.219,.205,.027,.009,look==='agent'?gold:0x8adcea);
     box(-.158,.377,-.199,.035,.217,.04,ink);
     box(-.158,.492,-.196,.03,.033,.03,red);
   }
@@ -558,12 +589,29 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     patch(x+.041*k,y-.067*k,z+.005,.023*k,.035*k,0xaa1735);
     patch(x-.063*k,y+.071*k,z+.006,.033*k,.029*k,0xbc1b3e);
   }
-  if(injury&&!injury.startsWith('leg')){
+  if(injury&&injury!=='bruise'&&!injury.startsWith('leg')){
     const shoulder=injury.startsWith('shoulder');
     stain((injury.endsWith('-')?-.086:.09),shoulder?.363:.24,.19,shoulder?.92:1.041);
   }
   if (hero && !komet) bevel(0, .477, -.067, .448, .102, .322, tint(shirt, .78));
-  if (hero && (extra === 0 || extra >= 5)) {
+  if (hero && loot) {
+    // The teal holdall is a single mission prop. It moves from table to
+    // hand to shoulder, leaving the player's selected outfit untouched.
+    const pine=0x1d5452,teal=0x328077;
+    bevel(.035,.181,-.299,.606,.348,.274,pine);
+    bevel(.035,.342,-.301,.586,.087,.257,teal);
+    box(.036,.404,-.322,.447,.026,.084,gold);
+    for(const side of [-1,1]){
+      const x=.035+side*.176;
+      box(x,.171,-.297,.049,.367,.292,ink);
+      box(x,.22,-.454,.059,.041,.026,gold);
+      box(.035+side*.298,.15,-.29,.056,.18,.207,teal);
+    }
+    patch(-.018,.26,.211,.585,.066,0x122738,-.8727);
+    patch(.095,.368,.219,.084,.063,gold,-.8727);
+    box(.033,.195,-.441,.159,.078,.031,white);
+    for(const x of [-.044,0,.039])box(.033+x,.198,-.464,.015,.044,.024,ink);
+  } else if (hero && (extra === 0 || extra >= 5)) {
     const [ocean, jade, trim] = extra === 5 ? [0x292539, 0x473756, 0xffc569] :
       extra === 6 ? [0x832d5b, 0xe65b76, 0xffdfad] : [0x10485a, 0x198081, 0xffbd43];
     bevel(0, .214, -.301, .545, .53, .321, ocean);
@@ -631,17 +679,28 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
   joint('head', 'chest', 0, .715, .016);
   if (!komet) {
     bevel(0, 0, 0, .507, .447, .44, tone);
-    face(r, tone, masked?'angry':emotion, !masked&&extra === 2,injury);
+    face(r, tone, masked?'angry':emotion, !masked&&(extra === 2||look==='agent'),injury);
   }
   const uniform = look === 'uniform' || look === 'guard';
   const cook = look === 'chef' || look === 'pizza';
   const smart = look === 'bank' || look === 'doctor' || look === 'host' || look === 'patient' || cook;
   const beanie = look === 'chess' || look === 'patchwork' || look === 'night' || look === 'fox';
-  const cap = worker ? gold : hero && outfit.hair === 0 && outfit.top === 5 ? red :
+  const cap = crew?.cap ? crew.cap : worker ? gold : hero && outfit.hair === 0 && outfit.top === 5 ? red :
     look === 'fox' ? 0xff762e : look === 'night' ? 0x573c72 : look === 'garden' ? 0xd99836 : shirt;
-  const cut = hero ? outfit.hair : police || worker || uniform || look === 'mechanic' || look === 'courier' ? 0 :
+  const cut = crew ? (crew.cap ? 0 : 2) : hero ? outfit.hair : police || worker || uniform || look === 'mechanic' || look === 'courier' ? 0 :
     beanie ? 4 : smart || look === 'garden' || look === 'sport' ? 2 + v % 2 : v % 6;
-  if(look==='relay'){
+  if(look==='surgeon'){
+    const cap=v%2?0x1a899a:0x325c9b;
+    bevel(0,.202,-.023,.568,.132,.502,cap);
+    box(0,.145,.01,.549,.048,.477,tint(cap,1.22));
+    bevel(0,-.113,.235,.441,.204,.074,0x9bd7da);
+    for(const s of sides)box(.224*s,-.094,.146,.035,.041,.226,white);
+    if(detailed){
+      patch(0,-.036,.274,.381,.029,white);
+      patch(0,-.098,.274,.321,.024,0x78baca);
+      patch(0,-.15,.274,.292,.022,0x78baca);
+    }
+  }else if(look==='relay'){
     // One human eye, one stabilised lens. Keep the mouth readable at dialogue distance.
     bevel(0,.171,-.02,.552,.146,.484,0x141d35);
     box(-.149,.138,.201,.162,.121,.095,0x141d35);
@@ -678,9 +737,12 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
       patch(0, .095, -.328, .247, .048, white);
     }
   } else if(masked) {
-    // The balaclava has a separate neck joint. The brow and eye slit stay
-    // fixed while the hands pull the lower panel into place.
+    // The neck panel comes up separately in the bank. Outside, the whole
+    // knit rolls over the brow while revealing the player's own haircut.
     const knit=0x172337,trim=0x30415c;
+    joint('underHood','head');
+    hairstyle(r,cut,hairColor,cap,false,hero);
+    joint('hood','head');
     bevel(0,.035,-.076,.539,.488,.352,knit);
     bevel(0,.177,.006,.563,.186,.501,knit);
     bevel(0,.275,0,.432,.056,.4,trim);
@@ -691,7 +753,7 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     }
     box(0,.105,-.249,.37,.026,.023,trim);
     box(-.142,.128,-.26,.075,.055,.019,red);
-    joint('mask','head');
+    joint('mask','hood');
     bevel(0,-.162,.032,.545,.213,.473,knit);
     bevel(0,-.081,.21,.415,.067,.124,0x0e182b);
     bevel(0,-.073,.244,.132,.093,.105,trim);
@@ -702,7 +764,7 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     }
     patch(-.184,-.2,.272,.065,.033,red);
   } else hairstyle(r, cut, hairColor, cap, police || uniform, hero);
-  if(police&&raid){
+  if(police&&(raid||look==='agent')){
     for(const s of sides){
       bevel(.281*s,.015,-.03,.075,.174,.136,0x1b1d32);
       box(.132*s,.049,.252,.108,.037,.023,ink);
@@ -724,6 +786,7 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     bevel(0, .246, 0, .534, .132, .482, cap);
     bevel(0, .231, 0, .54, .059, .49, 0x467957);
   } else if (look === 'sport') bevel(0, .126, .004, .552, .079, .486, white);
+  else if (look === 'mara') bevel(0,-.117,-.217,.424,.317,.17,hairColor);
   else if (look === 'patchwork') bevel(.035, .374, -.037, .132, .106, .134, 0x67c6c1);
   if (extra === 1 && look !== 'helmet' && !masked) {
     for (const s of sides) {
@@ -733,7 +796,7 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     }
     box(0, .288, 0, .623, .044, .078, ink);
   }
-  if(detailed && !masked && !komet && !injury && look!=='helmet' && look!=='biker'){
+  if(detailed && !masked && !komet && !injury && look!=='helmet' && look!=='biker' && look!=='surgeon'){
     // The lower lip slides out from inside the head only during a voiced syllable.
     joint('lip','head',0,-.129,0);
     patch(0,0,0,.091,.052,ink);
@@ -742,9 +805,15 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
   for (const s of sides) {
     joint('thigh' + s, 'hips', s * .115, 0, 0);
     bevel(0, -.178, 0, .195, .375, .228, pants);
-    if(injury===(s<0?'leg-':'leg+'))stain(0,-.144,.122,.86);
+    if(injury===(s<0?'leg-':'leg+')){
+      stain(0,-.144,.122,.86);
+      if(hero){
+        box(0,-.23,0,.201,.102,.234,0xdab494);
+        box(0,-.237,-.119,.088,.047,.009,0x8d3041);
+      }
+    }
     joint('shin' + s, 'thigh' + s, 0, -.36, 0);
-    if(police&&injury===(s<0?'boot-':'boot+')){
+    if(!child&&!hero&&!medic&&((losses&(s<0?1:2))||injury===(s<0?'boot-':'boot+'))){
       box(0,-.013,0,.162,.052,.179,0x8c1638);
       joint('foot' + s, 'shin' + s, 0, -.345, 0);
     }else{
@@ -760,6 +829,10 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     }
     joint('arm' + s, 'chest', s * (width / 2 + .068), .38, 0);
     bevel(0, -.091, 0, .166, .303, .209, shirt);
+    if(hero&&s>0&&injury==='shoulder+'){
+      box(0,-.113,0,.19,.105,.22,0xe3c49a);
+      box(.098,-.119,0,.009,.056,.085,0x953541);
+    }
     box(0, -.221, 0, .174, .052, .216, hero ? tint(shirt, .68) : trim);
     if (komet) {
       bevel(0, .009, 0, .218, .142, .242, kometColors.plate);
@@ -769,7 +842,7 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
       box(.053 * s, .06, 0, .082, .023, .067, white);
     }
     joint('elbow' + s, 'arm' + s, 0, -.246, 0);
-    if(police&&injury===(s<0?'arm-':'arm+')){
+    if(!child&&!hero&&!medic&&((losses&(s<0?4:8))||injury===(s<0?'arm-':'arm+'))){
       box(0,-.025,0,.145,.072,.164,0x961937);
       continue;
     }
@@ -814,7 +887,7 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
   if (komet) kometWings(r, kometColors);
 }
 
-const heldProps = new Set(['phone', 'read', 'sweep', 'cook', 'repair', 'lift',
+const heldProps = new Set(['phone', 'read', 'sweep', 'cook', 'repair', 'dig', 'lift',
   'collect', 'handover', 'survey', 'pry', 'wind', 'sip', 'violin', 'guitar',
   'fishing', 'chalk', 'juggle', 'hoop', 'camera', 'paint', 'tinker', 'plant', 'box', 'drum', 'serve', 'deliver']);
 
@@ -872,20 +945,36 @@ function heldItem(r, prop) {
         box(end * .183, 0, 0, .014, .068, .068, gold);
       }
     }
-  } else if (prop === 'stretcher') {
+  } else if (prop === 'stretcher' || prop === 'sling') {
     // The actor's root is at mattress height. Keep the rescue trolley level
     // while the patient breathes and shifts their arms on the articulated bed.
     joint('stretcher', null);
     bevel(0, -.069, -.074, .886, .131, 2.104, white);
     bevel(0, -.148, -.074, .932, .039, 2.144, 0xed9944);
     bevel(0, .066, -.745, .726, .162, .568, 0xb8dfe1);
+    const sling = prop === 'sling';
     for (const s of sides) {
       box(s * .461, -.079, -.074, .056, .074, 2.334, 0x758694);
+      if (sling) box(s * .448, .054, -.074, .082, .199, 2.07, 0xeb692f);
       box(s * .449, .159, 0, .043, .043, .823, 0xeab447);
       for (const end of sides) {
         box(s * .449, .048, end * .388, .04, .225, .04, 0x8895a4);
+        if (sling) continue;
         box(s * .329, -.406, end * .717, .056, .54, .058, 0xeab447);
         bevel(s * .326, -.738, end * .717, .091, .152, .153, ink);
+      }
+    }
+    // Four straps meet the hoist line above the medic's harness. The basket
+    // travels beside the medic at the same heading, 0.63 m to their right.
+    if (sling) {
+      box(-.63, .91, 0, .116, .17, .095, 0xeab447);
+      for (const side of sides) for (const end of sides) {
+        const x = side * .448, z = end * .76, dx = -.63 - x;
+        const length = Math.hypot(dx, .8, z);
+        const strap = joint('sling' + side + ':' + end, 'stretcher', x, .11, z);
+        strap.pitch = Math.atan2(Math.hypot(dx, z), .8);
+        strap.yaw = Math.atan2(dx, -z);
+        box(0, length / 2, 0, .042, length, .042, ink);
       }
     }
   } else if (prop === 'phone') {
@@ -936,6 +1025,11 @@ function heldItem(r, prop) {
     bevel(0, .073, 0, .307, .022, .282, 0xf0b568);
     joint('spoon', 'elbow1', -.019, -.234, 0).pitch = 2;
     box(0, -.069, 0, .031, .328, .031, 0xae6834);
+  } else if (prop === 'dig') {
+    joint('spoon','elbow1',0,-.235,.008);
+    bevel(0,-.054,0,.047,.354,.045,0xf9da8c);
+    bevel(0,-.266,0,.135,.162,.055,0xc9edf1);
+    box(0,-.28,.029,.094,.104,.013,0x65909e);
   } else if (prop === 'repair') {
     joint('wrench', 'elbow1', 0, -.239, 0);
     box(0, -.076, .026, .059, .306, .047, 0xabaabb);
@@ -1389,7 +1483,7 @@ function stepGait(gait, actor, dt) {
   if (moving) gait.phase = advanceFootPhase(gait.phase,speed,gait.weight,gait.run,dt);
 }
 
-function groundedStep(thigh, shin, foot, hips, side, gait) {
+function groundedStep(thigh, shin, foot, hips, side, gait, cover=0) {
   const { weight, run, phase, direction } = gait;
   const cycle = (phase + (side < 0 ? .5 : 0)) % 1;
   const stance = .61 - .23 * run;
@@ -1401,12 +1495,14 @@ function groundedStep(thigh, shin, foot, hips, side, gait) {
   // stance ankle stays at ground height while the pelvis and shoulders move.
   const femur = .36, tibia = .345;
   const span = Math.sqrt(max(0,(femur + tibia - .001)**2 - down**2));
-  const reach = min(span,(.29 + .095*run)*weight) * stride * direction;
+  const target=(.29 + .095*run)*weight*stride*direction + side*.164*cover*(1-weight);
+  const reach = cover ? max(-span,min(span,target)) : min(span,(.29 + .095*run)*weight) * stride * direction;
   const distance = Math.hypot(reach,down);
   const hip = Math.acos(min(1,(distance**2 + femur**2 - tibia**2)/(2*distance*femur)));
   const knee = Math.acos(min(1,(femur**2 + tibia**2 - distance**2)/(2*femur*tibia)));
-  thigh.pitch = -Math.atan2(reach,down) - hip * weight;
-  shin.pitch = (PI - knee) * weight;
+  const bend=cover?min(1,weight+Math.sqrt(cover)*4):weight;
+  thigh.pitch = -Math.atan2(reach,down) - hip * bend;
+  shin.pitch = (PI - knee) * bend;
   foot.pitch = -thigh.pitch - shin.pitch + lift * .62 * direction;
 }
 
@@ -1426,7 +1522,7 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   const wave = pose === 'wave', talk = pose === 'talk', aim = pose === 'aim' || pose === 'shoot';
   const throwReady = aim && Object.hasOwn(canisters, actor.gameGear);
   const resting = pose === 'patient' || pose === 'sleep';
-  const low = pose === 'kneel' || pose === 'repair';
+  const low = pose === 'kneel' || pose === 'repair' || pose === 'dig';
   const phone = pose === 'phone', motor = pose === 'motor';
   const startle = panic && !bike && !jump && !resting && !down && !low && !walk ?
     max(0, min(1, age / .14, (.79 - age) / .58)) : 0;
@@ -1440,6 +1536,10 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   const ageOnFloor=strike?(poseAge-(strike.style===1?.19:.088))*(strike.style===2?1.12:1):poseAge;
   const fall=down?fallProgress(pose==='rise'?.61-ageOnFloor:ageOnFloor):0;
   const fold=sin(PI*fall);
+  const drag=actor.injuryCrawl?min(1,max(0,(poseAge-.67)*4)):0;
+  const pull=.5+.5*sin(poseAge*4.7);
+  const limp=actor.limping&&walk?max(0,swing):0;
+  const tending=actor.treating?.5+.5*sin(t*3.35+actor.variant):0;
   const punch=pose==='punch'?sin(min(1,poseAge/.32)*PI):0;
   // A gym step comes with an explicit repetition. A pedestrian recovering
   // from contact instead uses the 320 ms recoil clock, including its last
@@ -1475,6 +1575,13 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   if (!walk && !resting && !jump && !bike) head.pitch += joy ? .14 * nod : -.13 * startle;
   head.roll = confused ? .145 * nod : joy ? .047 * breath : 0;
   head.yaw = skate ? -1.08 : confused ? .176 * sin(4 * age) : walk ? .116 * swing : .078 * sin(t * 1.76);
+  if(sit&&actor.seatId){
+    const turn=actor.seatTurn??actor.screenBearing??0;
+    chest.yaw=.36*turn;
+    head.yaw=.64*turn;
+    chest.pitch=.08*Math.abs(turn);
+    head.pitch=-.115-chest.pitch;
+  }
   if (locomotion) {
     const { weight, run: sprint } = locomotion, sway = cos(beat);
     hips.y = .82 - weight*(.046 + .03*sprint + (.019 + .018*sprint)*cos(beat*2)) - .09*landing;
@@ -1486,10 +1593,34 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
     head.yaw = .046*sway*weight;
   }
   if (down) {
-    chest.pitch=.36*fold+.02*breath;
-    chest.roll=.21*fold;
-    head.pitch=.22*fold;
-    head.yaw=fall*.47;
+    // Turn across the narrow terrace so the railing and jacket remain
+    // legible in profile. The root stays at the emergency pickup point.
+    if (actor.tycoon || actor.look === 'host') hips.yaw -= 1.38 * fall;
+    chest.pitch=.36*fold+.02*breath+drag*(.34+.2*pull)+(actor.requesting?.25:0);
+    chest.roll=.21*fold+.075*drag*sin(poseAge*4.7);
+    head.pitch=.22*fold+.37*drag+(actor.requesting?.35:0);
+    head.yaw=fall*.47-drag*.24;
+    if(actor.impactAge!=null&&actor.adult){
+      // The torso and lower rig slide to rest on the existing ground
+      // plane. Neither section is a second character or a collision body.
+      const phase=min(1,max(0,actor.impactAge/.42));
+      const side=actor.impactSide<0?-1:1,slide=1-(1-phase)**3;
+      chest.y+=slide*.48;
+      chest.roll+=side*slide*.39;
+      chest.pitch=.34*sin(phase*PI);
+      hips.yaw=side*slide*.17;
+      head.yaw=-.41*side;
+    }
+  } else if(actor.treating){
+    chest.pitch=.29+.12*tending;
+    chest.yaw=.11*breath;
+    head.pitch=.07-.09*tending;
+    head.yaw=.16*sin(t*1.19+actor.variant);
+    hips.y-=.04*tending;
+  } else if(limp){
+    hips.y-=.062*limp;
+    chest.roll=.21*limp;
+    head.roll=-.12*limp;
   } else if(recoil){
     chest.pitch-=.31*stagger;
     chest.yaw+=lead*.31*stagger;
@@ -1556,6 +1687,35 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
       upper.pitch=-.61*fold;
       upper.roll=s*(.14+.91*fold+.33*fall);
       lower.pitch=-.57*fold;
+      if(drag){
+        const reach=s<0?pull:1-pull;
+        const injured=actor.injury?.endsWith(s<0?'-':'+');
+        thigh.pitch-=drag*(injured?.14:.56+.21*pull);
+        shin.pitch+=drag*(injured?.2:1.1+.22*pull);
+        upper.pitch+=drag*(.15+.28*reach);
+        upper.roll+=s*drag*(.2+.35*reach);
+        lower.pitch-=drag*(.35+.55*reach);
+      }
+      if(actor.requesting&&s===1){
+        upper.pitch=-.88;
+        upper.roll=.29;
+        lower.pitch=-2.2;
+      }
+    } else if(actor.treating){
+      upper.pitch=-1.28+.16*s*tending;
+      lower.pitch=-.76-.24*s*tending;
+      upper.roll=.12*s;
+      lower.roll=-.39*s;
+    } else if(actor.carrying||actor.tossAge<.42){
+      const push=actor.carrying?0:sin(PI*actor.tossAge/.42);
+      upper.pitch=-1.26-.48*push;
+      lower.pitch=-.87+.83*push;
+      upper.roll=.26*s;
+    } else if(limp&&s===1){
+      thigh.pitch*=.68;
+      shin.pitch+=.24*limp;
+      upper.pitch=-.16;
+      lower.pitch=-1.65;
     } else if (punch) {
       upper.pitch=s===1?-.73-.94*punch:-.56;
       lower.pitch=s===1?-1.41*(1-punch):-1.48;
@@ -1714,6 +1874,11 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
       upper.roll = s * .692;
       lower.roll = -s * 1.512;
     }
+    if(actor.raidOfficer&&pose==='run'&&s===1){
+      upper.pitch=-.81+.085*stride;
+      lower.pitch=-.56;
+      upper.roll=-.16;
+    }
     if((aim||jump&&actor.dive)&&actor.gameGear==='mg'){
       const kick=actor.recoil||0;
       // Set the stock against the right shoulder and carry the box
@@ -1729,15 +1894,48 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
     if (locomotion) {
       const { weight, run: sprint, direction } = locomotion;
       groundedStep(thigh,shin,foot,hips,s,locomotion);
+      // The footsteps continue during assistance, but the hands must stay
+      // locked under the carried figure until the throwing follow-through.
+      if(actor.carrying||actor.tossAge<.42||actor.treating||limp&&s===1)continue;
       const pump = s*cos(beat-.18) * weight * direction;
       upper.pitch = .048*breath*(1-weight) + (pump*(.44 + .27*sprint) - .12*sprint*weight);
       upper.roll = s*(.12 + .044*sprint*weight);
       lower.pitch = -.193 - weight*(.18 + .67*sprint) + pump*.13;
     }
   }
+  if(pose==='dig'&&b.spoon){
+    // Draw back from the shoulder, scrape down the brick and flick the
+    // wrist away. The leading knee stays planted throughout the stroke.
+    const cycle=(actor.digPhase||0)*2*PI;
+    const reach=.5+.5*cos(cycle),scrape=sin(cycle);
+    chest.pitch=.185+.115*reach;
+    head.pitch=.41+.13*scrape;
+    b.arm1.roll=-.04;
+    b.arm1.pitch=-chest.pitch-.08-.39*reach;
+    b.elbow1.pitch=-1.84+.94*reach+.19*scrape;
+    b.spoon.pitch=-.04+.24*scrape;
+    b.spoon.roll=.28;
+    b['arm-1'].pitch=-.56;
+    b['elbow-1'].pitch=-.51;
+  }
   if (Object.hasOwn(GESTURE_DURATION, pose) && pose !== 'punch') dailyPose(b, pose, t, poseAge, actor);
   if(actor.counter)counterJoints(b,actor.counter);
   perform(b,actor);
+  if(actor.cover&&gait&&!actor.performance&&!actor.counter) {
+    const w=actor.cover, rest=1-w;
+    hips.y=hips.y*rest+w*(.431+.009*breath);
+    chest.pitch=chest.pitch*rest+w*(.45+.027*breath);
+    chest.yaw+=.115*w;
+    head.pitch=head.pitch*rest-.42*w;
+    head.yaw+=w*(.32*sin(t*1.65)-.115);
+    for(const s of sides) {
+      groundedStep(b['thigh'+s],b['shin'+s],b['foot'+s],hips,s,gait,w);
+      const arm=b['arm'+s],elbow=b['elbow'+s];
+      arm.roll=rest*arm.roll+s*.22*w;
+      arm.pitch=rest*arm.pitch-w*(s>0?.8:.11);
+      elbow.pitch=rest*elbow.pitch-w*(s>0?.88:1.46);
+    }
+  }
   // Fold through a low doorway. Keep the feet level while the pelvis drops
   // and the head tips back to look out below the roof. Model scale stays fixed.
   if(actor.cabinDuck>0) {
@@ -1993,7 +2191,7 @@ function build(Geometry, actor, v, detailed, emotion, armed, prop, look) {
   if (animalKind) animal(r, kind, v);
   else {
     const outfit = Object.fromEntries(labels.map((key) => [key, outfitIndex(actor.outfit, key)]));
-    human(r, kind, v, outfit, emotion, armed, look, actor.kometLoad, suits[actor.suit]||kometColors,actor.injury,actor.raidOfficer,actor.mask!=null);
+    human(r, kind, v, outfit, emotion, armed, look, actor.kometLoad, suits[actor.suit]||kometColors,actor.injury,actor.raidOfficer,actor.mask!=null,actor.losses,actor.loot);
     if (actor.cueProp) handheld(r,actor.cueProp);
     else if (prop) heldItem(r, prop);
   }
@@ -2009,6 +2207,8 @@ function build(Geometry, actor, v, detailed, emotion, armed, prop, look) {
       // Do not pose a removed wrench, spoon or broom while holding the item.
       const base=a.cueProp&&heldProps.has(a.pose)?'idle':a.pose;
       lift = humanPose(r.joints,base,emotion,t,age,a,poseAge,gait);
+      if(a.duelPose)a.duelPose(r.joints);
+      if(a.pressPose)a.pressPose(r.joints);
       if (r.joints.provision) {
         const b = r.joints, raise = a.supplyLift ?? 0;
         const drink = a.supply==='water', wrap = a.supply==='kit';
@@ -2027,7 +2227,16 @@ function build(Geometry, actor, v, detailed, emotion, armed, prop, look) {
       if(r.joints.mask){
         const b=r.joints,phase=a.mask;
         const u=Math.min(1,Math.max(0,(phase-.25)/.4)),pull=u*u*(3-2*u);
-        b.mask.y=-.217*(1-pull);
+        const lift=a.unmask??0;
+        const raise=Math.min(1,lift*2);
+        const fold=Math.max(0,lift*2-1);
+        b.underHood.fold=lift===0?0:Math.min(1,lift*2.1);
+        b.hood.pitch=-.84*raise-1.32*fold;
+        b.hood.y=.13*raise-.52*fold;
+        b.hood.z=-.22*raise-.045*fold;
+        b.hood.x=-.16*raise-.09*fold;
+        b.hood.fold=1-.18*raise-.82*fold;
+        b.mask.y=-.217*(1-pull)+.20*raise;
         if(phase<1){
           const f=Math.min(1,phase/.25,(1-phase)/.29),reach=f*f*(3-2*f);
           b.head.pitch+=reach*(.26-.25*pull);
@@ -2116,19 +2325,28 @@ function offscreen(view, eye, a) {
     abs(x*u.x + y*u.y + z*u.z) > depth*view.v + view.padY;
 }
 
+// The scope can stay up after a contract ends. Keep a fallen subject and
+// the active rescue visible without extending the entire crowd's draw range.
+export function priorityFigure(actor, scoped) {
+  if (actor.contractKind === 'target') return true;
+  if (!scoped) return false;
+  return actor.injuredAt != null || !!(actor.responder && (actor.kind === 'medic' || actor.stretcher));
+}
+
 // Ground-level origins. Heading zero faces +Z. Time and emotionAge in seconds.
 // Supplying the visible actors each frame also retires absent actors' meshes.
 const noShadow = new Set(['jump', 'fly', 'swim', 'climb', 'skate', 'ride', 'bike', 'helm', 'motor', 'patient', 'sleep', ...kometFlight]);
 export function createCast(pc, app, root, material, Geometry) {
   const active = new Map();
   let frame = 0;
-  function update(actors, time, camera, view) {
+  function update(actors, time, camera, view, scoped = false) {
     frame++;
     for (const a of actors) {
       const previous = active.get(a.id);
       const distance2 = (camera.x - a.x) ** 2 + (camera.z - a.z) ** 2;
       const hero = a.kind === 'player';
-      if (!hero && distance2 > (a.contractKind==='target'?195:65) ** 2) continue;
+      const priority = priorityFigure(a, scoped);
+      if (!hero && distance2 > (priority?195:65) ** 2) continue;
       if (view && !hero && !a.performance && offscreen(view, camera, a)) {
         if (previous) {
           // Preserve the rig across a pan. Retirement still follows the
@@ -2139,12 +2357,12 @@ export function createCast(pc, app, root, material, Geometry) {
         }
         continue;
       }
-      const detailed = hero || a.contractKind==='target'|| distance2 < (previous?.detailed ? 20 : 17) ** 2;
+      const detailed = hero || priority || distance2 < (previous?.detailed ? 20 : 17) ** 2;
       const emotion = aliases[a.emotion] ?? a.emotion ?? 'neutral';
-      const aim = (a.pose==='aim'||a.pose==='shoot'||(a.pose==='jump'&&!!a.dive)) && a.kind!=='child';
+      const aim = (a.pose==='aim'||a.pose==='shoot'||(a.pose==='jump'&&!!a.dive)||(a.raidOfficer&&a.pose==='run')) && a.kind!=='child';
       const armed = aim && !a.cueProp && (['compact','sniper','mg'].includes(a.gameGear)?a.gameGear:a.gameGear == null || a.gameGear === 'pistol');
       const prop = a.cueProp?'cue:'+a.cueProp:aim && Object.hasOwn(canisters, a.gameGear) ? a.gameGear : a.supply ||
-        (a.stretcher && a.pose === 'patient' ? 'stretcher' : heldProps.has(a.pose) ? a.pose : '');
+        (a.stretcher && a.pose === 'patient' ? (a.airlift ? 'sling' : 'stretcher') : heldProps.has(a.pose) ? a.pose : '');
       const look = wardrobe(a);
       const kometLoad = look === 'komet' ? a.kometLoad : undefined;
       const v = Math.abs(Math.trunc(a.variant ?? 0));
@@ -2155,14 +2373,16 @@ export function createCast(pc, app, root, material, Geometry) {
         previous.detailed !== detailed || previous.look !== look ||
         previous.emotion !== emotion || previous.armed !== armed || previous.outfit !== outfit || previous.prop !== prop ||
         previous.kometLoad !== kometLoad || previous.suit!==a.suit || previous.injury!==a.injury ||
-        previous.masked!==(a.mask!=null);
+        previous.masked!==(a.mask!=null)||previous.losses!==a.losses||previous.loot!==a.loot;
       if (fresh) {
         previous?.entity.destroy();
         entry = build(Geometry, a, v, detailed, emotion, armed, prop, look);
         Object.assign(entry, { kind: a.kind, variant: v, emotion, armed, outfit, prop, look, kometLoad, suit:a.suit });
         entry.detailed = detailed;
         entry.injury=a.injury;
+        entry.losses=a.losses;
         entry.masked=a.mask!=null;
+        entry.loot=a.loot;
         if (hero) entry.gait = previous?.gait ?? { phase: 0, weight: 0, run: 0, direction: 1 };
         active.set(a.id, entry);
       }
@@ -2176,7 +2396,7 @@ export function createCast(pc, app, root, material, Geometry) {
       entry.frameTime = time;
       if (hero) stepGait(entry.gait,a,dt);
       const resting = emotion === 'neutral' && (a.pose === 'idle' || a.pose === 'sit');
-      const interval = a.performance || a.counter ? 0 : hero
+      const interval = a.performance || a.counter || a.duelPose ? 0 : hero
         ? resting ? 1 / 30 : 0
         : detailed
         ? resting ? 1 / 15 : 1 / 30
@@ -2231,6 +2451,19 @@ export function createCast(pc, app, root, material, Geometry) {
     for (const entry of active.values()) entry.entity.destroy();
     active.clear();
   }
-  return { update, destroy, kometSocket: () => active.get('hero')?.socket ?? null,
+  // The close combat camera uses the same rigs in a separate local frame.
+  // Keep the world instances alive and restore exactly the previous cast.
+  function standAside(site,opponent) {
+    const paused=[];
+    for(const [id,{entity}] of active) {
+      if(!entity.enabled)continue;
+      const p=entity.getPosition();
+      if(id!=='hero' && id!==opponent && Math.hypot(p.x-site.x,p.z-site.z)>6.5)continue;
+      paused.push(entity);
+      entity.enabled=false;
+    }
+    return ()=>{for(const entity of paused)entity.enabled=true;};
+  }
+  return { update, destroy, standAside, kometSocket: () => active.get('hero')?.socket ?? null,
     muzzle:()=>active.get('hero')?.muzzle??null };
 }

@@ -690,10 +690,34 @@ function helicopter(rescue=false){
     // Reinforced handhold below the port skid, facing the landing mark.
     for(const z of [-.94,.3])g.box(-1.224,-1.73,z,.094,.53,.105,steel);
     g.box(-1.224,-1.79,-.32,.129,.118,1.37,gold);
+    g.box(0,-.636,.21,1.88,.06,.319,aqua);
+    g.box(0,-.633,.21,.33,.063,1.86,aqua);
+    // Stable teal identification from nose, side and underside. Police
+    // vehicles use red/blue strobes, Tobi keeps the same rescue signal.
+    for(const side of [-1,1]){
+      g.box(side*1.37,.04,1.806,.082,.77,.84,ink);
+      g.box(side*1.421,.335,1.806,.031,.174,.671,aqua);
+      g.box(side*1.421,.087,1.806,.035,.667,.179,aqua);
+    }
+    g.box(0,-.35,-2.739,1.269,.443,.039,ink);
+    g.label('TOBI',0,-.123,-2.766,.073,aqua);
   }
   g.plate(0,-.381,-1.89,2.17,1.37,1.59,0x2d3e5a);
   g.plate(0,.144,-1.956,2.222,.9,1.533,0x71b3c7);
   g.box(0,.116,-2.717,.163,.963,.18,ink);
+  if(rescue){
+    // Tobi behind the left windscreen. A headset and a gloved hand
+    // distinguish him from the police pilots even with audio muted.
+    g.box(-.547,.163,-2.741,.861,.821,.03,0x223956);
+    g.box(-.547,.215,-2.759,.518,.363,.042,0x106461);
+    g.box(-.552,.547,-2.781,.394,.391,.076,0xbd754d);
+    g.box(-.552,.871,-2.79,.477,.121,.095,ink);
+    g.box(-.552,.731,-2.831,.417,.096,.033,ink);
+    g.box(-.552,.78,-2.857,.379,.012,.013,aqua);
+    for(const side of [-1,1])g.box(-.552+side*.226,.658,-2.79,.064,.183,.091,gold);
+    g.beam(-.398,.296,-2.847,-.25,.521,-2.847,.125,ink);
+    g.box(-.25,.507,-2.827,.162,.15,.087,ink);
+  }
   g.plate(0,1.072,.624,1.86,.457,2.773,ink);
   g.box(0,1.529,.322,.242,.781,.242,silver);
   g.plate(0,.26,4.81,.831,.812,5.31,0x2d354d);
@@ -704,7 +728,7 @@ function helicopter(rescue=false){
     g.plate(1.347*s,.163,-.04,.098,.767,2.08,0x6293b3);
     g.box(1.37*s,.084,0,.13,.939,.152,ink);
     g.box(s*1.34,-.262,.14,.073,.216,3.04,rescue?gold:red);
-    g.box(s*.64,-.232,-2.69,.468,.283,.093,0xffe699);
+    g.box(s*(rescue?.893:.64),-.232,-2.69,rescue?.29:.468,.283,.093,rescue?aqua:0xffe699);
     g.plate(1.224*s,-1.346,-.11,.152,.16,4.454,ink);
     for(const z of [-1,1])g.box(s*1.181,-1.26,z,.124,.716,.137,steel);
   }
@@ -1039,11 +1063,25 @@ function obstacle(g,w){
     return;
   }
   if(kind==='drum'){
-    g.box(x,0,z,.76,1.229,.91,0xc13032);
-    g.box(x,.042,z,.911,1.151,.756,0xd62f32);
-    for(const y of [.098,.917])g.box(x,y,z,.951,.107,.95,ink);
-    g.box(x,.422,z,.923,.26,.922,0xffb535);
-    g.box(x-.16,1.226,z-.152,.174,.047,.18,ink);
+    const base=Math.max(0,h-1.24);
+    if(base){
+      g.box(x,0,z,.914,base,.894,steel);
+      g.box(x,.046,z,.93,base-.141,.925,ink);
+      for(const side of [-1,1])g.box(x+side*.247,.046,z,.081,base-.141,.939,gold);
+    }
+    g.box(x,base,z,.76,1.229,.91,0xc13032);
+    g.box(x,base+.042,z,.911,1.151,.756,0xd62f32);
+    for(const y of [.098,.917])g.box(x,base+y,z,.951,.107,.95,ink);
+    g.box(x,base+.348,z,.923,.436,.922,gold);
+    g.box(x-.16,base+1.226,z-.152,.174,.047,.18,ink);
+    for(const side of [-1,1]){
+      const tip=z+.471*side;
+      g.box(x,base+.396,tip,.345,.339,.018,ink);
+      g.box(x,base+.432,tip+.014*side,.199,.135,.014,red);
+      g.box(x-.038,base+.514,tip+.014*side,.123,.162,.014,red);
+      g.box(x+.025,base+.478,tip+.022*side,.068,.123,.016,cream);
+      g.box(x,base+.431,tip+.022*side,.128,.067,.016,gold);
+    }
     return;
   }
   if(kind==='block'){
@@ -1400,8 +1438,16 @@ export function createStageArt(pc,app,r){
         blades.setPosition(x,y+2.29,z+.32);
         blades.setEulerAngles(0,angle,0);
         for(const side of [-1,1]){
-          loose.box(x+1.393*side,y+.63,z+.49,.17,.19,.19,side<0?aqua:red);
+          loose.box(x+1.393*side,y+.63,z+.49,.17,.19,.19,aqua);
           if(y<5.4)loose.box(x+side*1.22,.042,z,.19,.018,4.7,ink);
+        }
+        if(y<6){
+          const glow=r.stillCuts?.5:(1+sin(now*4))*.5;
+          for(const side of [-1,1]){
+            loose.box(x-1.22+side*1.74,.052,z-.24,.106,.023,3.6+glow,aqua);
+            loose.box(x-1.22,.052,z-.24+side*(2+glow*.42),2.9,.023,.097,aqua);
+          }
+          loose.box(x-1.22,y-1.759,z-.32,.152,.102,.859,aqua);
         }
       }
       for(const w of r.walls)if(w.kind==='car'&&!w.destroyed){

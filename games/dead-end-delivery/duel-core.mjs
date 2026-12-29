@@ -32,11 +32,33 @@ export function createDuel({kind,difficulty,style}={}){
   const level=levels[difficulty]||levels.normal;
   return {role,level,hero:body(-1.18,100),rival:body(1.18,role.hp+level.hp),
     time:0,lag:0,freeze:0,energy:100,charge:0,counter:0,guardLock:0,
-    queued:null,events:[],turn:0,delay:.98,defend:0,resolve:0,fall:0,outcome:null};
+    queued:null,events:[],turn:0,delay:.98,defend:0,resolve:0,fall:0,outcome:null,
+    focusAt:0,focusUntil:0};
 }
 export function queueDuel(s,key){
-  if(!s.outcome&&['jab','hook','kick','dodge'].includes(key))
-    s.queued={key,until:s.time+.195};
+  if(s.outcome||!['jab','hook','kick','dodge'].includes(key))return;
+  // Two quick finger taps can land on the same animation frame. Keep
+  // deliberate follow-ups through recovery, never a queue of held attacks.
+  const pending=s.queued;
+  if(pending?.key==='jab' && pending.until>=s.time && (key==='jab'||key==='kick')){
+    const follow=pending.follow??=[];
+    if(follow.length<2 && follow.at(-1)!=='kick')follow.push(key);
+    return;
+  }
+  const recovery=s.hero.move?s.hero.duration-s.hero.age:0;
+  s.queued={key,until:s.time+Math.max(.195,recovery+.075)};
+}
+// Slow only the interactive dodge. Presentation can disable the camera
+// push independently, without shrinking the time available to counter.
+export function duelFocus(s){
+  if(s.outcome||s.time>=s.focusUntil)return 0;
+  return clamp(Math.min((s.time-s.focusAt)/.055,(s.focusUntil-s.time)/.14),0,1);
+}
+export function duelPace(s){
+  if(s.time<s.focusUntil&&!s.outcome)return 1-.61*duelFocus(s);
+  if(!s.outcome && s.rival.move && s.rival.age<s.rival.wind)
+    return s.level===levels.easy?.69:s.level===levels.normal?.83:1;
+  return 1;
 }
 export function duelResult(s){
   return {won:s.outcome==='won',fled:!s.outcome,damage:100-s.hero.hp};
@@ -69,6 +91,7 @@ function heroControl(s,input,dt){
   x/=length;z/=length;
   const key=s.queued?.key;
   if(key){
+    const follow=s.queued.follow;
     s.queued=null;
     const move=key==='jab'&&a.chain===1?'cross':key==='kick'&&a.chain>=2?'sweep':key;
     const cost=key==='dodge'?15:moves[move].cost;
@@ -77,8 +100,18 @@ function heroControl(s,input,dt){
       if(key==='dodge'){
         a.move='dodge';a.duration=.46;a.guard=false;a.age=0;
         a.dx=x||z?x:-.46;a.dz=x||z?z:0;
+        const left=warning(s)?.left;
+        if(left && (s.level!==levels.hard||left<=.32)) {
+          // The dodge covers the incoming fist, even if the player
+          // reacts immediately to the telegraph on a small touch screen.
+          a.duration+=Math.max(0,left-.24);
+          s.focusAt=s.time;
+          s.focusUntil=s.time+Math.max(left+.29,a.duration+.075);
+          s.events.push({type:'focus'});
+        }
       }else{
         commit(a,b,move);
+        if(follow?.length)s.queued={key:follow.shift(),follow,until:s.time+a.duration+.09};
         s.events.push({type:'swing',move});
       }
       return;
@@ -115,10 +148,11 @@ function contact(s,a,b){
   if(!hero)s.resolve=0;
   const x=b.x-a.x,z=b.z-a.z;
   const misses=Math.hypot(x,z)>spec.reach+.025||Math.abs(a.dx*z-a.dz*x)>.56;
-  const evaded=b.move==='dodge'&&b.age<.34;
+  const evaded=b.move==='dodge'&&b.age<b.duration-.12;
   if(misses||evaded){
     if(!hero&&(evaded||b.move==='dodge'||Math.abs(z)>.6)){
-      s.counter=.68;s.events.push({type:'dodge',hero:true});
+      s.counter=b.move==='dodge'?Math.max(.68,b.duration-b.age+.39):.68;
+      s.events.push({type:'dodge',hero:true});
     }else s.events.push({type:'miss',hero});
     a.chain=0;
     return;
@@ -154,6 +188,7 @@ function contact(s,a,b){
     s.delay=s.resolve>=3?0:Math.max(s.delay,.3);
   }else{
     s.counter=0;
+    s.queued=null;
     if(broken)s.guardLock=.38;
   }
   // After the third interruption the opponent commits to a return strike.
@@ -210,11 +245,17 @@ function step(s,input){
   }
   for(const k of ['charge','delay','counter','defend','guardLock'])s[k]=Math.max(0,s[k]-tick);
   if(!s.charge)s.energy=Math.min(100,s.energy+tick*(a.guard?7:18.5));
+  // Resolve a defence pressed during the final visible warning before
+  // advancing that blow across its contact frame. Consume the input once.
+  const defend=!a.stagger&&!a.move && (input.guard||s.queued?.key==='dodge') &&
+    b.move && b.age<b.wind && b.wind-b.age<=tick;
+  if(defend)heroControl(s,input,tick);
   animate(s,a,b,tick);
   if(!s.outcome)animate(s,b,a,tick);
   if(s.outcome)return;
   bounds(a,b);
-  heroControl(s,input,tick);rivalControl(s,tick);
+  if(!defend)heroControl(s,input,tick);
+  rivalControl(s,tick);
   bounds(a,b);
 }
 export function advanceDuel(s,dt,input={}){

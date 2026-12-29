@@ -1,4 +1,5 @@
 import { sign } from './city-art.mjs';
+import { drawDrains } from './underworks-art.mjs';
 import { buildingFor } from './map.mjs';
 import { towerFloors } from './premises.mjs';
 
@@ -108,6 +109,26 @@ function landingArt(g,room) {
 
 export function fixtureArt(g,f,room) {
   const {kind,x,z,w,d,h,color,tag}=f;
+  if(tag==='velvet'){
+    // Ribbed curtains obscure the back room but leave a three-metre aisle.
+    const end=Math.sign(x);
+    g.box(x,0,z,w,h,d*.44,color);
+    g.box(x,h-.03,z,w+.22,.068,d,brass);
+    for(let i=0;i<22;i++){
+      const px=x-w/2+(i+.5)*w/22;
+      g.box(px,.035,z,.171,h-.055,d,i%2?0x58315d:0x483057);
+      g.box(px,.157,z,.17,.04,d+.016,0xc78368);
+    }
+    g.box(x-end*(w-.1)/2,0,z,.114,h+.033,d+.04,brass);
+    for(const face of [-1,1]){
+      g.box(x-end*1.44,1.38,z+face*.17,1.24,.63,.052,0x1a1b30);
+      g.box(x-end*1.44,1.93,z+face*.21,1.12,.032,.05,0x89ffe3);
+      for(let i=0;i<3;i++)for(let j=-2;j<=2;j++){
+        g.box(x-end*(1.12+.27*i-Math.abs(j)*.074),1.64+j*.063,z+face*.215,.087,.069,.05,0xffce71);
+      }
+    }
+    return true;
+  }
   if(tag==='staff') {
     g.box(x,0,z,w,h,d,ink);
     g.box(x+.064,.06,z,w,2.47,d-.21,color);
@@ -182,18 +203,7 @@ export function fixtureArt(g,f,room) {
     }
     return true;
   }
-  if(room.kind==='tunnel' && tag==='pipe') {
-    for(let j=0;j<2;j++){
-      g.box(x,.26+j*.75,z,.47,.46,d,j?0x5b8387:0x974e37,.64);
-      for(let n=0;n<=9;n++)g.box(x,.22+j*.75,z-11.2+n*2.5,.55,.54,.15,ink,.58);
-    }
-    return true;
-  }
-  if(room.kind==='tunnel' && tag==='ladder') {
-    for(const side of [-1,1])g.box(.54*side,0,z,.109,5.28,.16,0x9a6645);
-    for(let i=0;i<16;i++)g.box(0,.21+i*.327,z-.083,1.1,.066,.081,gold);
-    return true;
-  }
+  if(room.kind==='tunnel')return true;
   if (kind === 'artifact') return true;
   if (kind === 'lift') {
     g.box(x,0,z,w,h,d,ink);
@@ -293,6 +303,33 @@ export function fixtureArt(g,f,room) {
     }
     for(let i=0;i<14;i++)g.box(x-w*.46+i*w*.07,.12,z-d*.5+.034,.052,h-.3,.068,brass);
     g.box(x,.075,z,w,.066,d+.019,brass);
+    if (tag==='nightshop') {
+      const teal=0x64efd6,amber=0xf8ba72;
+      g.box(0,.26,z-d/2-.029,2.24,.66,.085,ink);
+      sign(g,0,.45,z-d/2-.082,'NELA',.085,teal);
+      g.box(0,.31,z-d/2-.086,1.88,.029,.021,amber);
+      for(const side of [-1,1]){
+        // Open cases, colour-coded ammunition and a pegboard silhouette.
+        const px=side*2.15;
+        g.box(px,h,z,1.91,.057,.74,ink);
+        g.box(px,h+.05,z+.33,1.91,.41,.069,0x2e3742);
+        for(let i=-3;i<=3;i++){
+          g.box(px+i*.231,h+.057,z,.195,.14,.36,[0xaf6846,0x747b9c,0x465365][(i+3)%3]);
+          g.box(px+i*.231,h+.186,z,.198,.024,.14,[amber,light,teal][(i+3)%3]);
+        }
+        const rear=room.d/2-.19;
+        g.box(px,1.2,rear,3.43,1.72,.11,0x242136);
+        g.box(px,2.78,rear-.08,3.27,.05,.083,teal);
+        for(let j=0;j<2;j++){
+          const py=1.71+j*.56;
+          g.box(px,py,rear-.118,1.37,.17,.13,0x798098);
+          g.box(px+side*.94,py+.087,rear-.11,.69,.058,.086,0xb2b7bf);
+          g.box(px-side*.92,py-.08,rear-.108,.52,.18,.107,0xba7551);
+          g.box(px-side*.36,py-.19,rear-.11,.15,.22,.092,0xa26b55);
+          g.box(px,py+.16,rear-.109,.35,.1,.122,j?amber:teal);
+        }
+      }
+    }
     if (tag==='reception') {
       g.box(x,.23,z-d*.5-.024,2.46,.68,.061,towerStyle(room).accent);
       g.box(x,h,z,.12,.45,.13,ink);
@@ -340,31 +377,7 @@ export function detailRoom(g, room) {
     for(let i=-4;i<=4;i++) g.floor(i*.231,.035,5.04,.122,.16,gold);
   }
   if(kind==='tunnel') {
-    const green=0x75f6ca, steel=0x4d656f;
-    for (let k=0;k<12;k++) {
-      const z=-11+k*2;
-      g.floor(0,.019,z,2.21,1.96,steel);
-      for (const side of [-1,1]) {
-        g.floor(side*1.09,.027,z,.066,1.91,brass);
-        g.floor(side*1.54,.024,z,.66,1.92,0x15374a);
-        g.floor(side*1.51,.031,z-.6,.45,.05,0x2d6870);
-      }
-      if (k%2)continue;
-      for (const side of [-1,1]) {
-        g.box(side*2.72,0,z,.35,4.1,.31,ink);
-        g.box(side*2.47,2.1,z,.26,.68,.29,green,.5);
-        g.box(side*2.37,2.04,z,.36,.083,.32,ink);
-        g.box(side*2.37,2.78,z,.36,.083,.32,ink);
-        for(let j=0;j<4;j++)g.floor(side*j*.117,.036,z-j*.12,.144,.15,green);
-      }
-      // Keep the camera path clear over the central walkway.
-      for(const side of [-1,1])g.box(side*2.32,3.95,z,1.1,.27,.31,ink);
-    }
-    g.box(0,.01,-11.79,1.89,2.58,.14,ink);
-    for(let k=0;k<7;k++)g.box(0,.16+k*.35,-11.67,1.73,.27,.1,steel);
-    g.box(0,5.13,10.82,2.1,.15,1.92,green);
-    g.box(0,3.47,11.17,2.46,.68,.13,ink);
-    sign(g,0,3.63,11.08,'MARKT',.091,green);
+    drawDrains(g);
   } else if (sewer) {
     g.floor(0,.006,0,w*.6,d,0x184655);
     for(let i=0;i<23;i++)g.floor((i*7%8)-3.5,.01,-d/2+.71+i*1.18,.71,.06,0x51a3a1);

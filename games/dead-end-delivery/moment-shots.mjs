@@ -2,6 +2,8 @@
 // Camera angles are in degrees relative to the heading or line of action.
 // Effects and acting are presentation only. The simulation owns every result.
 export const shots=Object.create(null);
+export const handoffDuration=1.25;
+export const safePickups=['first-notes','second-notes','last-bundle'];
 function slate(chapter, rows, speakerProp=false) {
   for(const [id, title, lens, seconds, start, end, act='', partner='', prop=''] of rows) {
     if(shots[id])throw new Error('Duplicate shot '+id);
@@ -15,16 +17,16 @@ slate('Westkai',[
   ['promise','Noch eine Nacht','close',1.54,-73,-39,'vow'],
   ['envelope','Die Mietmahnung öffnen','hands',1.48,57,17,'unfold','','invoice'],
   ['farewell','Vera legt auf','hands',1.35,62,38,'phone'],
-  ['spotter','Tobi übernimmt den Funk','close',1.19,-42,-12,'phone','','radio'],
+  ['spotter','Tobi übernimmt den Funk','hands',2.08,81,69,'phone','','radio'],
   ['juris-shift','Juri erkennt Milo','reply',1.26,36,14,'listen','flinch'],
   ['loan','Der abgelehnte Kredit','duet',1.4,-62,-88,'no','explain'],
   ['the-number','Juri verrät das Geheimnis','reply',1.39,29,46,'listen','hush'],
   ['reminder','Juri wiederholt den Code','shoulder',.95,-42,-21,'tilt','point'],
   ['stand-aside','Platz vor der Tresortür','profile',.87,90,68,'push','recoil'],
   ['pin','Das Schloss gibt nach','detail',1.21,-23,32,'tap','','green'],
-  ['first-notes','Das erste Bündel','hands',.98,121,76,'bundle','','cash'],
-  ['second-notes','Scheine zählen','hands',.99,22,68,'count','','notes'],
-  ['last-bundle','Die Tasche schultern','profile',1.3,84,131,'sling','','bag'],
+  ['first-notes','Das erste Bündel','hands',handoffDuration,61,24,'bundle','','cash'],
+  ['second-notes','Scheine zählen','hands',handoffDuration,25,64,'count','','notes'],
+  ['last-bundle','Die Tasche schultern','profile',handoffDuration,91,80,'sling','','bag'],
   ['early','Mit einer halbvollen Tasche los','chase',.94,151,187,'glance','','bag'],
   ['service','Hinter den Schaltern','pull',.96,-103,-163,'check'],
   ['front-exit','Auf die Banktreppe','rise',1.58,-52,15,'dash-bag','','bag'],
@@ -44,21 +46,25 @@ slate('Westkai',[
   ['night-market','Nelas Willkommenspaket','duet',1.41,76,116,'receive','offer','parcel']
 ]);
 
+// Normalised frame at which the prop leaves its table and joins the rig.
+for (const [i,key] of safePickups.entries()) shots[key].grip=[.31,.25,.32][i];
+
 slate('Strasse',[
   ['buy-meal','Eine Mahlzeit zum Mitnehmen','hands',1.52,63,22,'checkout','','lunchbox'],
   ['buy-water','Eine Flasche für unterwegs','hands',1.49,-41,12,'checkout','','bottle'],
   ['buy-kit','Ein Set für den Notfall','hands',1.68,48,6,'checkout','','aidbox'],
   ['outfit','Die Jacke sitzt','profile',1.83,-45,24,'straighten'],
   ['restaurant-meal','Endlich etwas Warmes','hands',1.68,57,25,'sip','','bowl'],
-  ['snatch','Griff nach der Geldbörse','profile',1.13,91,61,'hook','recoil','wallet'],
-  ['shake-down','Ein Stoss, dann das Bargeld','duet',1.23,-88,-109,'push','stumble','cash'],
-  ['give-in','Übergabe mit zitternden Händen','hands',1.12,114,72,'receive','offer','notes'],
-  ['caught','Der kurze Griff in die Jacke','shoulder',1.07,-33,-72,'snatch','flinch','wallet'],
-  ['till-take','Die Tageskasse','duet',1.29,-68,-96,'count','hands','cash'],
+  ['blind-side','Im toten Winkel','duet',2.38,108,61,'clasp','struggle'],
+  ['snatch','Griff nach der Geldbörse','profile',2.63,91,61,'hook','recoil','wallet'],
+  ['shake-down','Ein Stoss, dann das Bargeld','duet',2.82,-88,-109,'push','stumble','cash'],
+  ['give-in','Übergabe mit zitternden Händen','hands',2.48,114,72,'receive','offer','notes'],
+  ['caught','Der Griff in die Jacke','shoulder',2.53,-33,-72,'snatch','flinch','wallet'],
+  ['till-take','Die Tageskasse','duet',2.19,-68,-96,'count','hands','cash'],
   ['food-theft','Ein Griff über den Tresen','hands',1.03,68,108,'snatch','reach','slice'],
   ['refusal','Ein Nein an der Ladentür','reply',1.15,38,18,'back','no'],
   ['draw','Die Gegenwehr','shoulder',.78,-49,-28,'back','warn'],
-  ['resist','Ein Schritt auf Milo zu','low',.87,60,88,'brace','warn'],
+  ['resist','Ein Schritt auf Milo zu','duet',1.12,-96,-78,'brace','warn'],
   ['street-call','Ein Notruf vom Trottoir','reply',1.42,36,21,'still','phone'],
   ['counter','Zur Wehr setzen','profile',.86,-83,-57,'hook','fall','impact'],
   ['street-shove','Ein Stoss auf dem Trottoir','profile',.71,-102,-73,'push','recoil'],

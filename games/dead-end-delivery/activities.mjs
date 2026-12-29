@@ -1,5 +1,6 @@
 import { BLOCK, berths, buildingDirectory, isMilitary, isRoad, isRunway, places } from './map.mjs';
 import { busDuty, serviceStop } from './transit.mjs';
+import { inOpening } from './campaign.mjs';
 
 // Each contract builds its route from its saved edition. Keep only progress, never
 // coordinates, strings for future objectives, or rewards, in the active save.
@@ -520,7 +521,12 @@ function pickupFor(state,id,s){
   }
   return nearest;
 }
+// Custody covers the escape tunnel too. Freeze any shift accepted before
+// arrest or entering the A7, but keep jobs available for rent and free play.
+export const activitiesOnHold = s => !!(s.jail || s.unit === 'cell' || s.film && (inOpening(s) || s.film.scene==='inver'));
+
 export function activityObjective(state) {
+  if (activitiesOnHold(state)) return null;
   const a = state.activities, r = a.active;
   if (!r) return null;
   const s = r.steps[r.index], c = catalogue.get(r.id);
@@ -544,6 +550,7 @@ export function activityObjective(state) {
 }
 
 export function activityInteraction(state) {
+  if (activitiesOnHold(state)) return null;
   const r = state.activities.active;
   if (!r) return null;
   const s = r.steps[r.index];
@@ -602,6 +609,7 @@ function advance(state) {
 
 export function doActivity(state, action) {
   if (typeof action !== 'string' || !action.startsWith('activity:')) return false;
+  if (activitiesOnHold(state) || state.arrest || state.detained || state.defeat) return false;
   const a = state.activities, r = a.active;
   if (!r) {
     if (state.profession?.active) return false;
@@ -665,7 +673,7 @@ function offerHelp(state, dt) {
 }
 
 export function updateActivities(state, dt) {
-  if (!Number.isFinite(dt) || dt <= 0) return;
+  if (activitiesOnHold(state) || !Number.isFinite(dt) || dt <= 0) return;
   const r = state.activities.active;
   if (!r) return offerHelp(state, dt);
   const s = r.steps[r.index];
@@ -717,6 +725,7 @@ function row(state,c) {
 }
 
 export function activityList(state) {
+  if (activitiesOnHold(state)) return [];
   const a = state.activities, r = a.active;
   const rows = [];
   if (r) {

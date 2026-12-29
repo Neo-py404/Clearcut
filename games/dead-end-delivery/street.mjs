@@ -1,5 +1,6 @@
 import { BLOCK, buildingsFor } from './map.mjs';
 import { unitLines } from './voice-cast.mjs';
+import {fieldLines} from './summit.mjs';
 import { cut, cycle } from './moments.mjs';
 import { roomFor } from './habitat.mjs';
 import { personalReply } from './district-life.mjs';
@@ -196,6 +197,17 @@ export function conversationFor(actor, state = {}) {
   if(actor.id==='k7')return {name:'K-7',replies:unitLines.map(([choice,text],i)=>({
     choice,text,emotion:['happy','neutral','confused','love','happy'][i]
   }))};
+  if(actor.id==='pass-kira')return {name,replies:[
+    {choice:'Wie geht es weiter?',text:fieldLines.next,emotion:'happy'}
+  ]};
+  if(actor.id==='flight-kira'){
+    const replies=[{choice:'Wo darf ich landen?',text:fieldLines.helicopter,emotion:'neutral'}];
+    if(state.profession?.stormDone){
+      replies.unshift({choice:'Und der Südhof?',text:state.rating==='brutal'?fieldLines.strike:fieldLines.rescue,emotion:'happy'});
+      replies.push({choice:'Hast du noch Arbeit?',text:fieldLines.next,emotion:'happy'});
+    }
+    return {name,replies};
+  }
   if(actor.storyActor && actor.id==='licht-noa')return {name:'Noa',replies:[
     {choice:'Was machst du am Osttor?',text:'Ich fliege Rettung. Hier höre ich den Funk vom Gipfel.',emotion:'happy'},
     {choice:'Wie finde ich mich zurecht?',text:'Die Nadel aus Licht steht im Kronenviertel. Im Norden liegen die Kirschgärten, im Süden der Kupferring.',emotion:'happy'},
@@ -224,7 +236,7 @@ export function conversationFor(actor, state = {}) {
   }
   if (actor.storyActor && actor.id === 'dealer') return { name, replies: [
     { choice: 'Wo kann ich gut verdienen?', text: 'Am Kai wartet ein Kran auf dich. Stapel die Fracht auf die markierten Flächen.', emotion: 'happy' },
-    { choice: 'Was hast du da?', text: 'Essen, Werkzeug und ein paar Dinge mit sehr kurzer Garantie. Vorn am Tresen liegt die Liste.', emotion: 'happy' },
+    { choice: 'Was hast du da?', text: 'Waffen und Munition. Die Garantie endet mit dem ersten Knall.', emotion: 'happy' },
     { choice: 'Kennen wir uns?', text: state.film?.chosen === 'care' ? 'Du wohnst an der Marktgasse, oder? Sag Mara, ich hab ihre Platte noch.' : 'In diesem Laden kennt niemand jemanden. Ausser an Geburtstagen.', emotion: 'confused' }
   ] };
   if (actor.storyActor && actor.id === 'banker' && state.film?.exitRoute) return {name,replies:[
@@ -294,6 +306,22 @@ export function conversationFor(actor, state = {}) {
       { choice: 'Wie bist du hier gelandet?', text: local[actor.id], emotion: 'confused' },
       ...(!wary ? [work] : []), ...(personal && !wary ? [personal] : []),
     ] };
+  }
+  if(actor.usher)return {name,replies:[
+    ...(witness?[witness]:[]),
+    actor.lichtHost?work:{choice:'Was läuft hier?',text:'Spring und ein Kurzfilm mit einem Lama. Du kannst beide direkt im Saal starten.',emotion:'happy'},
+    {choice:'Wo ist noch Platz?',text:rain?'Bei dem Regen kommen alle ins Kino. Schau am Mittelgang.':
+      late?'Die letzte Reihe ist nachts schön ruhig.':'Gleich rechts und links vom Gang sind noch Plätze frei.',emotion:'happy'},
+    {choice:'Muss ich von vorne anfangen?',text:'Nein. Wir merken uns bei jedem Film, wo du warst.',emotion:'neutral'},
+  ]};
+  if(actor.roomKind==='cinema'&&actor.seatId){
+    const spring=actor.variant%2===0;
+    return {name,replies:[
+      ...(witness?[witness]:[]),
+      {choice:'Welchen Film empfiehlst du?',text:spring?'Spring. Warte, bis der ganze Wald aufwacht.':'Das Lama. Zweieinhalb Minuten und ich lach jedes Mal.',emotion:'happy'},
+      {choice:'Ist hier noch frei?',text:spring?'Gleich am Mittelgang. Da ist auch die Sicht gut.':'Die leeren Sessel sind frei. Aber lass mir mein Popcorn.',emotion:'neutral'},
+      ...(personal?[personal]:[]),
+    ]};
   }
   if (actor.reception) {
     const own = !actor.office && state.apartments?.includes(actor.interior);
@@ -411,7 +439,7 @@ function blocked(a, b, box) {
 function separated(state, actor) {
   if (state.interior) {
     const room = roomFor(state);
-    return room?.fixtures.some(f => f.id !== state.seat?.id && f.id !== actor.reception && blocked(state, actor, f));
+    return room?.fixtures.some(f => f.id !== state.seat?.id && f.id !== actor.reception && f.id !== actor.seatId && blocked(state, actor, f));
   }
   for (let i = Math.floor(Math.min(state.x, actor.x) / BLOCK); i <= Math.floor(Math.max(state.x, actor.x) / BLOCK); i++) {
     for (let j = Math.floor(Math.min(state.z, actor.z) / BLOCK); j <= Math.floor(Math.max(state.z, actor.z) / BLOCK); j++) {
@@ -422,6 +450,9 @@ function separated(state, actor) {
 }
 
 export function canTalkTo(state, actor) {
+  if(actor?.beast)return false;
+  if(actor?.kind==='police'&&state.stars&&state.police?.hidden)return false;
+  if(state.unit==='tunnel'&&actor?.id==='cell-liv')return false;
   return !!actor && !state.inCar && !state.onRoof && !(state.altitude > 1) && !!actor.visible && !!actor.id &&
     actor.pose !== 'down' && (actor.pose !== 'patient' || actor.id==='patient' && actor.storyActor) &&
     !(state.down?.[actor.id]?.until > state.time) &&

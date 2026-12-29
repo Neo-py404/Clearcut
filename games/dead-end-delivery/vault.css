@@ -48,6 +48,13 @@
 #vault-pad {text-align:center;width:min(235px,80vw);right:50%;transform:translate(50%,-50%)}
 #vault-pad output {font:700 1.13rem/1.5 ui-monospace,monospace;color:#fff;white-space:pre;background:#070f1f;border-radius:7px}
 .vault-keys {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.vault-recall:not([hidden]) {display:flex;align-items:center;justify-content:center;gap:8px}
+#vault-pad .vault-recall .work-icon {width:24px;height:24px;flex:none;image-rendering:pixelated}
+#vault-pad .vault-recall[aria-disabled] {color:#ffdc8d;background:#132339;font:700 1rem ui-monospace,monospace}
+@media (min-width:480px) and (max-height:410px) {
+  #vault-pad:not(.ready):has(.vault-keys:not([hidden])) {width:min(432px,85vw);grid-template-columns:1fr 1fr;align-content:center}
+  #vault-pad:not(.ready) .vault-keys {grid-column:1;grid-row:1/6;align-self:stretch}
+}
 #vault-pad.ready {border-color:#ffab79;background:#271728f5}
 #vault-pad.ready output {color:#ffd295}
 #vault-pad.ready .vault-charge {background:#aa2842;color:white}

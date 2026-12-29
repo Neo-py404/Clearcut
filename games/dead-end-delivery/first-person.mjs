@@ -1,5 +1,7 @@
+import { handDrift } from './injuries.mjs';
 import { terrainHeight } from './island.mjs';
 import { clamp } from './habitat.mjs';
+import { hasCabin } from './fleet.mjs';
 import { bodyLanguage } from './moments.mjs';
 import { carriedSupply, supplyGesture } from './inventory.mjs';
 
@@ -222,13 +224,15 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
     for(const sign of sides) {
       const arm=sign>0?right:left, swing=Math.sin(t)*a*sign;
       if(grip) {
-        const x=(bars?.32:.233)*span, jitter=Math.min(1,a)*.006*Math.sin(s.time*23);
-        arm.setLocalPosition(sign*x,(bars?-.41:-.368)+jitter,-.682);
-        arm.setLocalEulerAngles(7,sign*17,sign*11);
+        const wheel=hasCabin(s.rideType);
+        const turn=wheel?(s.steering||0)*sign:0;
+        const x=(bars?.32:wheel?.201+.022*turn:.233)*span, jitter=Math.min(1,a)*.006*Math.sin(s.time*23);
+        arm.setLocalPosition(sign*x,(bars?-.41:wheel?-.314-.045*turn:-.368)+jitter,wheel?-.576:-.682);
+        arm.setLocalEulerAngles(7,sign*17,sign*(11-9*turn));
       }else if(gun){
         const offset=(sign>0?.124:.034)+(gun==='mg'?.078:0);
         arm.setLocalPosition(offset*span+.03*flinch,(gun==='sniper'?-.37:gun==='mg'?-.345:-.254)-.032*(sign<0)+kick*.036+.007*swing-.034*flinch-.18*entry,-.505+.04*kick);
-        arm.setLocalEulerAngles(7+kick*10,(sign>0?8:-9)-4*flinch,(sign>0?0:-17)+flinch*13);
+        arm.setLocalEulerAngles(7+kick*10,(sign>0?8:-9)-4*flinch,(sign>0?0:-17)+flinch*13+handDrift(s)*290);
       }else if(contact){
         const {kick,push,side,force}=contact;
         const reach=force*(kick?.26:push?.84:sign===side?1:.18);

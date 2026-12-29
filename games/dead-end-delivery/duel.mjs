@@ -1,11 +1,19 @@
 import {connectStick} from '../shared/touch-stick.mjs';
-import {advanceDuel,createDuel,duelResult,queueDuel,warning} from './duel-core.mjs';
+import {advanceDuel,createDuel,duelFocus,duelPace,duelResult,queueDuel,warning} from './duel-core.mjs';
 import {createDuelScene} from './duel-scene.mjs';
+import {streetHealthAfter} from './street-duels.mjs';
+import {workIcon} from './shift-art.mjs';
 
 const attacks={jab:'Faust',hook:'Haken',kick:'Tritt',dodge:'Ausweichen',guard:'Block'};
 const commands={j:'jab',k:'kick',l:'hook',' ':'guard',shift:'dodge'};
 const techniques={jab:'Gerade',cross:'Rechte',kick:'Tritt',sweep:'Drehkick',hook:'Aufwärtshaken'};
 const arena={street:'Westkai · Strasse',prison:'Zellenhof',police:'Polizeisperre'};
+const icons={jab:'glove',kick:'shoe',hook:'glove',dodge:'run',guard:'guard'};
+function moveIcon(action){
+  const icon=workIcon(icons[action]);
+  icon.classList.add('move-'+action);
+  return icon;
+}
 function markup(){
   const fighter=(owner,label)=>`<div class="duel-fighter duel-${owner}">
     <div><b>${label}</b><span></span></div><div class="duel-health"><i></i></div>
@@ -18,12 +26,13 @@ function markup(){
     <div class="duel-live">
       <div class="duel-stick" aria-label="Bewegen"><span class="joystick-knob"></span></div>
       <div class="duel-key"><kbd>WASD</kbd> Bewegen</div>
-      <div class="duel-tip"></div>
+      <div class="duel-tip" role="status"></div>
+      <div class="duel-combo" aria-label="Drehkick mit Faust, Faust, Tritt"></div>
       <div class="duel-pad">${action('guard','Leertaste')}${action('dodge','Shift')}
         ${action('jab','J')}${action('kick','K')}${action('hook','L')}</div>
     </div>
     <div class="duel-sheet" hidden>
-      <div><small></small><h2></h2><p></p>
+      <div><small></small><h2></h2><p></p><strong class="duel-life" hidden></strong>
       <button type="button" data-menu="resume">Weiterkämpfen</button>
       <button type="button" data-menu="restart">Neu starten</button>
       <button type="button" data-menu="exit">Aufgeben</button></div>
@@ -33,7 +42,7 @@ function markup(){
 export function mountDuel(ctx,challenge){
   const {root,app,canvas,sound}=ctx;
   const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const scene=createDuelScene(ctx,challenge.kind,still);
+  const scene=createDuelScene(ctx,challenge,still);
   const keys=new Set(),pointers=new Map(),listeners=new AbortController();
   let state=createDuel(challenge),mode='live',stickX=0,stickZ=0,until=0,tipUntil=0,blockUntil=0;
   root.innerHTML=markup();root.hidden=false;
@@ -41,8 +50,17 @@ export function mountDuel(ctx,challenge){
   const menu=name=>find('[data-menu="'+name+'"]');
   const controls=Array.from(root.querySelectorAll('[data-action]'));
   const call=find('.duel-call'),tell=find('.duel-tell'),tip=find('.duel-tip'),sheet=find('.duel-sheet');
+  const combo=find('.duel-combo');
+  const comboKeys=['jab','jab','kick'].map(action=>{
+    const step=document.createElement('span');
+    step.append(moveIcon(action),attacks[action]);
+    combo.append(step);
+    return step;
+  });
+  for(const button of controls)button.prepend(moveIcon(button.dataset.action));
+  const dodgeButton=find('[data-action="dodge"]');
   const set=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
-  const place=arena[challenge.kind],name=challenge.name||challenge.opponent?.name||'Gegner';
+  const place=scene.place||arena[challenge.kind],name=challenge.name||challenge.opponent?.name||'Gegner';
   set(find('.duel-rival b'),name);set(find('.duel-rival strong'),place);
   set(find('.duel-sheet small'),place+' · '+name);
   const resetStick=connectStick(find('.duel-stick'),(x,y)=>{stickX=x;stickZ=-y;});
@@ -61,21 +79,35 @@ export function mountDuel(ctx,challenge){
   }
   function press(action){
     // A short touch can begin and end between two animation frames.
-    if(action==='guard')blockUntil=state.time+.135;
+    if(action==='guard')blockUntil=state.time+Math.max(.24,(warning(state)?.left??0)+.045);
     else queueDuel(state,action);
   }
   function audio(cue){if(ctx.enabled)sound?.play(cue);}
   function screen(next){
     mode=next;release();
-    const live=mode==='live',done=mode==='done';
+    const live=mode==='live',done=mode==='done',street=challenge.kind==='street';
     app.autoRender=live;app.renderNextFrame=true;
     sheet.hidden=live;find('.duel-live').hidden=!live;menu('pause').hidden=!live;
+    find('.duel-bars').hidden=done&&street;
     call.hidden=tell.hidden=true;
     if(live){canvas.focus({preventScroll:true});return;}
     set(find('.duel-sheet h2'),done?(state.outcome==='won'?'Gewonnen':'Geschlagen'):'Pause');
-    set(find('.duel-sheet p'),done?
-      (state.outcome==='won'?'Du hast dich durchgesetzt.':'Du gehst zu Boden.')+'  ·  '+(100-state.hero.hp)+' Schaden':
-      'Faust, Faust, Tritt ergibt einen Drehkick. Der Haken bricht die Deckung. Block kurz vor dem Treffer öffnet ein Konterfenster.');
+    const life=find('.duel-life');
+    life.hidden=!done||!street;
+    if(done){
+      const {won,damage}=duelResult(state);
+      if(street){
+        set(find('.duel-sheet p'),name+(won?' gibt dir die Geldbörse.':' ruft die Polizei.'));
+        const before=ctx.profile.health,after=Math.ceil(streetHealthAfter(before,damage));
+        const lost=Math.ceil(before)-after;
+        life.classList.toggle('hurt',lost>0);
+        set(life,'♥ '+after+' / 100  ·  '+(lost?'−'+lost+' Leben':'Kein Schaden'));
+      }else{
+        set(find('.duel-sheet p'),(won?'Du hast dich durchgesetzt.':'Du gehst zu Boden.')+'  ·  '+damage+' Schaden');
+      }
+    }else{
+      set(find('.duel-sheet p'),'Rote Warnung? Weiche aus und kontere in Zeitlupe. Ein Haken bricht die Deckung. Faust, Faust, Tritt ergibt einen Drehkick.');
+    }
     menu('resume').hidden=done;
     menu('restart').hidden=done||state.hero.hp<100||state.rival.hp<state.rival.max;
     set(menu('exit'),done?'Weiter':'Aufgeben');
@@ -88,9 +120,12 @@ export function mountDuel(ctx,challenge){
   function exit(){
     if(mode==='closed')return;
     mode='closed';release();listeners.abort();
+    root.classList.remove('duel-focus');
+    const result=duelResult(state);
+    if(challenge.kind==='police'&&result.won)result.fall=scene.streetPosition(state.rival);
     scene.destroy();root.replaceChildren();root.hidden=true;
     root.classList.remove('duel-touch');
-    ctx.returnToCity(duelResult(state));
+    ctx.returnToCity(result);
   }
   function notify(text,style='good',duration=.72){
     set(call,text);call.dataset.tone=style;until=state.time+duration;
@@ -98,10 +133,12 @@ export function mountDuel(ctx,challenge){
   function note(event){
     const {type,move,hero,damage,chain,broken,counter}=event;
     if(type==='tell'||type==='swing')audio('zip');
+    if(type==='focus'){audio('scope');return;}
     if(type==='tired'){tipUntil=state.time+.65;return;}
     if(type==='miss'&&hero){notify('Näher ran','neutral',.4);return;}
     if(type==='dodge'||type==='parry'){
-      audio('scope');notify(type==='dodge'?'Ausgewichen · Konter!':'Pariert · Konter!');return;
+      if(type==='parry')audio('scope');
+      notify(type==='dodge'?'Ausgewichen · Konter!':'Pariert · Konter!');return;
     }
     if(type==='block'){
       audio('strike');notify(hero?'Abgewehrt · Haken!':'Geblockt',hero?'neutral':'good',.48);return;
@@ -121,18 +158,30 @@ export function mountDuel(ctx,challenge){
     }
     power.style.transform='scaleX('+state.energy/100+')';
     const wind=warning(state);
+    const focused=duelFocus(state)>0;
+    root.classList.toggle('duel-focus',focused);
+    const dodgeNow=!!wind&&(state.level.tempo>=1||wind.left<=.32);
+    dodgeButton.classList.toggle('ready',dodgeNow&&!focused&&state.energy>=15);
     tell.hidden=!wind;
     if(wind){
-      const hook=wind.move==='hook';
-      const now=wind.left<(hook?.31:.18);
-      tell.classList.toggle('now',now);
-      set(label,techniques[wind.move]+' · '+(hook?'Ausweichen':now?'Parieren!':'Block'));
+      tell.classList.toggle('now',dodgeNow&&!focused);
+      set(label,focused?'Zeitlupe':techniques[wind.move]+(dodgeNow?' · Ausweichen!':' · Warte …'));
       timer.style.transform='scaleX('+wind.ratio+')';
     }
     call.hidden=!!wind||state.time>until||!until;
     const low=state.energy<10||state.time<tipUntil;
-    set(tip,low?'Kraft sammeln':state.counter?'Konter! Jetzt zuschlagen':
-      state.hero.chain===2?'Jetzt Tritt für Drehkick':state.rival.guard?'Haken bricht den Block':'Faust + Faust + Tritt');
+    const hint=low?'Kraft sammeln':state.counter?'Jetzt zuschlagen!':
+      state.rival.guard&&state.hero.chain!==2?'Haken bricht den Block':'';
+    set(tip,hint);
+    tip.hidden=!hint;
+    combo.hidden=!!hint||!!wind;
+    const chain=Math.min(2,state.hero.chain);
+    for(let i=0;i<comboKeys.length;i++)comboKeys[i].classList.toggle('done',i<chain);
+    for(const button of controls){
+      const action=button.dataset.action;
+      const suggested=state.counter?action==='hook':chain===2?action==='kick':state.rival.guard&&action==='hook';
+      button.classList.toggle('next',!wind&&!!suggested&&!low);
+    }
     tip.classList.toggle('urgent',low||!!state.counter);
     if(state.outcome){
       find('.duel-live').hidden=true;
@@ -143,7 +192,7 @@ export function mountDuel(ctx,challenge){
     if(mode!=='live')return;
     if(document.hidden){pause();return;}
     const dir=(a,b)=>Number(keys.has(a)||keys.has(b));
-    const events=advanceDuel(state,dt,{
+    const events=advanceDuel(state,Math.min(dt,.1)*duelPace(state),{
       x:stickX+dir('d','arrowright')-dir('a','arrowleft'),
       z:stickZ+dir('s','arrowdown')-dir('w','arrowup'),guard:pressed('guard')||state.time<blockUntil
     });

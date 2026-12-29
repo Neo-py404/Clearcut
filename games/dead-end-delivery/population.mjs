@@ -2,6 +2,7 @@ import { BLOCK, TILE, HOME_ID, buildingFor, places, propsFor, isWater, isLand, i
 import { towerFloors } from './premises.mjs';
 import { districtHome, gathering, homeVisitor, invited, strays, welcomes } from './district-life.mjs';
 import { groundFits, boxHit, roomFor, distance, passingDistance } from './habitat.mjs';
+import { behind } from './pursuit.mjs';
 import { nearbyPerson, walkerNames, streetGames } from './street.mjs';
 import { technician } from './voice-cast.mjs';
 import { bodyDistance, isCanalBoat, types } from './fleet.mjs';
@@ -11,6 +12,7 @@ import { countryHomes } from './outskirts.mjs';
 import { canalCrew, crewWary, hasMet, officer, personalityOf, remembersRobbery } from './neighbours.mjs';
 import { commutes, commuteActive, householdFor, familyDeadline, visitsRoom, journeyHome, openDoor } from './neighbours-routes.mjs';
 import { createStreetShifts, localHost, regionalClear, workShift } from './licht-people.mjs';
+import { disputeResidents, disputePose } from './street-peace.mjs';
 
 const landmarks = new Map(places.map(p => [p.id, p]));
 const locals = [
@@ -35,6 +37,16 @@ const dedicatedUnits = new Set(['clinic', 'bank', 'night', 'museum', 'jail', 'ce
 const water = a => a.kind === 'fish' || a.kind === 'duck';
 const winged = a => a.kind === 'bird' || a.kind === 'gull';
 const face = (a, p) => Math.atan2(p.x - a.x, p.z - a.z);
+// Keep the knees over the cushion. Only the head and shoulders follow a
+// visitor behind a fixed seat, with a stable side directly behind the row.
+function cinemaTurn(a,surface,dt,visitor){
+  const target=visitor?face(a,visitor):a.screenBearing;
+  const yaw=Math.abs(target)>3.04?(a.seatTurn<0?-1.86:1.86):Math.max(-1.86,Math.min(1.86,target));
+  a.seatTurn=yaw+((a.seatTurn??a.screenBearing)-yaw)*Math.exp(-15*dt);
+  a.heading=0;
+  a.y=surface+.105;
+  a.pose='sit';
+}
 const variantOf = id => {
   let seed = 11;
   for (const ch of id) seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) >>> 0;
@@ -112,6 +124,7 @@ export function districtCast() {
       resident(id, name, 'person', x, z, { local: true, crew: true, personality, role: 'Kanalfüchse · ' + role })),
     resident('dil', 'Dil', 'person', -161, 69, { local: true, role: 'Musikerin' }),
     resident('baker', 'Mabel', 'worker', -18, 8.5, { local: true, role: 'Bäckerin' }),
+    ...disputeResidents(resident),
     ...strays.map(a => resident(a.id, a.name, a.kind, a.x, a.z, { stray: true, role: 'Sucht ein Zuhause' })),
     ...streetGames.map(g => resident(g.id, g.name, 'person', g.x, g.z,
       { local: true, unhoused: true, seat: g.id === 'rosa', role: g.id === 'rosa' ? 'Schneiderin' : 'Schachspieler' })),
@@ -358,6 +371,22 @@ const shopOwners = {
 const ruralRoles = { villa: 'Villenbesitzerin', lodge: 'Bergführer', cottage: 'Imkerin', terrace: 'Druckerin' };
 export function guests(state, room) {
   if (room.kind === 'lobby') return reception(state, room);
+  if(room.kind==='cinema'){
+    const venue={interior:room.id,unit:room.unit,venue:room.name,roomKind:room.kind,welcomes:true};
+    const lichtHost=localHost(room.id);
+    const usher=resident('guest-'+room.id+'-0',lichtHost?.name??'Nuri','worker',-4.49,-1.13,{
+      ...venue,lichtHost,role:lichtHost?'Theaterleiter':'Platzanweiser',
+      task:lichtHost?'Ich bereite die nächste Vorstellung vor':'Ich prüfe die Kinokarten',usher:true
+    });
+    const crowd=room.seats.filter(seat=>seat.reserved).map((seat,i)=>{
+      const name=walkerNames[(variantOf(room.id)+i*5+5)%walkerNames.length];
+      return resident('guest-'+room.id+'-'+(i+1),name,'person',seat.x,seat.z,{
+        ...venue,role:'Kinogast',seat:true,seatId:seat.id,screenBearing:seat.heading,
+        task:'Ich schaue mir den Film an',heading:seat.heading,pose:'sit'
+      });
+    });
+    return [usher,...crowd];
+  }
   const owned = (room.id===HOME_ID && room.unit==='suite:1:1') || state.apartments?.includes(room.id) && (!room.unit || room.unit === 'suite:1:1');
   if (owned) return []; // Invited guests and adopted pets arrive through their own routines.
   const residential = room.kind === 'house' || room.kind === 'apartments';
@@ -805,10 +834,12 @@ function routine(a, state, dt, room, people, parent) {
     return;
   }
   if (a.resistUntil > t || !scared && (a.talkUntil > t || a.bumpUntil > t)) {
+    if(a.seatId&&!a.leftSeat&&!(a.resistUntil>t))return cinemaTurn(a,surface,dt,state);
     a.heading = face(a, state);
     a.pose = a.resistUntil > t ? a.streetResistance?.pose || 'phone' : a.seat && !a.leftSeat ? 'sit' : 'talk';
     return;
   }
+  if(a.dispute && !room && !scared && disputePose(state,a,people))return;
   if(a.id==='licht-noa'||a.id==='k7'){
     if(a.radioUntil>t){a.pose='phone';return;}
     const home={x:a.homeX,z:a.homeZ};
@@ -850,9 +881,10 @@ function routine(a, state, dt, room, people, parent) {
 
   const occupied = a.seat && state.seat && Math.hypot(state.seat.x - a.homeX, state.seat.z - a.homeZ) < 0.9;
   if (a.seat && !scared && !a.leftSeat && !occupied) {
+    if(a.seatId)return cinemaTurn(a,surface,dt);
     a.pose = 'sit';
     a.heading = 0;
-    a.y = surface + 0.15;
+    a.y = surface + .15;
     return;
   }
   if (a.seat && !a.leftSeat) {
@@ -863,9 +895,10 @@ function routine(a, state, dt, room, people, parent) {
     a.leftSeat = false;
     a.x = a.homeX;
     a.z = a.homeZ;
+    if(a.seatId)return cinemaTurn(a,surface,dt);
     a.pose = 'sit';
     a.heading = 0;
-    a.y = surface + 0.15;
+    a.y = surface + .15;
     return;
   }
   if (a.startledUntil > t && a.emotion === 'surprised') {
@@ -913,10 +946,17 @@ function routine(a, state, dt, room, people, parent) {
     return;
   }
   if (room && !scared && a.venue) {
+    if(a.usher){
+      a.pose=near<2.4?'wave':phase<4?'read':'idle';
+      a.heading=near<4?face(a,state):2.18;
+      return;
+    }
     performChore(state, room, a, dt, people);
     return;
   }
-  if (!scared && !wet && (a.local || a.animal) && near < 2.4 && !state.swimming && nearbyPerson(state, [a])) {
+  if (!scared && !wet && (a.local || a.animal) && near < 2.4 && !state.swimming &&
+      !(state.rating==='brutal' && state.stars && a.adult && !a.animal && behind(state,a)) &&
+      nearbyPerson(state,[a])) {
     if (!a.greeted && near > 0.7) {
       a.greeted = true;
       const wary = a.crew && crewWary(state);
@@ -1175,6 +1215,7 @@ export function createPopulation() {
         if(visitor && a.id===visitor.id)continue;
         if(guestsAtMeet.length && guestsAtMeet.some(guest=>guest.id===a.id))continue;
         const down = state.down?.[a.id];
+        if(a.id==='pizzeria'&&state.film?.rentCancelled&&!(down?.until>time))continue;
         if (down && a.adult && down.until > time) {
           if (down.transported || (down.interior || null) !== (room?.id || null) ||
               (down.unit || '') !== (room?.unit || '')) continue;
@@ -1230,7 +1271,8 @@ export function createPopulation() {
     }
     lastTime = time;
     const event = state.disturbance;
-    const fresh = event && event !== lastEvent && event.at <= time && time - event.at <= 0.75;
+    const fresh = event && event !== lastEvent && event.at <= time && time - event.at <= 0.75 &&
+      !(room&&event.ambient);
     if (fresh) lastEvent = event;
     let witness;
     for (let i = people.length - 1; i >= 0; i--) {
@@ -1322,8 +1364,11 @@ export function createPopulation() {
     } else if(witness) {
       Object.assign(witness.witnessed,{x:event.x,z:event.z,callUntil:time+7});
       if(event.contact)reportIncident(state,witness.name,'Angriff beobachtet');
-      if(time>=nextSpeech) {
-        const warning=event.kind==='crash' ? 'Zurück auf den Gehweg! Ich melde den Unfall.' :
+      // Witnesses still call from the pavement, but their words must not
+      // sound like a citation for a collision between two unrelated drivers.
+      if(time>=nextSpeech && (!event.ambient || distance(state,event)<11 && !state.talkTarget)) {
+        const warning=event.ambient ? 'Zwei Wagen sind zusammengestossen. Ich hole Hilfe!' :
+          event.kind==='crash' ? 'Zurück auf den Gehweg! Ich melde den Unfall.' :
           event.contact ? 'Ich habe das gesehen. Ich rufe die Polizei!' :
           event.kind==='fight' ? 'Macht Platz für die Sanität!' :
           witness.kind==='worker' ? 'Hier raus, schnell! Die Wache hat schon Bescheid.' : 'Alle weg hier! Ich rufe die Wache.';

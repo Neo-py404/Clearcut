@@ -1,7 +1,8 @@
-import {BLOCK,districtFor,isRoad,publicSpaceFor,buildingFor,buildingDirectory,interiorFor,cityAttractions,civicSites} from './map.mjs';
+import {BLOCK,districtFor,isRoad,parkSurface,publicSpaceFor,buildingFor,buildingDirectory,interiorFor,cityAttractions,civicSites} from './map.mjs';
 import {inAlps} from './alpen.mjs';
 import {inLicht,lichtBlock,lichtSurface} from './licht.mjs';
 import {trainAt,trainStops} from './island.mjs';
+import {onSand} from './strand.mjs';
 import {tramStops} from './licht-routes.mjs';
 import {workshops} from './city-atlas.mjs';
 import {alpineSnow} from './street-art.mjs';
@@ -45,15 +46,15 @@ function shopNear(s,i,j){
 
 export function environmentAt(s){
   const i=Math.floor(s.x/BLOCK),j=Math.floor(s.z/BLOCK);
-  const across=lichtBlock(i,j), area=s.interior?zone(s):across?.district||districtFor(i,j);
+  const across=lichtBlock(i,j), area=s.interior?zone(s):onSand(s.x,s.z)?'beach':across?.district||districtFor(i,j);
   const night=s.night || s.hour>=20 || s.hour<6;
   const rail=s.onTrain?trainAt(s.time+(s.railOffset||0)):null;
-  const mode=s.crossing?.mode || (s.onTrain?'rail':s.busRide?'bus':s.ferry?'strait':null);
+  const mode=s.crossing?.mode || (s.onTrain?'rail':s.busRide?'bus':s.ferry?'strait':s.metro?.ride?'metro':null);
   const speed=rail?.speed ?? Math.abs(s.speed||0);
   if(mode){
     const asWater=mode==='strait'||mode==='water';
-    const sample=mode==='rail'?'deckRail':mode==='bus'?'diesel':asWater?'marine':'tramDrive';
-    const phase=s.crossing?.phase??.2;
+    const sample=mode==='rail'||mode==='metro'?'deckRail':mode==='bus'?'diesel':asWater?'marine':'tramDrive';
+    const phase=mode==='metro'?clamp((s.time-s.metro.ride.start)/s.metro.ride.duration):s.crossing?.phase??.2;
     const motion=mode==='rail'?clamp(speed/22):mode==='bus'?clamp(speed/14):4*phase*(1-phase);
     return {area,night,mode,covered:true,local:{sample,level:.048+motion*.17,
       pitch:.64+.52*motion,point:null},asWater,rail};
@@ -104,7 +105,7 @@ Object.assign(rooms,{
   hospital:['desk',7.4,['wardBell','paper','monitor']]
 });
 const motors={car:'saloon',police:'saloon',taxi:'saloon',motorcycle:'moto',truck:'diesel',
-  van:'diesel',bus:'diesel',ambulance:'diesel',fire:'diesel',plane:'propeller',boat:'marine',helicopter:'rotor'};
+  van:'diesel',bus:'diesel',ambulance:'diesel',fire:'diesel',plane:'propeller',boat:'marine',jetski:'marine',helicopter:'rotor'};
 const menus=new Set(['notice','key0','key1','key2','key3','ring','phone','zip','select','coin','static','tuned','magnet','work-stop','work-page']);
 export const uiCue=id=>menus.has(id);
 export const mixGroup=id=>menus.has(id)?'menu':'effects';
@@ -127,6 +128,7 @@ function zone(s){
 
 export function floorAt(s){
   if(s.swimming)return 'wade';
+  if(s.unit==='metro'&&s.z>5.5)return 'metal';
   if(s.interior){
     const place=zone(s);
     if(underground.has(place))return 'wet';
@@ -140,9 +142,10 @@ export function floorAt(s){
   if(inLicht(x,z)&&lichtSurface(x,z)==='bridge')return 'metal';
   if(isRoad(x,z))return s.weather==='rain'?'wet':'slab';
   const place=zone(s),patch=publicSpaceFor(cx,cz);
-  if(place==='beach')return 'sand';
+  if(place==='beach'||onSand(x,z))return 'sand';
+  const cover=parkSurface(x,z);
+  if(cover)return cover==='path'?(s.weather==='rain'?'wet':'slab'):'grass';
   if(patch&&Math.abs(x-patch.x)<13&&Math.abs(z-patch.z)<13){
-    if(patch.kind==='grove')return 'grass';
     if(patch.kind==='court')return 'board';
   }
   if(place==='park'||place==='heights')return 'grass';
@@ -242,6 +245,20 @@ export function createSoundscape(stage,records){
       case 'bike':at('pedal',.27,.13,flip());break;
       case 'car-door':at('latch',.29,.44,.96);at('door',.36,.46,.94,.28);break;
       case 'strike':at('body'+i,.59,.12,flip());break;
+      case 'bench-seat':
+        at('cloth'+i,.27,.12,flip(.85));at('body'+i,.16,.03,.75,.12);break;
+      case 'bench-grip':
+        at('bolt',.21,-.31,flip(.89));at('metal'+i,.23,.31,flip(.87),.082);
+        at('breath',.12,.04,flip(.94),.13);break;
+      case 'bench-lift':
+        at('cloth'+i,.16,.06,flip());at('breath',.26,0,flip(.88),.033);
+        at('brass'+i,.12,-.17,.68,.286);break;
+      case 'bench-slip':
+        at('cloth'+i,.18,-.04,flip());at('wince'+i,.16,0,flip(.9),.051);
+        at('metal'+i,.13,.28,.71,.37);break;
+      case 'bench-rack':
+        at('metal'+i,.4,-.36,.7);at('bolt',.36,.36,flip(1.06),.047);
+        at('brass'+i,.16,-.24,.84,.122);break;
       case 'zip':at('zip',.44,0,flip(),0,'menu');break;
       case 'door':at('latch',.39,.24,flip());at('hinge',.16,-.18,flip(),.06);at('door',.37,-.22,flip(),.41);break;
       case 'coin':at('coins',.32,.09,flip(),0,'menu');break;
@@ -278,7 +295,7 @@ export function createSoundscape(stage,records){
     const type=s.inCar?s.rideType:null,pace=Math.abs(s.speed||0);
     if(type||last?.type){
       const m=type&&motorAt(type,s.speed||0);
-      const amount=clamp(pace/23), bike=type==='bike',skate=type==='skate',boat=type==='boat';
+      const amount=clamp(pace/23), bike=type==='bike',skate=type==='skate',boat=type==='boat'||type==='jetski';
       if(m&&last&&type!==last.type)at('starter',.32,-.07,flip());
       const active=m&&!(s.parked?.damage>=100)&&s.parked?.fuel!==0;
       stage.bed('engine',active?m.source:null,m?.volume,m?.pitch,-.07,'effects',.065);
@@ -343,7 +360,7 @@ export function createSoundscape(stage,records){
   function air(s,bearing,windy,now,speaking){
     const {area,night,across,mode,asWater,platform,vinyl,local,covered}=environmentAt(s);
     const inside=!!s.interior, wet=underground.has(area), snow=!inside&&alpineSnow(s);
-    const water=asWater || (!inside&&!mode&&(s.swimming||s.rideType==='boat'&&s.inCar||area==='coast'||area==='beach'||area==='docks'||
+    const water=asWater || (!inside&&!mode&&(s.swimming||(s.rideType==='boat'||s.rideType==='jetski')&&s.inCar||area==='coast'||area==='beach'||area==='docks'||
       across&&Math.min(Math.abs(s.x+720),Math.abs(s.z+60),Math.abs(s.z-180))<18));
     const open=windy||s.swing||s.onRoof||s.downhill;
     const cabin=inside||mode&&!water;
@@ -371,8 +388,9 @@ export function createSoundscape(stage,records){
     const f=s.film||{},outside=inside&&f.scene==='raid'&&f.raid?.hits<2;
     const pos=outside||inside&&f.scene==='evade'&&p?.active;
     const proximity=pos?.33:inside?0:clamp(s.siren||0);
+    const rotor=!pos&&nearest?.air&&nearest.rideType==='helicopter';
     const tone=nearest?.rideType==='ambulance'?1.24:.98;
-    stage.bed('siren',proximity>.045?'wail':null,pos?.061:.19*proximity**1.55,
+    stage.bed('siren',proximity>.045?(rotor?'rotor':'wail'):null,pos?.061:.19*proximity**1.55,
       pos?.84:tone,pos?.41:panFrom(s,nearest,bearing));
     if(proximity>.29&&now>=nextDispatch&&!speaking){
       const pan=pos?.39:panFrom(s,nearest,bearing);
@@ -547,11 +565,21 @@ export function createSoundscape(stage,records){
     lastPulse=pulse;
     const streaming=records?.update(s,selection);
     score.update(station||streaming?null:selection);
+    if(s.unit==='metro'&&last?.unit==='metro'&&!!s.metro?.ride!==last.transit){
+      city('trainBell',.179,.12,s.metro?.ride?1.03:.9);
+      city('barrier',.12,-.47,s.metro?.ride?.91:1.14,.16);
+    }
+    if(s.fin?.phase==='warn'&&last?.fin!=='warn'){
+      const pan=panFrom(s,s.fin,bearing);
+      city('wade1',.31,pan,.65);
+      city('wade2',.19,pan,.74,.23);
+    }
+    if(s.fin?.phase==='rush'&&last?.fin!=='rush')city('wade3',.38,panFrom(s,s.fin,bearing),.72);
     travel(s,change,now);
     if(now>=nextAir)air(s,bearing,windy,now,voiceActive);
     neighbours(s,traffic,people,bearing,now,voiceActive);
     drama(s,bearing,now);
-    last={x:s.x,z:s.z,time:now,interior:s.interior,unit:s.unit,pace:Math.abs(s.speed||0),
+    last={x:s.x,z:s.z,time:now,interior:s.interior,unit:s.unit,transit:!!s.metro?.ride,fin:s.fin?.phase,pace:Math.abs(s.speed||0),
       type:s.inCar?s.rideType:null,gear:s.inCar?motorAt(s.rideType,s.speed||0)?.gear:0,airborne:!!s.jumpAge};
   }
   return {play,update,reset};

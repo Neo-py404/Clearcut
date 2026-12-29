@@ -1,12 +1,11 @@
-import { types, bodyDistance, applyVehicleHit } from './fleet.mjs';
+import { types, bodyDistance, applyVehicleHit, hasCabin } from './fleet.mjs';
 import { groundFits, worldHeight } from './habitat.mjs';
 import { terrainHeight } from './island.mjs';
 import { aimHeight } from './focus.mjs';
 
-const roadCars=new Set(['car','van','taxi','truck','bus','police','fire','ambulance']);
 const windowArms=['pistol','compact','mg'];
 const impactPower={pistol:23,compact:29,mg:21,sniper:61};
-export const roadVehicle=s=>!!s.inCar&&roadCars.has(s.rideType);
+export const roadVehicle=s=>!!s.inCar&&hasCabin(s.rideType);
 export const windowWeapon=s=>windowArms.includes(s.life?.item)&&s.life[s.life.item]?s.life.item:windowArms.find(id=>s.life?.[id]);
 export function canLean(s){
   return roadVehicle(s)&&s.rating==='brutal'&&s.life?.unlocked&&!!windowWeapon(s)&&!s.interior&&

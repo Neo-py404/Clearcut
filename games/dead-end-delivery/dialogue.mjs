@@ -1,14 +1,16 @@
 import {renderSpeech} from './speech-text.mjs';
 import {workIcon} from './shift-art.mjs';
 import {contactPicture} from './city-symbols.mjs';
+import {coatAction, takeCoat} from './pursuit.mjs';
 import { canTalkTo, beginConversation, canRob, conversationFor, robPerson, roleAction, streetChallenge, takeStreetTurn } from './street.mjs';
-import { advanceCanal, atSchool, crewWary, remembersRobbery, shopKeeper, witnessReply, officer, occupationQuestion, personalityOf, walkAway } from './neighbours.mjs';
+import { advanceCanal, crewWary, remembersRobbery, shopKeeper, witnessReply, officer, occupationQuestion, personalityOf, walkAway } from './neighbours.mjs';
 import { beginStreetDuel, disengageStreetDuel } from './street-duels.mjs';
+import { disputant, settleDispute } from './street-peace.mjs';
 import { inmateTalk, inmateAnswer, assistInmate } from './custody.mjs';
 import { friendAdvice, friendStory, gatheringChoices, giveAdvice, homeVisitor, joinGathering, meetNeighbour,
   rememberChoice, serveTea, socialOptions, socialAction } from './district-life.mjs';
-import { answerOfficer, challengeOfficer, recordRobbery, caseDetails } from './patrol.mjs';
-import { canConfront, confront, fireWeapon, strikeBack } from './equipment.mjs';
+import { answerOfficer, canChallengeOfficer, challengeOfficer, recordRobbery, caseDetails } from './patrol.mjs';
+import { canConfront, confront, fireWeapon, strikeBack, canSeize, seize } from './equipment.mjs';
 import { clamp } from './habitat.mjs';
 import { doActivity } from './activities.mjs';
 import { jobForPerson, teachContact, foodFor } from './phone.mjs';
@@ -19,6 +21,9 @@ const smallTalk=new Map([
   ['Wie geht es dir?',['Wie geht’s?','talk']],
   ['Was gibt es hier zu tun?',['Tipps vor Ort','board']],
   ['Welchen Ort magst du?',['Lieblingsort?','map']],
+  ['Darf ich wieder rennen?',['Schon fit?','heart']],
+  ['Ist die Rechnung noch offen?',['Rechnung?','slip']],
+  ['Wie komme ich hier raus?',['Ausgang?','map']],
   ['Wohin bist du unterwegs?',['Wohin?','run']]
 ]);
 const story = {
@@ -28,6 +33,14 @@ const story = {
 function linesFor(s,a) {
   const room = inmateTalk(s,a);
   if (room) return room;
+  if (s.inRecoveryRoom && a.surgeon && a.id==='doctor') return {name:a.name,replies:[
+    // Read the live timer on tap. A long conversation can outlast the limp.
+    {choice:'Darf ich wieder rennen?',get text(){return s.recoverUntil>s.time
+      ?'Schone dein Bein, bis die Uhr oben abläuft.'
+      :'Alles gut, Milo. Du kannst wieder rennen.';}},
+    {choice:'Ist die Rechnung noch offen?',text:'Nein, die Behandlung ist schon bezahlt.'},
+    {choice:'Wie komme ich hier raus?',text:'Zwischen Bett und Tisch geradeaus. Die dunkle Tür führt auf die Strasse.'}
+  ]};
   if (a.storyActor && Object.hasOwn(story,a.id)) return {name:a.name,replies:story[a.id].map(([choice,text])=>({choice,text}))};
   return conversationFor(a,s);
 }
@@ -36,18 +49,21 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
   const cloud=get('speech'), talk=get('talk'), actions=get('speech-actions'), more=get('speech-body');
   const reply=get('speech-line'), name=get('speech-name'), job=get('speech-role');
   const local=get('local-use');
+  const captions=get('subtitle');
   talk.prepend(workIcon('talk'));
   const touchAreas=[get('interact')?.closest?.('.interaction-group'),get('sidegames')?.closest?.('.extra-actions'),
-    get('belt'),get('jump')?.closest?.('.round-actions'),get('sprint'),get('joystick')].filter(Boolean);
+    get('belt'),get('jump')?.closest?.('.round-actions'),get('sprint'),get('joystick'),
+    captions,get('incoming')].filter(Boolean);
   let partner=null, status='', key='', ending=0, first=true;
-  let framed, framedRight;
+  let framed, framedRight, anchor, challenge;
+  const quickRow=get('sidegames')?.closest('.extra-actions');
   let origin=null, chosen=false, suppressed='', dismissedAt=-Infinity;
   const end = document.createElement('button');
   end.type='button';
   end.className='speech-button end-talk';
   end.textContent='Gespräch beenden';
   end.prepend(workIcon('back'));
-  end.addEventListener('click',dismiss);
+  command(end,dismiss);
   const footer=document.createElement('div');
   footer.className='speech-footer';
   const pageChoices=document.createElement('button');
@@ -68,7 +84,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     pageChoices.classList.toggle('to-start',up);
     pageChoices.setAttribute('aria-label',up?'Erste Antworten':'Weitere Antworten');
   }
-  pageChoices.addEventListener('click',()=>{
+  command(pageChoices,()=>{
     more.scrollTop=pageChoices.classList.contains('to-start')?0:more.scrollTop+Math.max(44,more.clientHeight-44);
     choiceOverflow();
   });
@@ -84,8 +100,56 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     clear();
     return true;
   }
-  let blockedUntil=0;
-  cloud.addEventListener('pointerdown',()=>{blockedUntil=performance.now()+900;},{capture:true});
+  // While a thumb holds the walking stick, a second finger may never
+  // generate a click. Commit on that finger's release, respecting a scroll
+  // or cancellation and ignoring only its compatibility click.
+  let pressing=null, blockedUntil=0, released=null;
+  // WebKit sends a mouse click to whatever replaced the original button
+  // after pointerup, even an unrelated control behind the bubble. A real
+  // second tap or mouse press always starts with a new pointerdown.
+  window.addEventListener('pointerdown',()=>{released=null;},true);
+  window.addEventListener('click',e=>{
+    // WebKit can snap the compatibility click diagonally onto the next
+    // button. Allow a fingertip radius. A second tap clears released above.
+    if(!released || !e.detail || performance.now()-released.at>540 ||
+      Math.hypot(e.clientX-released.x,e.clientY-released.y)>24)return;
+    released=null;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  },true);
+  function command(button,run){
+    let finger=null;
+    button.addEventListener('pointerdown',e=>{
+      if(e.pointerType==='mouse'||e.button!==0||finger||button.disabled)return;
+      finger={id:e.pointerId,x:e.clientX,y:e.clientY};
+      button.setPointerCapture(e.pointerId);
+    });
+    function cancel(e){ if(finger?.id===e.pointerId)finger=null; }
+    button.addEventListener('pointercancel',cancel);
+    button.addEventListener('lostpointercapture',cancel);
+    button.addEventListener('pointerup',e=>{
+      if(finger?.id!==e.pointerId)return;
+      const {x,y}=finger;
+      finger=null;
+      released={at:performance.now(),x:e.clientX,y:e.clientY};
+      const r=button.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom||
+        Math.hypot(x-e.clientX,y-e.clientY)>18 || button.disabled)return;
+      blockedUntil=0;
+      run();
+    });
+    button.addEventListener('click',()=>{
+      blockedUntil=0;
+      run();
+    });
+  }
+  cloud.addEventListener('pointerdown',e=>{
+    if(e.button!==0||!partner)return;
+    pressing=e.pointerId;
+    blockedUntil=performance.now()+1250;
+    if(status==='near' && !partner.animal && !partner.storyActor && !unsettled(partner))
+      partner.talkUntil=Math.max(partner.talkUntil||0,s.time+.7);
+  },{capture:true});
   cloud.addEventListener('keydown',event=>{
     if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
     const list=[...cloud.querySelectorAll('button:not([disabled])')].filter(b=>b.getClientRects().length);
@@ -96,17 +160,24 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     const target=event.key==='Home'?0:event.key==='End'?n-1:(i+(event.key==='ArrowDown'?1:-1)+n)%n;
     list[target].focus();
   });
-  for (const type of ['pointerup','pointercancel']) window.addEventListener(type,()=>{blockedUntil=0;},{capture:true});
+  for (const type of ['pointerup','pointercancel']) window.addEventListener(type,e=>{
+    if(pressing!==e.pointerId)return;
+    pressing=null;
+    // Keep the exact button mounted until its click follows pointerup.
+    blockedUntil=type==='pointerup'?performance.now()+100:0;
+  },{capture:true});
   function choice(text,run,kind='',picture=contactPicture(text)) {
     const item = document.createElement('button');
+    const id=partner.id;
     item.className = 'speech-button ' + kind;
     item.type = 'button';
     item.textContent=text;
-    if(picture)item.prepend(workIcon(picture));
-    item.addEventListener('click',()=>{
+    item.prepend(workIcon(picture||'talk'));
+    command(item,()=>{
       if (!running() || !partner || !item.isConnected || item.disabled) return;
-      // The world keeps moving between pointerdown and click.
-      if (!canContinue(partner) || signature(partner)!==key) return clear();
+      // Re-check reach and identity. A change in chore, camera angle or a
+      // witness's caption must not consume the player's finished gesture.
+      if (!canContinue(partner) || partner.id!==id) return clear();
       run();
     });
     return item;
@@ -117,13 +188,17 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
   const unsettled = a => a.fleeUntil > s.time || a.resistUntil > s.time;
   const distant = a => s.districtLife?.friends.some(f => f.id===a.id && f.hurt);
   const signature = a => [a.id,a.role,canRob(s,a),a.intruder,!!a.animal,unsettled(a),!!a.meeting,
-    witnessReply(a,s)?.choice,remembersRobbery(s,a),distant(a),a.choreName,s.day,pistol(),s.aiming].join('|');
+    witnessReply(a,s)?.choice,remembersRobbery(s,a),distant(a),a.choreName,s.day,pistol(),s.aiming,
+    officer(a)&&canChallengeOfficer(s,a),!!disputant(s,a,world.people),coatAction(s,a),canSeize(s,a)].join('|');
   function clear() {
     if(partner)stopVoice?.();
     s.streetDuet=null;
     s.talkTarget=null;
     status=key='';
     chosen=false;
+    pressing=anchor=null;
+    challenge=null;
+    blockedUntil=0;
     origin=null;
     partner=null;
     cloud.hidden=true;
@@ -150,18 +225,53 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     reply.hidden=true;
     more.replaceChildren();
     cloud.dataset.phase=status;
+    delete cloud.dataset.duel;
+    challenge=null;
     cloud.hidden=false;
     first=true;
     if (!expand) {
+      if(disputant(s,a,world.people)){
+        actions.append(choice('Streit schlichten',()=>{
+          const result=settleDispute(s,partner,world.people);
+          if(!result)return switchPartner(partner);
+          answer(result);
+          done();
+        },'highlight','hand'));
+        if(rob)actions.append(choice('Berauben',()=>robbery(),'risk'));
+        return;
+      }
       if(a.meeting && gatheringChoices(s,a).length){
         actions.append(choice('Treffen',()=>switchPartner(a,true),'highlight'));
         return;
       }
       if (rob) actions.append(choice(vendor?'Laden ausrauben':'Berauben',()=>robbery(),'risk'));
-      if(officer(a) && s.rating==='brutal' && !a.storyActor && !a.protected && !s.jail && !atSchool(s)) {
+      const coat=coatAction(s,a);
+      if(coat){
+        actions.append(choice(coat,()=>{
+          if(!takeCoat(s,partner))return switchPartner(partner);
+          clear();
+          done();
+        },'highlight','hand'));
+        return;
+      }
+      if(officer(a) && canChallengeOfficer(s,a)) {
         actions.append(choice('Streife bedrohen',()=>{
-          if(challengeOfficer(s,a)){clear();done();}
+          if(challengeOfficer(s,partner)){clear();done();}
+          else switchPartner(partner);
         },'risk'));
+      }
+      if(canSeize(s,a)){
+        actions.append(choice('Schwitzkasten',()=>{
+          if(!seize(s,partner,world.people,world.ambient)){
+            showText('Komm von hinten näher. Der Weg muss frei sein.');
+            return;
+          }
+          suppressed=partner.id;
+          dismissedAt=s.time;
+          clear();
+          done();
+        },'risk','hand'));
+        return;
       }
       const option=roleAction(a,s);
       if (a.stall && !unsettled(a) && !remembersRobbery(s,a)) {
@@ -180,7 +290,8 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
       else if (vendor && !unsettled(a) && !distant(a) && !remembersRobbery(s,a) &&
           (a.retail || s.life.unlocked && ['shop','shopping','station','cafe','restaurant','pizzeria'].includes(a.roomKind)))
         actions.append(choice('Einkaufen',()=>phone.open(a.retail || (foodFor(s)?'food':'market'),talk)));
-      else if (option && !a.storyActor) actions.append(choice(option.choice,()=>answer(option),'',contactPicture(option.choice)||'talk'));
+      else if (option && !a.storyActor) actions.append(choice(option.choice,()=>answer(option),'',
+        option.street==='ask'?'hand':contactPicture(option.choice)||'talk'));
       else if (a.animal && data.replies.length) actions.append(choice(data.replies[0].choice,()=>answer(data.replies[0]),'','paw'));
       return;
     }
@@ -359,6 +470,13 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     save();
     position();
   }
+  function acceptFight(){
+    const request=beginStreetDuel(s,partner);
+    if(!request){clear();return;}
+    s.streetDuelRequest=request;
+    clear();
+    done();
+  }
   function robbery(food=false) {
     if (!partner || !canRob(s,partner)) return;
     const outcome=robPerson(s,partner,food);
@@ -380,18 +498,22 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     ending=s.time+(outcome.duel?7:outcome.resisting?5:3);
     if(outcome.duel) {
       const actor=partner;
+      const fight=choice('Kämpfen',acceptFight,'risk');
+      // Opponents actually fight back. There is time to back away or
+      // start early, and no action is taken while a finger is held down.
+      const meter=document.createElement('i');
+      meter.setAttribute('aria-hidden','true');
+      meter.className='fight-countdown';
+      fight.append(meter);
+      challenge={start:s.time,meter};
+      cloud.dataset.duel='true';
+      job.textContent='Wehrt sich';
       end.hidden=true;
-      more.append(choice('Zurückweichen',()=>{
+      more.append(fight,choice('Zurückweichen',()=>{
         if (!disengageStreetDuel(s,actor)) return;
         clear();
         done();
-      }),choice('Kämpfen',()=>{
-        const challenge=beginStreetDuel(s,actor);
-        if (!challenge) {showText('Geh näher heran oder weich zurück.');return;}
-        s.streetDuelRequest=challenge;
-        clear();
-        done();
-      },'risk'));
+      }));
     } else if(outcome.resisting) {
       const a=partner;
       more.append(choice('Zurückweichen',()=>{
@@ -415,6 +537,8 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
   function interview(a) {
     if(status==='interview' && partner===a && signature(a)===key) {position();return;}
     partner=s.talkTarget=a;
+    challenge=null;
+    delete cloud.dataset.duel;
     key=signature(a);
     status='interview';
     end.hidden=true;
@@ -437,7 +561,14 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     if (!partner || cloud.hidden || performance.now()<blockedUntil) return;
     const p=world.projectSpot(partner,partner.animal?.64:1.53);
     const w=cloud.offsetWidth,h=cloud.offsetHeight;
+    const rowH=quickRow?.offsetHeight||0,rowW=quickRow?.offsetWidth||0;
     const left=clamp(p.x*innerWidth,0,innerWidth), high=p.y*innerHeight;
+    // Avoid chasing head bob, a turning camera and the first steps of a
+    // passer-by. Resize, a substantial move or another menu may re-anchor.
+    if(!first && anchor && anchor.w===w && anchor.h===h && anchor.phase===status &&
+        anchor.width===innerWidth && anchor.height===innerHeight &&
+        (status!=='near'||cloud.matches(':hover')&&matchMedia('(hover:hover)').matches||
+         anchor.quiet===captions?.hidden&&anchor.rowH===rowH&&anchor.rowW===rowW&&Math.abs(left-anchor.left)<Math.min(115,innerWidth*.13) && Math.abs(high-anchor.high)<66))return;
     // Keep the character's face clear without covering the nearby speaker.
     const close=s.talkTarget && Math.hypot(s.x-partner.x,s.z-partner.z)<1.8;
     const gap=s.talkTarget && innerWidth>=740?(close && innerWidth>=900?108:85):35;
@@ -460,25 +591,44 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     };
     // A two-shot needs room for both faces. Pick the quieter edge once
     // per move so the buttons do not slide away from an incoming touch.
-    const edge=world.insertActive&&s.moment||partner.animal&&s.talkTarget;
+    const edge=challenge||world.insertActive&&s.moment||partner.animal&&s.talkTarget;
     if(edge&&framed!==edge){
       const hero=world.projectSpot(s,1.56).x*innerWidth;
       const space=Math.min(left,hero)-(innerWidth-Math.max(left,hero));
-      framedRight=partner.animal?hero<innerWidth*.5:space<0;
+      framedRight=challenge?innerHeight>=520:partner.animal?hero<innerWidth*.5:space<0;
     }
     framed=edge;
     const right=edge?framedRight:s.talkTarget && left>w+72 ? false : penalty(true)<=penalty(false);
-    const x=edge?(right?innerWidth-w-14:14):forSide(right);
+    let x=edge?(right?innerWidth-w-14:14):forSide(right);
+    // A passer-by on the pavement can stand right beside the destination
+    // chip. Use the spare part of the pointer gap before obscuring the name.
+    const objective=get('objective');
+    if(status==='near'&&!edge&&!right&&!objective.hidden&&x<innerWidth*.4){
+      const rect=objective.getBoundingClientRect();
+      const room=Math.min(left-11,innerWidth*.5-21)-w;
+      if(rect.bottom>high-h*.46-8&&rect.right+5<=room)x=Math.max(x,rect.right+5);
+    }
     const inReach=x+w>innerWidth*.67;
     const bottom=Math.min(clearBottom(x),innerHeight-(innerHeight<520?65:inReach?192:118));
     const top=innerHeight<520?60:115;
     let ceiling=top;
+    if(inReach){
+      // Anchor once below the alarms. Avoid following the position of
+      // an animated dispatch badge (or its seconds counter) with the taps.
+      for(const id of ['chase','injury-status','walk-signal','telemetry']){
+        const badge=get(id);
+        if(!badge||badge.hidden)continue;
+        const rect=badge.getBoundingClientRect();
+        if(x+w+8>rect.left&&x-8<rect.right)ceiling=Math.max(ceiling,rect.bottom+8);
+      }
+    }
     if(protectHero&&x<innerWidth*.4){
       const receipt=get('work-receipt');
       if(!receipt.hidden)ceiling=Math.max(top,receipt.getBoundingClientRect().bottom+5);
     }
     const y=clamp(edge?top:high-h*.46,Math.min(ceiling,Math.max(12,bottom-h)),Math.max(12,bottom-h));
     const id=Math.round(x)+','+Math.round(y);
+    anchor={left,high,w,h,rowH,rowW,width:innerWidth,height:innerHeight,phase:status,quiet:captions?.hidden};
     if (first || cloud.dataset.xy!==id || cloud.classList.contains('left')===right) {
       cloud.dataset.xy=id;
       cloud.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0)';
@@ -488,8 +638,21 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     }
   }
   function update(nearest,next) {
+    if(s.moment?.shot.id==='blind-side'&&s.time-s.moment.at<s.moment.shot.seconds){
+      if(partner)clear();
+      return;
+    }
+    const handover=s.moment?.held && s.time-s.moment.at<s.moment.shot.seconds &&
+      ['give-in','snatch','caught','shake-down'].includes(s.moment.shot.id);
+    cloud.toggleAttribute('data-handover',!!handover);
+    // After a victory the normal street HUD must not offer the same
+    // person's job, friendship or another dialogue over the handover.
+    if(handover && status!=='reply'){
+      if(partner)clear();
+      return;
+    }
     if (s.film.talking || s.film.keypad || s.defeat || s.knockedAt != null || s.arrest ||
-        s.streetDuelRequest || s.streetDuelCall?.detain || s.police.surrender?.defeated) {
+        s.streetDuelRequest || s.detained || s.streetDuelCall?.detain || s.police.surrender?.defeated) {
       if(partner)clear();
       return;
     }
@@ -507,9 +670,22 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
       clear();
     }
     if (partner && performance.now()<blockedUntil && canContinue(partner)) return;
-    if (!nearest && status!=='reply' || s.aiming && !pistol() || s.inCar || s.onTrain || s.busRide) { if (partner) clear(); return; }
-    if (status==='reply' && s.time<ending && canContinue(partner) && signature(partner)===key) {position();return;}
-    if (status==='speaking' && canContinue(partner) && signature(partner)===key) {
+    if (s.aiming && !pistol() || s.inCar || s.onTrain || s.busRide || s.ferry ||
+        s.parkRound || s.wheelUntil>s.time || s.skateSession || s.film.scene==='raid' || next?.id==='repel') {
+      if (partner) clear();
+      return;
+    }
+    if (status==='reply' && s.time<ending && canContinue(partner)) {
+      if(challenge) {
+        if(s.streetResistance?.actor!==partner)return clear();
+        const remaining=1-(s.time-challenge.start)/3.6;
+        if(remaining<=0)return acceptFight();
+        challenge.meter.style.transform='scaleX('+remaining.toFixed(3)+')';
+      }
+      position();
+      return;
+    }
+    if (status==='speaking' && canContinue(partner)) {
       if (!partner.animal && !(partner.fleeUntil>s.time)) partner.talkUntil=s.time+.8;
       if (!partner.storyActor && !partner.animal) partner.heading=Math.atan2(s.x-partner.x,s.z-partner.z);
       position();
@@ -535,7 +711,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     position();
   }
   function start(actor=partner) {
-    if (!actor || !canContinue(actor) || status==='interview') return;
+    if (!actor || !canContinue(actor) || status==='interview' || challenge) return;
     const greeting=status==='near' && actor===partner && pistol() && canRob(s,actor);
     if(status==='speaking' && actor.id===partner.id) switchPartner(actor);
     else switchPartner(actor,true);
@@ -551,6 +727,6 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     }
     position();
   }
-  return {start,update,clear,position,get active(){return status==='speaking'||status==='interview';},
+  return {start,update,clear,position,get active(){return status==='speaking'||status==='interview'||!!challenge;},
     dismiss};
 }

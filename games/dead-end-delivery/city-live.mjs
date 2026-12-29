@@ -1,9 +1,10 @@
 import { buildingFor, cityAttractions, HOME_ID } from './map.mjs';
 import { cut } from './moments.mjs';
-import { board, homeGarage, findParkingSpace, usesFuel } from './fleet.mjs';
+import { board, homeGarage, homeCar, findParkingSpace, usesFuel } from './fleet.mjs';
 import { pumpAt } from './city-atlas.mjs';
 import { isAcross } from './licht-routes.mjs';
 import {sponsoredPickup} from './transit.mjs';
+import {deferRentGuide} from './campaign.mjs';
 
 const near=(a,b,r)=>Math.hypot(a.x-b.x,a.z-b.z)<r;
 const integer=(n,max=1e7)=>Number.isFinite(n)?Math.max(0,Math.min(max,Math.floor(n))):0;
@@ -54,6 +55,7 @@ export const jobsFor=s=>isAcross(s)?lichtJobs:jobs;
 const lookup=id=>phoneJobs.find(j=>j.id===id);
 export const bonusTime=s=>s.city.leg && lookup(s.city.job)?.seconds ? Math.max(0,Math.ceil(s.city.express-s.time)) : 0;
 export const recoveryCalls=[
+  {id:'closed-account',who:'Vera',name:'Keine Abbuchung',text:'Sofias Konto ist gesperrt. Deine Miete fällt aus. Die Abrechnung liegt in Wohnung 101.'},
   {id:'no-bag',who:'Kira',name:'Zweite Schicht',text:'Die Tasche ist weg. Komm zur Werkstatt West. Ich habe Arbeit für dich.'},
   {id:'canal-empty',who:'Tobi',name:'Lager geräumt',text:'Die Polizei hat das Lager geräumt. Komm nach Hause. Wir finden Arbeit für dich.'},
   {id:'canal-paid',who:'Tobi',name:'Lager geräumt',text:'Die Polizei hat das Lager geräumt. Dein Umschlag liegt zu Hause. Geh in Wohnung 101.'},
@@ -61,13 +63,15 @@ export const recoveryCalls=[
 ];
 const storyCalls = [
   ...recoveryCalls,
-  {id:'hideout',who:'Kira',name:'Werkstatt West',text:'Ich habe den Laden dichtgemacht. Geh durch das Tor bei der Hebebühne. Tobi ist auch hier. Und keine Sorge, der Kaffeefleck auf deinem Hemd sieht schlimmer aus als du.'},
-  {id:'dealer',who:'Nela',name:'Unter den Gleisen',text:'Ich bin am Nachtmarkt. Bevor du losziehst, hol dir hier Wasser und etwas zu essen. Lass die letzten 180 Dollar für die Miete übrig.'},
+  {id:'hideout',who:'Kira',name:'Kanalhof',text:'Tor zehn am Kanalhof. Komm an den grünen Tisch. Die Tasche muss weg.'},
+  {id:'dealer',who:'Nela',name:'Unter den Gleisen',text:'Unter der Bahn. Hinter dem Vorhang. Waffen und Munition gegen Bares.'},
   {id:'pay',who:'Vera',name:'Wohnung 101',text:'Noch ist der Schlüssel deiner. Geh an deinen Küchentisch und überweis die Miete. Ich warte.'},
   {id:'home',who:'Tobi',name:'Deine Schlüssel',text:'Fahr nach Hause zur Marktgasse 17. Der Kleinwagen steht am Garagentor. Auf dem Platz vor dem Haus kannst du in Ruhe bremsen üben. Mit dem Lift geht es zur Wohnung 101.'}
 ];
 function storyFor(s){
   const f=s.film;
+  if(deferRentGuide(s)||s.stationCallUntil>s.time)return null;
+  if(f.scene==='pay'&&f.rentCancelled)return storyMessage('closed-account');
   if(f.scene==='hideout'&&f.lostBag)return storyMessage('no-bag');
   if(f.scene==='shelter'&&f.handed&&sponsoredPickup(s))
     return storyMessage('last-ride');
@@ -85,6 +89,7 @@ export function loadCity(raw={},time=0) {
     calls:integer(d.calls),queued:caller(d.queued)?.id??'',ringUntil:integer(d.ringUntil,time+25),
     next:Number.isFinite(d.next)?Math.min(time+180,Math.max(0,d.next)):time+38,
     last:caller(d.last)?.id??'',story:storyMessage(d.story)?.id??'',silent:!!d.silent,filmTime:integer(d.filmTime,146),
+    cinemaFilm:d.cinemaFilm==='spring'?'spring':'caminandes',springTime:integer(d.springTime,464),
     hoops:integer(d.hoops),best:integer(d.best,5),moneyMark:integer(d.moneyMark),
     owned:Array.isArray(d.owned)?[...new Set(d.owned.filter(k=>/^car-\d{1,2}$/.test(k)))].slice(0,100):[],
     log:(Array.isArray(d.log)?d.log:[]).filter(v=>typeof v==='string').slice(0,18).map(v=>v.slice(0,120))};
@@ -210,12 +215,15 @@ export function refuel(s){
 }
 export function getHomeCar(s,traffic=[]){
   if(s.inCar||s.interior||s.onRoof||s.swimming||s.climb||s.seat||s.stars||s.towId||!near(s,homeGarage,5.5))return false;
-  const id='home-car';
-  if([s.parked,...s.fleet,...s.garage].some(v=>v.vehicleId===id))return false;
-  const car={vehicleId:id,rideType:'car',damage:0,paint:null,fuel:100};
-  const bay=findParkingSpace(s,car,traffic,homeGarage);
-  if(!bay)return false;
-  board(s,{...car,...bay});
+  const car=[s.parked,...s.fleet,...s.garage].find(v=>v.vehicleId===homeCar.vehicleId);
+  if(car){
+    if(!s.fleet.includes(car)||!near(car,homeGarage,5.5))return false;
+    board(s,car);
+  }else{
+    const bay=findParkingSpace(s,homeCar,traffic,homeGarage);
+    if(!bay)return false;
+    board(s,{...homeCar,...bay});
+  }
   notice(s,'Dein Kleinwagen · W oder Stick nach vorne, Leertaste zum Bremsen.');
   return true;
 }

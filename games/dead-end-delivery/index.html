@@ -37,6 +37,14 @@
   <link rel="stylesheet" href="./road-view.css">
   <link rel="stylesheet" href="./title.css">
   <link rel="stylesheet" href="./shift-ui.css">
+  <link rel="stylesheet" href="./summit.css">
+  <link rel="stylesheet" href="./underworks.css">
+  <link rel="stylesheet" href="./game-settings.css">
+  <link rel="stylesheet" href="./night-guide.css">
+  <link rel="stylesheet" href="./boutique.css">
+  <link rel="stylesheet" href="./bench-press.css">
+  <link rel="stylesheet" href="./metro.css">
+  <link rel="stylesheet" href="./emergency.css">
   <script type="module" src="./game.mjs"></script>
 </head>
 <body>
@@ -45,6 +53,23 @@
     <a class="game-button study-return" id="study-return" href="../../index.html?resume=1" data-icon="back">Zurück zu Studyflow</a>
     <section id="operations" aria-label="Sperrfeuer" hidden></section>
     <section id="duel" aria-label="Zweikampf" hidden></section>
+    <svg id="fatal-mark" viewBox="0 0 16 16" hidden aria-label="Tödlicher Treffer" shape-rendering="crispEdges">
+      <path fill="#261d36" d="M4 0h8v1h2v2h1v8h-2v2h-1v3H4v-3H3v-2H1V3h1V1h2z"/>
+      <path fill="#fff4d7" d="M5 1h6v1h2v2h1v6h-2v2h-1v3h-1v-2H9v2H7v-2H6v2H5v-3H4v-2H2V4h1V2h2z"/>
+      <path fill="#442039" d="M3 6h3v1h1v3H4V9H3zm10 0h-3v1H9v3h3V9h1zM7 10h2v2H7z"/>
+    </svg>
+    <section id="emergency" aria-label="Rettung" hidden>
+      <div class="aid-signal">
+        <svg viewBox="0 0 42 24" aria-hidden="true"><path d="M1 14H9L13 9L17 20L22 3L26 16L30 11L34 14H41" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>
+        <strong id="aid-label" role="status"></strong>
+        <span id="aid-reading"></span>
+        <i id="aid-clock" aria-hidden="true"></i>
+      </div>
+      <div class="aid-choices" hidden>
+        <button type="button" id="aid-stay" aria-keyshortcuts="E"></button>
+        <button type="button" id="aid-leave" aria-keyshortcuts="X"></button>
+      </div>
+    </section>
     <section class="graphics-pause" id="graphics-pause" aria-live="polite" hidden>
       <h2>Grafik wird wiederhergestellt …</h2>
       <p id="graphics-detail">Das Spiel pausiert.</p>
@@ -66,7 +91,6 @@
         <span id="recovery-detail"></span>
         <div class="recovery-line"><i></i></div>
       </div>
-      <div id="gain" role="status" hidden></div>
       <div id="wound" aria-hidden="true" hidden></div>
       <div id="lost-health" role="status" hidden></div>
       <div id="patrol-distance" role="status" hidden></div>
@@ -74,6 +98,11 @@
       <div id="park-cue" hidden><small></small><strong></strong><span></span></div>
       <button id="need-warning" class="game-button" type="button" hidden></button>
       <div id="cell-watch" hidden><strong></strong><span></span><button class="game-button" type="button" id="cell-stow" hidden>Feile verstecken</button></div>
+      <button id="sewer-plan" class="game-button" type="button" hidden data-panel="inventory" data-icon="map" aria-keyshortcuts="B M" aria-label="Kanalskizze im Inventar"><span>Skizze</span></button>
+      <button id="file-pulse" type="button" hidden aria-keyshortcuts="E">
+        <span><strong>Gitter feilen</strong><span id="file-score"></span></span>
+        <span id="file-tip">Im Gold tippen</span>
+      </button>
       <button id="rise" class="game-button gold" type="button" hidden>Aufstehen</button>
       <button id="break-free" type="button" aria-keyshortcuts="E" hidden>
         <span><strong>Losreissen</strong><span id="cuff-score"></span></span>
@@ -85,7 +114,8 @@
           <div class="vitals" aria-label="Spielstatus">
             <span id="health" aria-label="Leben">♥ 100</span>
             <span class="provisions" id="provisions"><span role="meter" aria-label="Sättigung" data-icon="food" id="food-meter"></span><span role="meter" aria-label="Wasser" data-icon="drop" id="water-meter"></span></span>
-            <span id="money" aria-label="Geld">$0</span>
+            <span class="cash-balance"><span id="money" aria-label="Geld">$0</span><span id="gain" role="status" hidden></span></span>
+            <button type="button" id="social-credits" data-panel="standing" aria-haspopup="dialog" title="Social Credits · Vertrauen im Viertel"><span aria-hidden="true">SC</span> <b>45</b></button>
             <span id="stars" aria-label="Fahndungsstufe 0">☆☆☆</span>
             <span id="clock"></span>
           </div>
@@ -98,16 +128,19 @@
             <button class="game-button" data-panel="map" data-icon="map" aria-label="Karte" aria-keyshortcuts="M"><span>Karte</span></button>
             <button class="game-button" data-panel="missions" data-icon="flag" aria-label="Missionen" aria-keyshortcuts="J"><span>Missionen</span></button>
             <button class="game-button phone-button" data-panel="phone" data-icon="phone" aria-label="Handy" aria-keyshortcuts="P"><span>Handy</span></button>
+            <button class="game-button" type="button" id="hud-settings" data-icon="gear" aria-label="Grafik und Ton" aria-haspopup="dialog" aria-controls="quick-settings" aria-keyshortcuts="F2"></button>
           </div>
           <p class="telemetry" id="telemetry" hidden>WebGL 2</p>
           <p id="chase" hidden></p>
           <p id="walk-signal" role="status" hidden></p>
+          <p id="injury-status" aria-hidden="true" hidden></p>
         </div>
       </div>
       <div class="on-road">
         <button id="radar" type="button" aria-label="Stadtkarte vergrössern" data-panel="map"><canvas id="mini" width="224" height="224"></canvas></button>
         <div class="navigation">
           <p id="district" hidden></p>
+          <p id="metro-route" hidden><span></span><i></i></p>
           <p id="stream-status" role="status" hidden>Viertel wird geladen …</p>
           <p class="objective" id="objective" hidden></p>
           <button type="button" id="work-trail" data-panel="profession" hidden><span aria-hidden="true"></span><strong></strong></button>
@@ -146,6 +179,11 @@
           </button>
           <span id="lesson-detail"></span>
         </div>
+        <button class="game-button" id="vault-turn" type="button" aria-keyshortcuts="E" hidden>
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+            <path d="M19 21V10a7 7 0 0 0-14 0v6m-4-4 4 4 4-4"/>
+          </svg>Zur Tür drehen
+        </button>
         <button class="world-choice" type="button" id="focus-action" hidden><span></span><strong></strong></button>
       </div>
       <aside id="speech" aria-label="Gespräch in der Nähe" hidden>
@@ -235,6 +273,22 @@
       <div id="menu-message" role="status" hidden></div>
       <a class="dialog-return game-button" href="../../index.html?resume=1" data-icon="back">Zurück zu Studyflow</a>
     </dialog>
+    <dialog id="quick-settings" aria-labelledby="quick-heading">
+      <header class="quick-head">
+        <canvas width="228" height="50" id="quick-skyline" aria-hidden="true"></canvas>
+        <a class="game-button" id="quick-return" href="../../index.html?resume=1" data-icon="back"><span><span class="full-label">Zurück zu </span>Studyflow</span></a>
+        <span data-icon="gear" aria-hidden="true"></span>
+        <h2 id="quick-heading">Einstellungen</h2>
+        <button id="quick-close" type="button" data-icon="close" aria-label="Schliessen"></button>
+      </header>
+      <div id="quick-tabs" role="group"></div>
+      <div id="quick-sheet"></div>
+      <footer class="quick-footer">
+        <button type="button" id="quick-reset"></button>
+        <span id="quick-status" role="status"></span>
+        <button type="button" id="quick-done"></button>
+      </footer>
+    </dialog>
     <dialog class="world-dialog" id="world-dialog" aria-labelledby="world-title" aria-describedby="world-note">
       <div id="world-mode"></div>
       <div class="world-head">
@@ -249,6 +303,7 @@
       </div>
     </dialog>
     <section class="startup afterdark" id="startup" aria-labelledby="title">
+      <button class="game-button" type="button" id="title-settings" data-icon="gear" aria-label="Grafik und Ton" aria-haspopup="dialog" aria-controls="quick-settings" aria-keyshortcuts="F2"><span>Einstellungen</span></button>
       <div class="title-frames" aria-hidden="true">
         <canvas width="384" height="288"></canvas>
       </div>
@@ -302,8 +357,8 @@
           </label>
           </div>
           <div class="start-audio">
-            <label><input id="start-sound" type="checkbox"> Stadtklänge &amp; Musik</label>
-            <label><input id="start-voice" type="checkbox" aria-label="Dialoge vorlesen"> Stimmen</label>
+            <label><input id="start-sound" type="checkbox"><span data-icon="listen"></span> Musik &amp; Ton</label>
+            <label><input id="start-voice" type="checkbox" aria-label="Dialoge vorlesen"><span data-icon="chat"></span> Stimmen</label>
           </div>
           <div class="launch-actions">
             <button id="begin" class="game-button start-action" type="button" disabled><span>Stadt laden …</span><span data-icon="next"></span></button>

@@ -1,4 +1,6 @@
+import {metroStop,metroRoom,metroExit} from './metro.mjs';
 import { buildingFor, interiorFor, APARTMENT_IDS, HOME_ID } from './map.mjs';
+import { drainMouths, drainWidth, drainDepth, fitDrains } from './underworks.mjs';
 
 // Keep street identifiers stable. A floor and door are additional save data.
 export const sites = Object.freeze({
@@ -9,8 +11,7 @@ const functions = Object.fromEntries(Object.entries(sites).map(([kind, id]) => [
 export const portals = [
   { id: 'cave', name: 'Kristallhöhle', x: 318, z: 676 },
   { id: 'mine', name: 'Alte Kupfermine', x: 685, z: 104 },
-  { id: 'sewer', name: 'Kanalzugang · Markt', x: 8, z: -25 },
-  { id: 'outfall', name: 'Kanalzugang · Hafen', x: -128, z: -76 }
+  ...drainMouths
 ];
 
 // Art, proximity tests and blockers share the same placements.
@@ -20,6 +21,7 @@ export const fieldPoints = {
   sewer: [[-2.6,-4.2,'Ventil West'],[2.9,0,'Ventil Mitte'],[-2.8,4.1,'Ventil Ost']]
 };
 export function streetExit(id,unit) {
+  if(metroStop(id))return metroExit(metroStop(id));
   if(id===sites.bank && unit==='service'){
     const b=buildingFor(id);
     return {x:b.x-b.w/2-1,z:b.z,normalX:-1,normalZ:0};
@@ -39,7 +41,9 @@ export function entranceUnit(id) {
 }
 
 export function validUnit(id, unit) {
+  if(metroStop(id))return 'metro';
   if (!id || typeof unit !== 'string') return '';
+  if (id === 'sewer' && unit === 'tunnel') return unit;
   if (portals.some(p => p.id === id)) return id;
   if ((unit === 'cell' || unit==='tunnel') && id === sites.jail) return unit;
   if ((unit === 'vault' || unit==='service') && id === sites.bank) return unit;
@@ -83,7 +87,7 @@ const rooms = {
   night: ['Nachtmarkt · Unter den Gleisen', 16, 13, 0x4c4168, 0x413857],
   jail: ['Justizanstalt · Besuchsraum', 16, 13, 0x697e84, 0x757b78],
   cell: ['Justizanstalt · Trakt B', 17, 14, 0x54646c, 0x717777],
-  tunnel: ['Wartungsgang · Marktschacht', 6, 24, 0x243747, 0x3c5154],
+  tunnel: ['Kanalnetz · Westkai', drainWidth, drainDepth, 0x1a2933, 0x334849],
   cave: ['Kristallhöhle · Die Orgel', 24, 21, 0x3c4257, 0x3f4861],
   mine: ['Alte Kupfermine · Schacht 9', 22, 23, 0x5c4852, 0x594541],
   sewer: ['Unter dem Markt · Pumpwerk', 13, 28, 0x3d5364, 0x596456],
@@ -93,7 +97,7 @@ function setRoom(id, unit, kind, data) {
   const [name, w, d, wallColor, floorColor] = data;
   const b = buildingFor(id);
   const room = { id, unit, version: unit, name, kind, district: b?.district ?? 'caves', w, d, wallColor, floorColor,
-    noDoor: ['cell','tunnel','cave','mine','sewer','outfall'].includes(kind),
+    noDoor: ['cell','tunnel','cave','mine','sewer','outfall','bank','vault'].includes(kind),
     fixtures: [], seats: [], spawn: { x: 0, z: -d / 2 + 2.15, heading: 0 }, exit: { x: 0, z: -d / 2 + 0.8 } };
   function item(kind, x, z, w, d, h, color, tag) {
     const obj = { id: id + '/' + unit + '/' + room.fixtures.length, kind, x, z, w, d, h, color, tag };
@@ -137,6 +141,7 @@ function setRoom(id, unit, kind, data) {
     for (const side of [-1, 1]) {
       item('shelf', side * 7.35, 1.3, 0.85, 7.9, 2.1, 0x413451);
       item('box', side * 4.86, -2.7, 1.44, 1.7, 1.06, 0xad7149);
+      item('screen',side*4.34,-1.49,5.6,.28,2.77,0x272239,'velvet');
     }
     item('table', -1.7, -3.54, 1.34, 0.83, 0.78, 0x994464);
   } else if (kind === 'museum') {
@@ -154,11 +159,7 @@ function setRoom(id, unit, kind, data) {
     item('bars', 0, 6.26, 5.85, 0.16, 2.44, 0x2c3746, 'gate');
     room.spawn.z = -1.5;
   } else if (kind==='tunnel') {
-    for(const side of [-1,1]) {
-      item('rail',side*2.65,0,.52,23.1,1.47,0x567680,'pipe');
-      for(let n=0;n<3;n++) item('grate',side*1.94,n*7-8+(side===1?2:0),1.28,.26,1.94,0x746152);
-    }
-    item('rail',0,11.42,1.42,.34,3.81,0xbc8c48,'ladder');
+    fitDrains(room,item);
   } else if (kind === 'jail') {
     item('desk', -1.4, 2.5, 9.8, 1.05, 1.1, 0x8195a1);
     for (const x of [-3, 3]) item('sofa', x, -2.85, 2.5, 1, 0.64, 0x907262);
@@ -220,6 +221,7 @@ function layout(id, unit) {
 
 // A bounded cache avoids allocating all storeys when the map is opened.
 export function roomLayout(id, unit = '') {
+  if(metroStop(id))return metroRoom(id);
   if (!unit) return interiorFor(id);
   const key = id + '/' + unit;
   if (!layouts.has(key)) {

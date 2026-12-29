@@ -1,3 +1,4 @@
+import { injureHero } from './injuries.mjs';
 import { civilianTarget, claimWallet } from './neighbours.mjs';
 import { canTalkTo } from './street.mjs';
 import { dispatchStreetDuel, recordRobbery } from './patrol.mjs';
@@ -29,8 +30,7 @@ export function loadStreetDuelCall(saved, time) {
 
 function canFaceOpponent(s, actor) {
   return civilianTarget(s,actor) && canTalkTo(s,actor) && !s.interior && !s.defeat &&
-    !s.detained && !s.arrest && s.knockedAt == null && !s.streetDuelCall &&
-    Math.hypot(actor.x-s.x,actor.z-s.z) <= 2.75;
+    !s.detained && !s.arrest && s.knockedAt == null && !s.streetDuelCall;
 }
 
 export function beginStreetDuel(s, actor) {
@@ -79,6 +79,13 @@ export function disengageStreetDuel(s, actor) {
   return true;
 }
 
+// Duel stamina starts at 100 even if the player was already hurt in the city.
+// Use the same conversion for the result card and the actual return to play.
+export function streetHealthAfter(health,damage) {
+  if (!Number.isFinite(damage) || damage <= 0) return health;
+  return Math.min(health, Math.max(1,health-Math.round(Math.min(damage,100)*.38)));
+}
+
 export function settleStreetDuel(s, opponent, {won=false,fled=false,damage=0} = {}) {
   const pending = s.streetResistance;
   if (!pending?.started || pending.actor !== opponent) return null;
@@ -86,7 +93,8 @@ export function settleStreetDuel(s, opponent, {won=false,fled=false,damage=0} = 
   if (!canPay) return null;
   const outcome = won && !fled ? 'won' : fled ? 'fled' : 'lost';
   if (Number.isFinite(damage) && damage > 0) {
-    s.health = Math.min(s.health, Math.max(1,s.health-Math.round(Math.min(damage,100)*.38)));
+    s.health = streetHealthAfter(s.health,damage);
+    injureHero(s,damage>=60?'arm':'bruise',26);
   }
   if (outcome !== 'won') {
     callPatrol(s,opponent,outcome === 'lost');

@@ -49,6 +49,22 @@
 .venue-stage button:focus-visible { outline: 3px solid #ffedc3; outline-offset: 1px; }
 .venue-stage button[aria-pressed="true"] { background: #5ae6c6; border-bottom: 5px solid #ffedc3; }
 .venue-stage button:active { background: #fc5d52; color: #090e22; box-shadow: inset 0 4px #090e2238; }
+.venue-stage button[aria-current="true"] {background:#7eeed4;}
+.venue-stage.projecting .venue-credit {display:inline-flex;align-items:center;justify-content:center;min-height:42px;}
+@media(max-height:520px){.venue-stage.projecting .venue-controls {flex-wrap:wrap;gap:2px!important}.venue-stage.projecting .venue-controls button {flex-basis:100%}.venue-stage.projecting .venue-credit {font-size:.74rem;}}
+.venue-stage .venue-feature { background:#ffc453; color:#101930 }
+.venue-stage.projecting { padding:6px; gap:5px; background:#090e20; border:0; border-radius:12px }
+.venue-stage.projecting .venue-credit { color:#81ffde }
+.venue-stage.projecting .venue-controls { justify-content:center; gap:12px }
+.venue-stage.projecting .venue-status { font-size:.81rem; line-height:1.25; min-height:0 }
+#menu .venue-stage.projecting video { display:block; width:100%; max-height:54dvh; aspect-ratio:16/9; object-fit:contain; background:#050815 }
+@media(max-height:520px) {
+  #menu:has(.projecting) #menu-body { padding:4px }
+  #menu:has(.projecting) .venue-stage { display:grid; grid-template-columns:minmax(0,1fr) 148px }
+  #menu:has(.projecting) .venue-head { display:none }
+  #menu:has(.projecting) video { max-height:68dvh; grid-row:1/4 }
+  #menu:has(.projecting) .venue-quit { grid-column:2 }
+}
 @media (max-height: 520px) {
   .venue-stage { gap: 5px; padding: 5px; font-size: .88rem; }
   .venue-scene { max-height: 32dvh; }

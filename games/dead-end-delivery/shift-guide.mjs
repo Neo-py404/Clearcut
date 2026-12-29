@@ -8,14 +8,16 @@ import {roomDestination} from './trail.mjs';
 import {HOME_ID} from './map.mjs';
 
 const chapters=[
-  [['ward','letter','promise'],['call','letter','pack']],
+  [['ward','promise'],['letter','pack']],
+  [['letter'],['letter']],
   [['bag','counter','till','unlocked','vault','return'],['pack','talk','key','safe','theft','door']],
-  [['evade','hideout','shelter'],['quiet','tool','home']],
+  [['evade','hideout','shelter'],['quiet','talk','guard']],
   [['home','inver','landing','profession'],['home','drive','fly','dispatch']],
   [['dealer','pay'],['talk','till']]
 ];
 export function storyBeats(s,point){
   const scene=s.film.scene;
+  if(scene==='pay'&&s.film.rentCancelled)return {ids:['home','letter'],stage:1};
   if(scene==='vault'&&point?.label?.endsWith('raus'))return {ids:['theft','door'],stage:1};
   if(scene==='evade'&&point)return {ids:['door','quiet','radio'],stage:Math.min(2,s.film.cover||0)};
   if(scene==='hideout'&&s.film.lostBag)return {ids:['talk','tool','timing','slip','talk'],stage:Math.min(4,s.film.workStep||0)};
@@ -95,10 +97,11 @@ export function fillPictures(parent,route){
 // the way out (after finishing a task) must never point back to the PC.
 export function contractRoom(s,room,goal){
   if(!room||!s.profession?.active||!goal?.id?.startsWith('contract:')||
-    s.jail||s.arrest||s.defeat||s.seat||s.film.scene!=='free')return null;
+    s.jail||s.arrest||s.defeat||s.seat||!['free','pay','end'].includes(s.film.scene))return null;
   const site=roomDestination(s,room,goal);
   if(!site)return null;
   const cue=(icon,label,action)=>({x:site.x,z:site.z,icon,label,action});
+  if(goal.supply&&s.unit==='night')return cue('talk',goal.label,'market');
   if(goal.computer&&site!==room.exit){
     if(s.interior===HOME_ID&&['lobby','stairs:1'].includes(s.unit))
       return cue('home','Wohnung 101','visit:suite:1:1');

@@ -1,6 +1,8 @@
 import { buildingFor } from './map.mjs';
 import {terrainHeight} from './island.mjs';
 import {lathe} from './canopy.mjs';
+import {relayId} from './summit.mjs';
+import {relayRoof} from './summit-art.mjs';
 
 const bloom=[[0,0,0],[.22,.92,1],[.54,1,2],[.78,.71,3],[1,0,4]];
 const flame=[[0xa42a25,0xff5f32,0xffb852,0xffed9f,0xff803c],
@@ -40,7 +42,8 @@ function fallingSection(g,b,section,i){
 
 // Baked into the regular streamed tile. The concrete podium matches the
 // original footprint so low walls never turn into invisible blockers.
-export function closedSite(g,b,detail){
+export function closedSite(mesh,b,detail,baseY=0){
+  const g=baseY?{box:(x,y,z,...rest)=>mesh.box(x,y+baseY,z,...rest)}:mesh;
   const pump=b.kind==='fuel',x=b.x,z=b.base??b.z;
   const w=pump?3.38:b.w,d=pump?1.14:b.d,h=pump?.81:2.8;
   g.box(x,.13,z,w,h*.72,d,0x403946);
@@ -84,8 +87,19 @@ export function cityConsequences(s,item){
   for(const p of Object.values(d.closed)){
     const age=time-p.at;
     if(age<0||age>5.2||Math.hypot(p.x-s.x,p.z-s.z)>105)continue;
-    const b=buildingFor(p.id),x=p.x,z=p.z,base=terrainHeight(x,z),key='dust-'+p.id;
-    if(b&&!s.stillCuts){
+    const b=buildingFor(p.id),x=p.x,z=p.z,base=b?.baseY??terrainHeight(x,z),key='dust-'+p.id;
+    if(p.id===relayId&&!s.stillCuts){
+      for(const i of [-1,1]){
+        const t=age/(1.08+i*.09);
+        if(t>=1)continue;
+        const y=base+b.h+5.4*t-(b.h+5.4)*t*t;
+        item(key+'gable'+i,p.at,g=>{
+          relayRoof(g,i);
+          g.box(i*.076,-.09,0,.15,.14,b.d,0xe6c59d);
+          g.box(i*6.16,-1.61,0,.35,.19,b.d,0x895441);
+        },x+i*t*2,y,z+i*t*.61,i*t*.27,i*t*.53);
+      }
+    }else if(b&&!s.stillCuts){
       const section=(b.h-2)/4;
       let y=base+2.5;
       for(let i=0;i<4;i++){
@@ -102,7 +116,7 @@ export function cityConsequences(s,item){
     if(age<1.4){
       const phase=age/1.4;
       const size=.21+Math.sin(Math.PI*Math.sqrt(phase));
-      const target=b?.door||p;
+      const target=p.id===relayId?p:b?.door||p;
       const flare=item(key+'burst',p.at,g=>{
         for(let i=0;i<9;i++){
           const a=i*2.4,h=1.85+i*.32;
@@ -110,7 +124,7 @@ export function cityConsequences(s,item){
           const r=1.6+.3*i;
           g.box(Math.cos(a)*r,.57*i+.6,Math.sin(a)*r,.14,.24,.14,0xffdc7c);
         }
-      },target.x,base+.18,target.z,age);
+      },target.x,base+(p.id===relayId?b.h*.52:.18),target.z,age);
       flare.setLocalScale(size,size,size);
     }
     const count=b?6:3;

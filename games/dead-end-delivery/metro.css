@@ -1,0 +1,27 @@
+#district.fin-alert { color:#191528; background:#ffbb5c; border:2px solid #fff4c7; font-size:1rem; }
+#menu[data-kind="metro"] { width:min(93vw,688px); }
+#menu[data-kind="metro"] #menu-body { padding-top:0; }
+.rail-ticket,.rail-tabs,.rail-stops { display:grid; gap:8px; align-items:center; }
+.rail-ticket { grid-template-columns:1fr auto; padding:14px 2px; }
+.rail-ticket strong { color:#fff2d2; font-size:1.14rem; }
+.rail-ticket strong::before { content:'M'; background:#2adfc1; color:#141d30; border-radius:6px; margin-right:.64em; padding:.1em .39em; }
+.rail-ticket span { color:var(--mint); font-weight:700; }
+.rail-tabs { position:sticky; top:0; z-index:1; padding-bottom:12px; background:#20223d; grid-template-columns:repeat(5,minmax(0,1fr)); }
+#menu .rail-tabs button { min-height:44px; color:var(--rail); justify-content:center; padding:6px; }
+#menu .rail-tabs button[aria-pressed="true"] { color:#101c32; background:var(--rail); }
+.rail-stops { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#menu .rail-stops button { display:grid; grid-template-columns:auto 1fr auto; gap:10px; align-items:center; min-height:51px; padding:6px 12px; text-align:left; }
+#menu .rail-stops button:disabled { opacity:.6; }
+.rail-codes { display:flex; align-items:center; gap:3px; }
+.rail-code { background:var(--rail); color:#102239; font-weight:850; border-radius:6px; font-size:.86rem; padding:4px; }
+#menu .rail-stops button.rail-long { grid-template-columns:1fr auto; row-gap:3px; }
+.rail-long .rail-code { font-size:.74rem; padding:2px 4px; }
+.rail-long small { grid-column:2; grid-row:1/3; }
+.rail-stops small { font-weight:600; color:#c7d1e1; }
+#menu .rail-stops .rail-target { grid-column:1/-1; background:#17363e; border-color:var(--mint); }
+.rail-note { display:block; font-size:.82rem; font-weight:680; color:var(--mint); }
+@media(min-width:561px){ .rail-note { display:inline; margin-inline-start:.9em; } }
+#metro-route { position:relative; font-weight:740; padding:.45em .67em .6em; background:#142036ed; border-radius:.46em; color:#fff1d3; overflow:hidden; }
+#metro-route i { position:absolute; left:0; right:0; bottom:0; height:.24em; background:var(--rail); transform-origin:left; }
+@media(max-width:640px){ .rail-stops { grid-template-columns:1fr; } }
+@media(max-height:480px){ #menu[data-kind="metro"] { max-height:96dvh; } .rail-ticket { padding:8px 2px; } .rail-tabs { padding-bottom:6px; } }

@@ -1,12 +1,16 @@
 import { countryRoads, groundLevel, basinHeight, bridges, liftFor, onCountryRoute, railLine, SEA_LEVEL, STEP, terrainHeight,
-  parkways, trails, trainAt, trainStops, waterways, WORLD_LIMIT } from './island.mjs';
+  parkways, trails, trainAt, trainStops, waterways, WORLD_LIMIT, sandPatch, growsGrass } from './island.mjs';
 import { propsFor } from './map.mjs';
 import { countryBlock, outsideGardens } from './outskirts.mjs';
 import { countrysideHouse } from './outskirts-art.mjs';
+import { closedSite } from './city-damage-art.mjs';
+import {relayId,storms} from './summit.mjs';
+import {landingFields} from './summit-art.mjs';
 import { sign } from './city-art.mjs';
 import { canopy } from './canopy.mjs';
 import { lichtBlock } from './licht.mjs';
 import { inAlps } from './alpen.mjs';
+import {drawBeach} from './strand-art.mjs';
 import { drawAlps } from './alpen-art.mjs';
 
 const CHUNK = 120, DEG = 180 / Math.PI;
@@ -33,7 +37,7 @@ function shadedQuad(g,a,b,c,d,ca,cb,cc,cd) {
 // The terrain uses the very same triangle diagonal and samples as groundLevel.
 // Interpolate a separate tint at each corner so neighbouring chunks share
 // their contours. Depth bands fade from foam to teal to open ocean.
-function terrain(g, x, z) {
+function terrain(g, x, z, rich) {
   const tints=new Map();
   const vertex = (u, v) => {
     const y = basinHeight(u,v);
@@ -75,10 +79,13 @@ function terrain(g, x, z) {
         const ty = basinHeight(tx,tz);
         if(ty<SEA_LEVEL+.05||onCountryRoute(tx,tz,1.45,true)||!outsideGardens({id:'hill:grass',x:tx,z:tz,w:0}))continue;
         const slope=high-Math.min(a.p[1],b.p[1],c.p[1],d.p[1]);
-        if(ty<1.37||ty>54||slope>7||sandPatch(tx,tz)>.45) {
+        if(!growsGrass(tx,tz,ty,slope)) {
           if(k%3)gravel(g,tx,ty,tz,k);
           else if(ty<1.37)reeds(g,tx,ty,tz,k);
-        }else grass(g,tx,tz,k);
+        }else {
+          grass(g,tx,tz,k);
+          if(rich)undergrowth(g,u,v,slope,k);
+        }
       }
     }
     south = north;
@@ -110,11 +117,6 @@ function roots(g,tints,p) {
     const left=rim[j],mid=rim[j+1],right=rim[(j+2)%6];
     shadedQuad(g,middle,left.pos,mid.pos,right.pos,dark,left.c,mid.c,right.c);
   }
-}
-
-function sandPatch(x,z) {
-  const noise=Math.sin(x*.069+z*.038)+Math.cos(z*.057)+Math.sin((x-z)*.118)*.35;
-  return Math.min(1,Math.max(0,(noise-1.08)*.84));
 }
 
 // A small tilted chip rooted in the same triangle field as the ground.
@@ -181,6 +183,49 @@ function grass(g,x,z,k) {
       const [u,h,v]=tip;
       g.quad([u-.2,h,v-.1],[u,h+.17,v],[u+.2,h,v+.1],[u,h-.04,v+.13],
         [gold,0xf78982,0x9780cb][k%3],cream);
+    }
+  }
+}
+
+// Small clumps between the larger silhouettes. Reuse the terrain draw
+// call and its exact triangle samples. A second, independent seed avoids
+// shifting destructible trees, old saves or the road clearance.
+function undergrowth(g,u,v,slope,k) {
+  let seed=(Math.imul(u,3241)^Math.imul(v,8713)^k)>>>0;
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const band=Math.sin(u*.082+v*.017)+Math.cos(v*.109-u*.052);
+  const count=band<-.75?1:band>.44?4:2;
+  for(let i=0;i<count;i++) {
+    const x=u+1+(i%2)*4+rand()*4,z=v+1+Math.floor(i/2)*4+rand()*4;
+    const y=basinHeight(x,z);
+    if(!growsGrass(x,z,y,slope)||onCountryRoute(x,z,1.48,true)||
+       !outsideGardens({id:'hill:fern',x,z,w:.7})||trainStops.some(p=>Math.abs(x-p.x)<12&&Math.abs(z-p.z)<12))continue;
+    const turn=rand()*6.28, tall=y<25&&slope<3.6&&rand()<.28;
+    const size=(.62+.52*rand())*(tall?1:.66);
+    const shade=y>32?0x536a42:band>0?0x20604d:0x446d3c;
+    const tips=y>32?0xd0bc66:band>0?0x88c05d:0xc3ce5c;
+    for(let n=0;n<(tall?5:3);n++) {
+      const a=turn+n*2.39,dx=Math.cos(a)*size,dz=Math.sin(a)*size;
+      const r=.44+rand()*.35, h=(tall?.48:.24)+rand()*.28;
+      const tip=[x+dx*r,y+size*h,z+dz*r];
+      const root=[x,y-.084,z];
+      // Broad, slightly twisted fern leaves versus narrow blades in dry sun.
+      const point=(d,t,up)=>[x+dx*d-dz*t,y+size*up,z+dz*d+dx*t];
+      if(tall){
+        const left=point(r*.41,.122,h*.82),right=point(r*.42,-.085,h*.71);
+        shadedQuad(g,root,left,tip,right,shade,0x4f974e,tips,0x387d49);
+        const end=point(r*1.31,0,h*.74);
+        g.quad(right,point(r,-.057,h*.87),end,tip,0x428343,tips);
+      }else g.quad(root,point(.16,.06,-.02),tip,point(r*.42,-.06,h*.42),shade,tips);
+    }
+    if(!tall&&slope<4&&rand()<.31) {
+      const top=y+.69*size, bloom=band>.64?0xd67294:band<-.25?0xe49438:0x9679c6;
+      for(let n=0;n<2;n++) {
+        const a=turn+n*1.57,dx=Math.cos(a),dz=Math.sin(a);
+        const stem=(d,h)=>[x+dx*d*size,top+size*h,z+dz*d*size];
+        g.quad(stem(-.027,-.79),stem(.027,-.79),stem(.019,0),stem(-.019,0),shade,tips);
+        g.quad(stem(-.09,-.07),stem(.09,-.07),stem(.165,.132),stem(-.165,.132),bloom,0xffecc0);
+      }
     }
   }
 }
@@ -403,12 +448,13 @@ function lookout(g,{x,y,z,forest}) {
   }
 }
 
-export function islandChunk(Geometry,x,z,construction) {
+export function islandChunk(Geometry,x,z,construction,rich=false) {
   const g = new Geometry();
   if(inChunk(waterways[0],x,z))pondMargin(g,waterways[0]);
   if(x< -440 && z+CHUNK>420)drawAlps(g,x,z,construction);
   const urbanChunk=x>=-270&&x+CHUNK<=480&&z>=-420&&z+CHUNK<=480;
-  const tints=urbanChunk?null:terrain(g,x,z);
+  const tints=urbanChunk?null:terrain(g,x,z,rich);
+  drawBeach(g,x,z);
   for (const road of [...countryRoads,...trails]) {
     for (let i=0;i<road.points.length-1;i++) if (inChunk(road.points[i],x,z)) drawWay(g,road,i);
   }
@@ -429,7 +475,7 @@ export function islandChunk(Geometry,x,z,construction) {
       else if (p.kind === 'mine' || p.kind === 'cave') portal(g,p);
       else {
         roots(g,tints,p);
-        woodland(g,p);
+        woodland(g,p,rich);
       }
     }
   }
@@ -438,7 +484,8 @@ export function islandChunk(Geometry,x,z,construction) {
 
 // Join each front step to its own point on the road. Split the paving at
 // terrain edges like the mountain roads, so it never floats above a slope.
-export function settlement(g,x,z) {
+export function settlement(g,x,z,closed) {
+  landingFields(g,x,z,CHUNK);
   for(let u=x/60;u<(x+CHUNK)/60;u++) for(let v=z/60;v<(z+CHUNK)/60;v++) {
     for(const b of countryBlock(u,v)) {
       const y=b.baseY, front=b.z-b.d/2;
@@ -453,6 +500,11 @@ export function settlement(g,x,z) {
           }
         }
         drape(g,[a(-1.12),a(1.12),c(1.12),c(-1.12)],.027,b.style==='villa'?0xe8ceae:0xbe966b);
+      }
+      if(closed?.[b.id]){
+        g.box(b.x,y-3,b.z,b.w,3.16,b.d,0x554e5a);
+        closedSite(g,b,true,y);
+        continue;
       }
       countrysideHouse(g,b);
       g.box(b.x,y,front-.065,1.64,2.52,.19,0x3b2d3a);
@@ -570,8 +622,12 @@ export function createIsland(pc,app,root,material,Geometry) {
     offset, node: carriage(Geometry,!i).render(pc,app,root,'Inselbahn '+i,material)
   }));
   const chunks = new Map();
-  let lastX = Infinity, lastZ = Infinity, lastRadius, queue = [], lastRevision, lastTrees;
-  return function updateIsland(state, radius) {
+  const relay=storms.strike.steps[2];
+  const cell=v=>Math.floor(v/CHUNK)*CHUNK;
+  const relayKey=cell(relay.x)+'/'+cell(relay.z);
+  let lastClosure=false;
+  let lastX = Infinity, lastZ = Infinity, lastRadius, queue = [], lastRevision, lastTrees, lastDetail;
+  return function updateIsland(state, radius, detailed=false) {
     const { x,z,time } = state;
     const dist=Math.hypot(x-260,z-340);
     const riding=state.wheelUntil>time;
@@ -579,6 +635,13 @@ export function createIsland(pc,app,root,material,Geometry) {
     if(dist<radius+26 && !wheel) wheel=buildWheel(pc,app,root,material,Geometry);
     if(wheel) wheel(dist<radius+26,riding?rideDuration+time-state.wheelUntil:time,dist<110,riding);
     const trees = state.construction?.trees, revision = state.construction?.revision;
+    const closed=state.siteDamage?.closed;
+    if(lastClosure!==!!closed?.[relayId]){
+      lastClosure=!!closed?.[relayId];
+      chunks.get(relayKey)?.node?.destroy();
+      chunks.delete(relayKey);
+      lastRadius=undefined;
+    }
     if (trees !== lastTrees || revision !== lastRevision) {
       for (const [key,item] of chunks) {
         const changed = item.ids?.some(id => !!trees?.[id]?.fallen !== item.fallen.has(id));
@@ -592,7 +655,8 @@ export function createIsland(pc,app,root,material,Geometry) {
     }
     const reach = radius + Math.min(100, Math.round(state.altitude/10)*30) + 30;
     const moved = Math.hypot(x-lastX,z-lastZ);
-    if (moved > 12 || reach !== lastRadius) {
+    if (moved > 12 || reach !== lastRadius || detailed!==lastDetail) {
+      lastDetail=detailed;
       lastX=x;
       lastZ=z;
       lastRadius=reach;
@@ -606,22 +670,30 @@ export function createIsland(pc,app,root,material,Geometry) {
       for (let u=start(x);u<=x+reach && u<WORLD_LIMIT;u+=CHUNK) {
         for (let v=start(z);v<=z+reach && v<WORLD_LIMIT;v+=CHUNK) {
           const distance=gap(u,v), key=u+'/'+v;
-          if (distance<=reach && !chunks.has(key)) queue.push({key,u,v,distance});
+          if (distance>reach)continue;
+          const old=chunks.get(key);
+          // Stream the upgraded geometry near the camera, retaining the
+          // previous mesh until its replacement exists. Use hysteresis at
+          // chunk edges so small steps never rebuild the same patch twice.
+          const rural=u< -270||u+CHUNK>480||v< -420||v+CHUNK>480;
+          const rich=detailed&&rural&&distance<(old?.rich?107:78);
+          if (!old||old.rich!==rich)queue.push({key,u,v,distance,rich});
         }
       }
       queue.sort((a,b) => b.distance-a.distance);
     }
     let budget = moved > CHUNK/2 ? 4 : 1;
     while (queue.length && (budget-- > 0 || queue.at(-1).distance < 28)) {
-      const {key,u,v} = queue.pop();
-      const mesh = settlement(islandChunk(Geometry,u,v,state.construction),u,v);
+      const {key,u,v,rich} = queue.pop();
+      const mesh = settlement(islandChunk(Geometry,u,v,state.construction,rich),u,v,closed);
       const node = mesh.indices.length ? mesh.render(pc,app,root,'Island '+key,material) : null;
       const ids=[];
       for (let i=u/60; i<(u+CHUNK)/60; i++) for (let j=v/60; j<(v+CHUNK)/60; j++) {
         if (i>=-5 && i<=7 && j>=-7 && j<=7) continue;
         for (const p of propsFor(i,j)) if (['fir','oak','poplar'].includes(p.kind)) ids.push(p.id);
       }
-      chunks.set(key,{u,v,node,ids,fallen:new Set(ids.filter(id=>trees?.[id]?.fallen))});
+      chunks.get(key)?.node?.destroy();
+      chunks.set(key,{u,v,node,ids,rich,fallen:new Set(ids.filter(id=>trees?.[id]?.fallen))});
     }
     for (const { offset,node } of cars) {
       const pose=trainAt(time+(state.railOffset||0),offset);

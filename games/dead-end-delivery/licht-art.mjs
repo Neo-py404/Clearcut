@@ -297,6 +297,7 @@ function finish(b) {
   const c=finishes[b.palette];
   return b.tower ? c : [plaster[b.district][b.palette%3],...c.slice(1)];
 }
+export { finish as lichtFinish };
 
 // One stepped silhouette for all three levels of detail. When the permanent
 // skyline and the streamed block overlap, the smaller shell is entirely inside.

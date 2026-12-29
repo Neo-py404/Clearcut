@@ -1,0 +1,91 @@
+#fatal-mark {
+  position:absolute;
+  z-index:4;
+  width:clamp(32px,5vmin,50px);
+  pointer-events:none;
+  filter:drop-shadow(0 3px 0 #9f3645);
+}
+#emergency[hidden], #fatal-mark[hidden], #emergency [hidden] {display:none!important}
+#emergency {
+  --accent:#67eed0;
+  position:absolute;
+  z-index:5;
+  inset:0;
+  text-align:center;
+  color:#fff6db;
+  pointer-events:none;
+  font-size:clamp(14px,1.85vmin,18px);
+  font-weight:750;
+  background:radial-gradient(ellipse at center,transparent 52%,#090f2d66);
+}
+#emergency[data-phase=street] {
+  --accent:#ff9684;
+  background:radial-gradient(ellipse at center,transparent 52%,#700f3288);
+}
+#emergency::after {
+  content:'';
+  position:absolute;
+  inset:0;
+  background:#050611;
+  opacity:var(--shade,0);
+}
+#emergency .aid-signal, #emergency .aid-choices {
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  align-items:center;
+  gap:.75em;
+  width:max-content;
+  max-width:96%;
+}
+#emergency .aid-signal {
+  top:max(3.8%,env(safe-area-inset-top));
+  overflow:hidden;
+  padding:.66em .92em .8em;
+  border-radius:.65em;
+  background:#0d172aef;
+  border:1px solid #bdcdea50;
+  box-shadow:0 4px 10px #0d102139;
+}
+.aid-signal svg {width:2.3em;color:var(--accent)}
+#aid-reading {color:var(--accent);font-variant-numeric:tabular-nums}
+#aid-clock {
+  position:absolute;
+  bottom:0;
+  left:0;
+  width:100%;
+  height:4px;
+  background:var(--accent);
+  transform-origin:0 50%;
+}
+#emergency .aid-choices {
+  bottom:max(7%,env(safe-area-inset-bottom));
+  pointer-events:auto;
+}
+.aid-choices button {
+  font:inherit;
+  color:inherit;
+  background:#151e34f5;
+  border:1px solid #f8dcc685;
+  border-radius:12px;
+  box-shadow:0 4px 0 #0e1029c7;
+  min-height:52px;
+  min-width:8em;
+  padding:.7em 1.05em;
+  touch-action:manipulation;
+  cursor:pointer;
+}
+.aid-choices #aid-stay {background:#67eed0;color:#102e36;border-color:#ade8d3}
+.aid-choices button:active {transform:translateY(3px);box-shadow:0 1px 0 #0e1029}
+.aid-choices button:focus-visible {outline:3px solid #fff;outline-offset:3px}
+#aid-leave[data-confirm] {color:#21132e;background:#ffa387;border-color:#ffd0ad}
+#hud[data-locked=aid] .vehicle-actions, #hud[data-locked=aid] #sprint,
+#hud[data-locked=aid] .messages, #hud[data-locked=care] .messages {display:none!important}
+@media (max-width:730px) {
+  #emergency .aid-signal {top:calc(62px + env(safe-area-inset-top))}
+  .aid-choices button {padding:.58em .72em;min-width:7em}
+}
+@media (max-height:470px) {
+  #emergency .aid-signal {top:max(10px,env(safe-area-inset-top));left:auto;right:3%;transform:none}
+}

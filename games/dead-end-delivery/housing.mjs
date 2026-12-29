@@ -1,3 +1,4 @@
+import { dressWounds } from './injuries.mjs';
 import { distance, roomFor, timeLabel, updateClock, useObject } from './habitat.mjs';
 import { HOME_ID } from './map.mjs';
 import { cut } from './moments.mjs';
@@ -94,6 +95,7 @@ function sleepAtBed(state) {
   const nextMorning = (Math.floor((passed - wakeMinute) / 1440) + 1) * 1440 + wakeMinute;
   state.clockOffset = (nextMorning - 930 - state.time) / 60;
   state.health = 100;
+  dressWounds(state);
   state.speed = 0;
   updateClock(state);
   lifestyle(state).restDay = state.day;

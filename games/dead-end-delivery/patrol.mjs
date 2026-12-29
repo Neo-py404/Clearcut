@@ -1,6 +1,8 @@
+import { injureHero } from './injuries.mjs';
+import {underCover} from './ridge-hut.mjs';
 import { BLOCK, isMilitary, isLand, isRoad, militaryZone } from './map.mjs';
 import { distance, groundFits, roomFor, nearbyProps, boxHit } from './habitat.mjs';
-import { footprintFree, bodyDistance, types, vehicleClear } from './fleet.mjs';
+import { footprintFree, bodyDistance, types, vehicleClear, vacantAt } from './fleet.mjs';
 import { reportIncident } from './living.mjs';
 import { inOpening } from './campaign.mjs';
 import { holdingDoor, respondToShot } from './warehouse.mjs';
@@ -8,11 +10,12 @@ import { cut } from './moments.mjs';
 import { damageTrust } from './district-life.mjs';
 import { atSchool, claimWallet, officer as isOfficer } from './neighbours.mjs';
 import { depart, disabled, driveTo, getOut, incidentPoint, localDepot, onFoot, policeBay, walkBack } from './dispatch.mjs';
-import { canBeInjured, checkTraffic, requestAid, updateMedical } from './dispatch-medical.mjs';
+import { canBeInjured, checkTraffic, requestAid, updateMedical, registerHit, mortalHit, blastPatients } from './dispatch-medical.mjs';
 import { terrainHeight } from './island.mjs';
 import { worldHeight } from './habitat.mjs';
 import { aimHeight, canAirFire, jumpLift, triggerAge } from './focus.mjs';
 import { sweep } from './searchlight.mjs';
+import { deployUnits, escalation, masked, maxStars, pursuitCue, restorePursuit, revealCoat, savePursuit, searchArea, sightRange, wantedNames } from './pursuit.mjs';
 import { leaning, firingPoint, vehicleRange, sightVehicles } from './vehicle-sight.mjs';
 
 // A full sprint starts at 7.1 m/s and the starter van reaches 24 m/s.
@@ -35,7 +38,7 @@ export function clearCase(s) {
   Object.assign(s,{police,stars:0,attentionFadesAt:0,siren:0,roadblock:null,
     detained:false,arrestingOfficer:null,report:null,disturbance:null,collision:null});
   for(const key of ['extraPeople','responders','extraVehicles','responseVehicles']){
-    if(s[key]?.length)s[key]=s[key].filter(a=>!['perimeter-car','perimeter-officer','patrol','patrol-officer'].includes(a.id));
+    if(s[key]?.length)s[key]=s[key].filter(a=>!['perimeter-car','perimeter-officer','patrol','patrol-officer','rapid-agent','rapid-car','armour-car'].includes(a.id));
   }
 }
 
@@ -53,19 +56,27 @@ function notify(state, text, speaker = 'Funk') {
 
 export function pursuitLabel(s){
   const v=s.police;
-  const rank=s.stars+'/3 · ';
+  const rank=s.stars+'/'+maxStars(s)+' · ';
   if(v.graceUntil>s.time)return rank+'Vorsprung · '+Math.ceil(v.graceUntil-s.time)+' s';
   if(v.light?.lit)return rank+(v.light.spotted?'Standort gemeldet':'Raus aus dem Licht · '+Math.floor(100*v.light.exposure)+' %');
   if(v.interview)return rank+'Aussage · '+Math.max(0,Math.ceil(v.interview.until-s.time))+' s';
   if(s.film.scene==='evade' && s.time<s.film.dispatchAt)return rank+'Alarm gemeldet';
   if(v.surrender)return rank+'Übergabe · Hier warten';
+  // The player needs to know the moment a hiding place starts working,
+  // even when Mira or the tank is still searching the area.
+  if(v.hidden&&!v.released){
+    const seconds=Math.max(0,Math.ceil(s.attentionFadesAt-s.time));
+    return rank+'Versteckt · '+v.hidden+' · '+seconds+' s';
+  }
+  const cue=pursuitCue(s);
+  if(cue)return rank+cue;
   if(v.order && v.officer)return rank+'Halt · '+Math.ceil(distance(v.officer,s))+' m';
   const block=s.roadblock;
   if(block?.target && block.phase!=='return' && s.inCar){
     const d=Math.ceil(distance(s,block.target));
     if(d<110)return rank+(block.phase==='hold'?'Strassensperre':'Sperre gemeldet')+' · '+d+' m';
   }
-  const label=v.released?'Kontrolle beendet':v.hidden?'Versteckt · '+v.hidden:
+  const label=v.released?'Kontrolle beendet':
     v.phase==='chase'&&v.officer?'Zu Fuss · '+Math.ceil(distance(v.officer,s))+' m':
     ({chase:'Sichtkontakt',dispatch:'Streife unterwegs',search:'Suche'})[v.phase]||'Fahndung';
   return rank+label+' · '+Math.max(0,Math.ceil(s.attentionFadesAt-s.time))+' s';
@@ -74,7 +85,7 @@ export function pursuitLabel(s){
 export function caseSnapshot(s){
   if(!s.stars)return null;
   const v=s.police;
-  return {released:!!v.released,noMoreQuestions:!!v.noMoreQuestions,credible:v.credible??null,
+  return {...savePursuit(s),released:!!v.released,noMoreQuestions:!!v.noMoreQuestions,credible:v.credible??null,
     grace:Math.max(0,v.graceUntil-s.time),lastSeen:v.lastSeen&&{...v.lastSeen},
     closed:s.life.history.indexOf(v.closedReport),defeated:!!v.surrender?.defeated,
     wait:v.surrender?Math.max(0,30-(s.time-v.surrender.since)):0,
@@ -85,6 +96,7 @@ export function resumeCase(s,data){
   const v=s.police;
   if(!s.stars){v.closedReport=s.life.history.at(-1);return;}
   if(!data)return;
+  restorePursuit(s,data);
   if(Number.isInteger(data.closed))v.closedReport=s.life.history[data.closed];
   if(Number.isFinite(data.grace) && data.grace>0)v.graceUntil=s.time+Math.min(10,data.grace);
   const point=data.lastSeen;
@@ -101,7 +113,7 @@ export function resumeCase(s,data){
     v.vehicleNote={ride:data.ride,until:Math.min(data.until,s.time+24)};
 }
 
-export function raiseAlarm(state, level, seconds = 32) {
+export function raiseAlarm(state, level, seconds = 32, violent = false) {
   const prior=state.stars;
   if(!prior || state.police.released) {
     state.police.caseSince=state.time;
@@ -114,12 +126,12 @@ export function raiseAlarm(state, level, seconds = 32) {
     state.police.light=null;
     state.police.graceUntil=0;
   }
-  state.stars = Math.min(3, Math.max(level, state.stars));
+  if(violent)revealCoat(state);
+  state.stars = escalation(state,level,violent);
   state.attentionFadesAt = Math.max(state.attentionFadesAt, state.time + seconds);
   state.police.lastSeen = { ...incidentPoint(state), time: state.time };
   state.police.released = false;
-  if(state.rating==='brutal' && state.stars>prior)
-    notify(state,'Fahndungsstufe '+state.stars+' von 3 · '+['','Kontrolle','Verfolgung','Festnahme'][state.stars]);
+  if(state.rating==='brutal' && state.stars>prior)state.saveDue=true;
 }
 
 // The opening has its own dispatch clock and on-site cast.
@@ -152,17 +164,23 @@ export function aimTarget(state, people, traffic = []) {
   const vehicles = state.interior ? [] : sightVehicles(state,traffic).filter(v=>types[v.rideType].radius>.6);
   let best = null, bestScore = Infinity;
   for (const actor of people) {
-    if (!canBeInjured(actor) || (actor.interior ?? null) !== state.interior ||
-        (actor.unit || '') !== (state.unit || '') || state.down[actor.id]?.until > state.time) continue;
+    const injured=state.down[actor.id];
+    const beast=actor.kind==='beast'&&actor.beast&&actor.visible&&actor.contractKind==='target'&&actor.pose!=='down';
+    const onGround=injured?.patient && injured.until>state.time && actor.pose==='down' &&
+      state.rating==='brutal' && precise && state.aimPitch>.02 && actor.visible && actor.adult &&
+      !injured.transported && !injured.carried && !actor.family && !actor.animal && !actor.storyActor &&
+      !actor.responder && !actor.protected && !actor.teacher && actor.kind!=='child' && actor.kind!=='medic';
+    if ((!onGround&&(!beast&&!canBeInjured(actor)||injured?.until>state.time)) || (actor.interior ?? null)!==state.interior ||
+        (actor.unit || '') !== (state.unit || '')) continue;
     const dx = actor.x - from.x, dz = actor.z - from.z, d = Math.hypot(dx, dz);
     const forward = dx * sx + dz * sz;
     const offset = Math.abs(dx * sz - dz * sx);
     const score = d + offset * 5;
-    const allowance=precise?(state.scoped?.32+forward*.0024:.44+forward*.021):.52+forward*.19;
+    const allowance=precise?(state.scoped?.32+forward*.0024:.44+forward*.021)+(beast?.31:0):.52+forward*.19;
     if (d > range || forward < 0.25 || offset > allowance || score >= bestScore) continue;
     const base=actor.y??(state.interior?0:terrainHeight(actor.x,actor.z)+.1);
     const height=precise?aimHeight(state,forward,eyeBase):base+1.15;
-    if(precise && (height<base-.06 || height>base+1.96))continue;
+    if(precise && (height<base-.06 || height>base+(onGround?.74:beast?2.86:1.96)))continue;
     if (!clearLine(state, from, actor, 1.15, vehicles,precise?{start,end:height}:null)) continue;
     const between = (other, r) => {
       const along = ((other.x - from.x) * dx + (other.z - from.z) * dz) / d;
@@ -223,12 +241,13 @@ function recordImpact(s,actor){
   s.impactCount=(order+1)%3;
   const impacts=s.liveImpacts??=[];
   if(impacts.length>=6)impacts.shift();
-  if(s.graphicHits!==false&&!s.stillCuts&&actor.kind==='police'&&actor.adult===true&&
-      !actor.responder&&!actor.protected&&(actor.raidOfficer||actor.id==='patrol-officer')&&
-      (s.leap||e.weapon==='mg')){
+  if(s.graphicHits!==false&&!s.stillCuts&&actor.adult===true&&!actor.family&&!actor.animal&&
+      !actor.responder&&!actor.protected&&!actor.teacher&&actor.kind!=='medic'&&actor.kind!=='child'&&
+      (e.secondImpact||e.weapon==='sniper'||e.weapon==='mg'||actor.kind==='police'&&s.leap)){
     e.fragment=e.hitHeight<.84||actor.id==='kanal-1'?'boot':'arm';
     e.fragmentSide=Math.sin(angle-heading)<0?-1:1;
   }
+  registerHit(s,actor,e);
   impacts.push({id:actor.id,at:s.time,interior:s.interior,unit:s.unit,style:order,angle,heading,
     fragment:e.fragment,
     radio:actor.raidOfficer&&actor.id==='kanal-1',
@@ -248,7 +267,18 @@ export function shoot(state, people, traffic = [], interval=.48) {
     hit: target ? { x: target.x, z: target.z } : null,hitId:target?.id,interior: state.interior,
     unit:state.unit, weapon:state.life?.item, player:true, blood:false };
   if(respondToShot(state,target)){recordImpact(state,target);return true;}
-  if (target && requestAid(state, target, 'shot')) {
+  const entry=target&&state.down[target.id];
+  if(entry?.patient&&target.pose==='down'&&!entry.transported){
+    state.shot.secondImpact=true;
+    mortalHit(state,entry);
+    recordImpact(state,{...target,injuredAt:state.time});
+  }else if(target?.beast){
+    // The creature has a separate rig and fall. A human injury here would
+    // register a second body, radio for a stretcher and drop a wallet.
+    target.pose='down';
+    target.injuredAt=state.time;
+    state.shot.blood=state.rating==='brutal';
+  }else if (target && requestAid(state, target, 'shot')) {
     if(!state.inCar&&!Number.isFinite(state.aimPitch))state.heading = Math.atan2(target.x - state.x, target.z - state.z);
     reportIncident(state, target.name || 'Notruf', 'Schussverletzung', 3);
     damageTrust(state, target);
@@ -260,14 +290,22 @@ export function shoot(state, people, traffic = [], interval=.48) {
     notify(state, 'Alarm in der Bank · Achte auf die Einsatzzeit.');
     return true;
   }
-  raiseAlarm(state, target ? 3 : Math.min(3, state.stars + 1), target ? 52 : 30);
+  const prior=state.stars;
+  raiseAlarm(state, target?.beast?1:target ? 3 : Math.min(3, state.stars + 1), target?.beast?24:target ? 52 : 30,!!target);
+  if(state.stars>=4&&state.stars>prior)reportIncident(state,'Leitstelle',wantedNames[state.stars]+' angefordert');
+  revealCoat(state);
   if(target||state.life?.item!=='mg'||!(state.burstReport>state.time))
-    notify(state, target ? 'Person getroffen · Rettungsdienst alarmiert' : 'Schuss gemeldet · Polizei unterwegs');
+    notify(state, target?.beast?'Bigfoot getroffen · Rotes Funklicht suchen':target ? 'Person getroffen · Rettungsdienst alarmiert' : 'Schuss gemeldet · Polizei unterwegs');
   return true;
 }
 
 function secureBase(state) {
   if (state.interior) return;
+  const mission=state.profession;
+  if(mission?.active&&mission.storm==='rescue'&&state.rating==='friendly'){
+    state.trespassing=false;
+    return;
+  }
   const zone = militaryZone;
   const near = state.x >= zone.minX - 13 && state.x <= zone.maxX + 13 && state.z >= zone.minZ - 13 && state.z <= zone.maxZ + 13;
   if (near && !state.baseWarning) notify(state, 'Militärbasis · Sperrgebiet hinter dem Zaun. Umkehren!');
@@ -289,6 +327,7 @@ function concealment(s) {
   if (s.interior) return 'Gebäude';
   if (s.onRoof || s.swimming || s.altitude > 1) return '';
   if (s.smokeUntil > s.time && Math.hypot(s.x - s.smokeX, s.z - s.smokeZ) < 10) return 'Rauch';
+  if (underCover(s)&&!(s.time-s.lastShot<1.2)&&!s.aiming)return 'Unterstand';
   if (s.inCar || s.jumpAge || Math.abs(s.speed) > 4.45 || s.aiming || s.time-s.lastShot<1.2) return '';
   return nearbyProps(s, 5.6).some(p => cover.has(p.kind) && !p.tipped && !p.felled &&
     boxHit(s.x,s.z,1.3,p)) ? 'Gebüsch' : '';
@@ -298,12 +337,15 @@ function detect(s, source) {
   if (!source || source.visible===false || source.pose==='down' || s.customCast || s.interior ||
       s.police.hidden || s.onTrain || s.busRide || s.swimming || s.climb || s.onRoof || s.altitude>=4)return false;
   const range=difficulty(s).sight*(s.night ? .82 : 1)*(s.inCar ? 1.42 : 1);
-  return distance(source,s)<range && isLand(s.x,s.z) && clearLine(s,source,s,1.45);
+  return distance(source,s)<sightRange(s,source,range) && isLand(s.x,s.z) && clearLine(s,source,s,1.45);
 }
 
 function leaveVehicle(s, v, traffic, target, backup = false) {
+  const treating=Object.values(s.down).filter(e=>e.patient?.kind==='police'&&e.until>s.time);
+  const replacement=treating.length&&!backup?
+    ['Liv','Noa','Jana','Sam'].find(name=>!treating.some(e=>e.patient.name===name))||'Einsatzleitung':'Liv';
   const officer = getOut(s, v, { id: backup ? 'perimeter-officer' : 'patrol-officer', kind: 'police',
-    name: backup ? 'Tom' : 'Liv', role: 'Polizist', variant: backup ? 7 : 2, responder: backup }, traffic, target);
+    name: backup ? 'Tom' : replacement, role: 'Polizist', variant: backup ? 7 : replacement==='Liv'?2:5, responder: backup }, traffic, target);
   if (!officer) return;
   v.officer = officer;
   v.returnTo = { x: officer.x, z: officer.z };
@@ -328,6 +370,7 @@ function boardAgain(s, v, dt, traffic) {
 }
 
 function goBack(s, v, dt, traffic) {
+  if(!v.officer&&v.driver===false&&s.down['patrol-officer']?.patient)return;
   v.phase = 'return';
   v.emergency = false;
   const offscreen = !s.interior && distance(v, s) > 145;
@@ -383,7 +426,7 @@ function conclude(s, v, detain=false) {
   v.officer.pose = 'talk';
   v.officer.heading = Math.atan2(s.x - v.officer.x, s.z - v.officer.z);
   const proof=evidence(s);
-  if (level===3 || s.rating==='brutal' && (detain || proof.detain)) {
+  if (level>=3 || s.rating==='brutal' && (detain || proof.detain)) {
     takeIntoCustody(s,v.officer,proof.level);
     return;
   }
@@ -399,7 +442,7 @@ function conclude(s, v, detain=false) {
 export function caseDetails(s) {
   const v=s.police, proof=evidence(s);
   const fine=Math.min(s.money,16);
-  const detain=proof.detain && s.rating==='brutal' || s.stars===3;
+  const detain=proof.detain && s.rating==='brutal' || s.stars>=3;
   const eligible=s.stars>0 && s.rating==='brutal' && !v.released && !v.interview && !v.surrender &&
     !(v.graceUntil>s.time) &&
     !s.detained && !s.arrest && !s.jail && !s.defeat && !s.interior && !s.inCar && !s.onTrain &&
@@ -434,11 +477,35 @@ export function duelOfficer(s) {
   return a;
 }
 
-export function settlePoliceDuel(s,{won=false,fled=false,damage=0}={}) {
+function officerDown(s,a,fall){
+  // The visible duel may start as soon as a patrol leaves its vehicle. The
+  // officer belongs where the round ended, not back at the old car door.
+  const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&distance(s,p)<5.4&&
+    distance(s,p)>.92&&groundFits(s,p.x,p.z,.42)&&vacantAt(s,p.x,p.z,.4)&&clearLine(s,s,p,1.3);
+  if(!valid(fall)){
+    fall=null;
+    const facing=Math.atan2(a.x-s.x,a.z-s.z);
+    search:for(const radius of [1.92,1.34,2.5])for(const turn of [0,1,-1,2,-2,3,-3,4]){
+      const angle=facing+turn*Math.PI/4;
+      const p={x:s.x+Math.sin(angle)*radius,z:s.z+Math.cos(angle)*radius};
+      if(valid(p)){fall=p;break search;}
+    }
+  }
+  if(fall){
+    const {x,z}=fall;
+    Object.assign(a,{x,z,y:terrainHeight(x,z)+.08,heading:Math.atan2(s.x-x,s.z-z)});
+  }
+  requestAid(s,a,'fight');
+}
+
+export function settlePoliceDuel(s,{won=false,fled=false,damage=0,fall=null}={}) {
   const a=duelOfficer(s);
   if(!a)return false;
   const v=s.police;
-  if(Number.isFinite(damage))s.health=Math.max(1,s.health-Math.max(0,Math.round(damage)));
+  if(Number.isFinite(damage)&&damage>0){
+    s.health=Math.max(1,s.health-Math.round(damage));
+    injureHero(s,damage>35?'arm':'bruise',22);
+  }
   s.aiming=s.scoped=false;
   s.saveDue=true;
   reportIncident(s,a.name,'Angriff auf die Streife',3);
@@ -450,7 +517,8 @@ export function settlePoliceDuel(s,{won=false,fled=false,damage=0}={}) {
   v.noMoreQuestions=true;
   v.order=v.light=v.approachAt=null;
   v.graceUntil=s.time+(won?10:3);
-  a.pose='phone';
+  if(won)officerDown(s,a,fall);
+  else a.pose='phone';
   notify(s,won?'Streife ruft Verstärkung · 10 s Vorsprung':'Losgerissen · 3 s Vorsprung');
   return true;
 }
@@ -471,16 +539,22 @@ export function dispatchStreetDuel(s,actor,{detain=false}={}) {
   return true;
 }
 
-export function challengeOfficer(s,actor) {
+export function canChallengeOfficer(s,actor) {
+  if(s.stars&&s.police?.hidden)return false;
   if (s.rating!=='brutal' || s.inCar || s.jail || atSchool(s) || !actor?.visible || actor.teacher || actor.protected ||
       !isOfficer(actor) || !canBeInjured(actor) || (actor.unit||'')!==(s.unit||'') ||
       (actor.interior||null)!==(s.interior||null) || distance(s,actor)>=4 || !clearLine(s,actor,s,1.45)) return false;
+  return true;
+}
+
+export function challengeOfficer(s,actor) {
+  if(!canChallengeOfficer(s,actor))return false;
   s.police.interview=null;
   actor.pose='talk';
   actor.heading=Math.atan2(s.x-actor.x,s.z-actor.z);
   actor.talkUntil=s.time+2;
   reportIncident(s,actor.name,'Angriff auf die Streife',3);
-  takeIntoCustody(s,actor,3);
+  takeIntoCustody(s,actor,Math.max(3,s.stars));
   return true;
 }
 
@@ -509,7 +583,7 @@ function flee(s) {
   v.surrender=null;
   v.noMoreQuestions=true;
   v.order=null;
-  raiseAlarm(s,s.stars+1);
+  raiseAlarm(s,Math.min(3,s.stars+1));
   reportIncident(s,v.officer?.name || 'Streife','Flucht vor der Kontrolle');
   notify(s,'Kontrolle abgebrochen · Die Streife folgt dir.');
 }
@@ -557,7 +631,12 @@ function pursue(s, dt, traffic) {
   if (s.stars && s.time >= s.attentionFadesAt) {
     s.stars--;
     s.attentionFadesAt = s.time + 20;
-    if (!s.stars) notify(s, 'Fahndung beendet.');
+    s.saveDue=true;
+    if (!s.stars) {
+      v.serious=[];
+      v.disguise=null;
+      notify(s, 'Fahndung beendet.');
+    }
   }
   if (!s.stars || v.released) {
     v.light=null;
@@ -570,7 +649,7 @@ function pursue(s, dt, traffic) {
     return;
   }
   if (!v.active) {
-    if (!depart(s, v, localDepot(s,policeBay), traffic, s.stars === 3 ? 1.35 : 2.25)) return;
+    if (!depart(s, v, localDepot(s,policeBay), traffic, s.stars >= 3 ? 1.35 : 2.25)) return;
     v.lastSeen ??= { ...incidentPoint(s), time: s.time };
   }
   v.emergency = true;
@@ -580,11 +659,13 @@ function pursue(s, dt, traffic) {
   const visible=detect(s,observer);
   const spotted=sweep(s,dt,tuning.lock);
   if(spotted){
+    revealCoat(s);
     v.lastSeen={x:s.x,z:s.z,time:s.time};
     s.attentionFadesAt=Math.max(s.attentionFadesAt,s.time+12);
-    notify(s,'Suchscheinwerfer · Standort an die Streife gemeldet.');
+    notify(s,'Standort an die Streife gemeldet.');
   }
   if (visible) {
+    if(masked(s)&&distance(observer,s)<5)revealCoat(s);
     v.lastSeen = { x: s.x, z: s.z, time: s.time };
     if(s.inCar && types[s.rideType])v.vehicleNote={ride:s.rideType,until:s.time+24};
     if (s.stars > 1) s.attentionFadesAt = Math.max(s.attentionFadesAt, s.time + 12);
@@ -623,6 +704,10 @@ function pursue(s, dt, traffic) {
   }
   const officer = v.officer;
   if(s.time<v.contact)return;
+  if(searchArea(s,officer,target,visible,dt,traffic)){
+    v.closeSince=null;
+    return;
+  }
   const range = s.inCar && visible ? (types[s.rideType]?.axle ?? 1.2) + 1.72 : 1.68;
   if (!onFoot(s,officer,target,dt,traffic,tuning.run,range)){
     v.closeSince=null;
@@ -741,6 +826,7 @@ function response(s,actor,people,traffic) {
   }
   const damage=counter.armed?(tuning===levels.easy?9:tuning===levels.hard?18:14):6;
   s.health=Math.max(0,s.health-damage);
+  injureHero(s,counter.armed?'arm':'bruise',counter.armed?19:12);
   if(counter.armed) s.shot={x:actor.x,z:actor.z,heading:Math.atan2(dx,dz),at:s.time,
     hit:{x:s.x,z:s.z},hitId:'hero',interior:s.interior,unit:s.unit,blood:true};
   notify(s,(counter.armed?'Gegenfeuer':'Gegenschlag')+' · '+s.health+' Leben · Geh auf Abstand.');
@@ -750,18 +836,21 @@ function checkPoliceCrash(s) {
   const hit=s.collision,v=s.police;
   if (!s.inCar || s.rating!=='brutal' || hit?.kind!=='vehicle' || !hit.otherId ||
       hit.at===v.crashAt || s.time-hit.at>.25 || Math.hypot(s.x-hit.x,s.z-hit.z)>6) return;
-  const patrol=hit.otherId===v.id && v.active || hit.otherId===s.roadblock?.id;
+  const patrol=hit.otherId===v.id && v.active || hit.otherId===s.roadblock?.id ||
+    hit.otherId===v.rapid?.id || hit.otherId===v.armour?.id;
   if(!patrol && !s.fleet.some(car=>car.rideType==='police' && car.vehicleId===hit.otherId)) return;
   v.crashAt=hit.at;
-  raiseAlarm(s,hit.speed>=16?3:2,42);
+  raiseAlarm(s,hit.speed>=16?3:2,42,hit.speed>=16);
   reportIncident(s,'Streife','Kollision mit einem Polizeiauto');
   v.noMoreQuestions=true;
   v.contact=s.time+2;
   notify(s,'Streifenwagen gerammt · Polizei nimmt die Verfolgung auf.');
 }
 
+const unitBehaviour={detect,boardAgain,goBack,takeIntoCustody};
 export function updatePatrol(state, dt, traffic = [], people = []) {
   state.responders ??= [];
+  if(state.rating!=='brutal'&&state.stars>3)state.stars=3;
   // The scene may keep the previous response list as its collision input.
   if (!state.responseVehicles || state.extraVehicles === state.responseVehicles && state.responseVehicles.length)
     state.responseVehicles = [];
@@ -789,7 +878,8 @@ export function updatePatrol(state, dt, traffic = [], people = []) {
     return;
   }
   checkPoliceCrash(state);
-  for (const [id, entry] of Object.entries(state.down)) if (state.time > entry.until + 8) delete state.down[id];
+  for (const [id, entry] of Object.entries(state.down))
+    if (state.time > entry.until + 8 && (!entry.patient||entry.hospitalAt&&!entry.vehicle)) delete state.down[id];
   if (state.report) {
     raiseAlarm(state, Math.max(1, state.stars), 30);
     const witness = state.report.witness || 'Passant';
@@ -797,16 +887,18 @@ export function updatePatrol(state, dt, traffic = [], people = []) {
     notify(state, witness + ' hat die Polizei gerufen.');
     state.report = null;
   }
-  const victim = checkTraffic(state, dt, traffic, people);
+  const blast=blastPatients(state,people);
+  const victim = checkTraffic(state, dt, traffic, people) || blast;
   for(const a of people) if(a.counter) response(state,a,people,traffic);
   if (victim) {
     damageTrust(state, victim);
-    raiseAlarm(state, Math.min(3, Math.max(2, state.stars + 1)), 42);
-    reportIncident(state, victim.name || 'Verkehrszentrale', 'Verkehrsunfall mit Verletzten', state.stars);
+    raiseAlarm(state, Math.min(3, Math.max(2, state.stars + 1)), 42,true);
+    reportIncident(state, victim.name || 'Verkehrszentrale', victim===blast?'Explosion mit Verletzten':'Verkehrsunfall mit Verletzten', state.stars);
   }
   secureBase(state);
   if(!state.detained || state.police.released) pursue(state, dt, traffic);
   perimeter(state, dt, traffic);
+  if(state.stars>=4||state.police.rapid||state.police.armour)deployUnits(state,dt,traffic,unitBehaviour);
   updateMedical(state, dt, traffic);
   state.siren = 0;
   if (!state.interior) {

@@ -1,6 +1,7 @@
 // Westkai's city is still addressed in 60 m blocks. Outside the quays the
 // physical surface, map, railway and road navigation all use world metres.
-import { countryHomes } from './outskirts.mjs';
+import {onSand,beachHeight} from './strand.mjs';
+import { countryHomes, outsideGardens } from './outskirts.mjs';
 import { inLicht, lichtSurface } from './licht.mjs';
 import { inAlps, alpineHeight, alpineWater } from './alpen.mjs';
 export const WORLD_LIMIT = 1080;
@@ -305,6 +306,25 @@ function sampleField(surface,x,z) {
 export function basinHeight(x,z) {
   return sampleField(ravine||field,x,z);
 }
+// Share the soil and slope thresholds with the clumps painted by island-art.
+export function sandPatch(x,z) {
+  const noise=Math.sin(x*.069+z*.038)+Math.cos(z*.057)+Math.sin((x-z)*.118)*.35;
+  return clamp((noise-1.08)*.84);
+}
+export function growsGrass(x,z,height,slope){
+  return height>=1.37&&height<=54&&slope<=7&&sandPatch(x,z)<=.45;
+}
+export function ruralSurface(x,z){
+  if(wall(x,z)||inAlps(x,z)||inLicht(x,z)||Math.abs(x)>=WORLD_LIMIT||Math.abs(z)>=WORLD_LIMIT)return null;
+  if(onCountryRoute(x,z,0,'paths'))return 'path';
+  const y=basinHeight(x,z);
+  if(y<1.37||y>54||onCountryRoute(x,z,1.45,true))return null;
+  const grid=ravine||field,i=index(Math.floor(x/STEP)*STEP,Math.floor(z/STEP)*STEP);
+  const a=grid[i],b=grid[i+1],c=grid[i+stride+1],d=grid[i+stride];
+  if(!growsGrass(x,z,y,Math.max(a,b,c,d)-Math.min(a,b,c,d)))return null;
+  if(!outsideGardens({id:'hill:grass',x,z,w:0})||trainStops.some(p=>Math.abs(x-p.x)<12&&Math.abs(z-p.z)<12))return null;
+  return 'grass';
+}
 export function groundLevel(x,z) {
   if(inAlps(x,z))return alpineHeight(x,z);
   if(inLicht(x,z))return lichtSurface(x,z)==='canal'?SEA_LEVEL:0;
@@ -316,13 +336,15 @@ export function groundLevel(x,z) {
 export function islandWater(x, z) {
   if(inAlps(x,z))return alpineWater(x,z);
   if(inLicht(x,z))return lichtSurface(x,z)==='canal';
-  return city(x, z) ? pool(x, z) : wall(x, z) || groundLevel(x, z) < SEA_LEVEL;
+  if(wall(x,z))return !onSand(x,z);
+  return city(x, z) ? pool(x, z) : groundLevel(x, z) < SEA_LEVEL;
 }
 export function terrainHeight(x, z) {
   if(inAlps(x,z))return alpineHeight(x,z);
   if(inLicht(x,z))return lichtSurface(x,z)==='canal'?SEA_LEVEL:0;
   if (city(x, z)) return pool(x, z) ? .116 : cityHeight(x,z);
-  return wall(x, z) ? SEA_LEVEL : Math.max(SEA_LEVEL, groundLevel(x, z));
+  if(wall(x,z))return onSand(x,z)?beachHeight(x,z):SEA_LEVEL;
+  return Math.max(SEA_LEVEL, groundLevel(x, z));
 }
 export const surfaceHeight = terrainHeight;
 
@@ -571,6 +593,13 @@ export function hillsideProps(cx, cz) {
     const w = rock ? h * 1.35 : shrub ? 1.2 : .52;
     if (props.some(p => Math.hypot(p.x - x, p.z - z) < (w + p.w) / 2 + 2)) continue;
     props.push({ id: 'hill:' + cx + ':' + cz + ':' + i, kind, x, y, z, w, d: w, h });
+  }
+  // A darker evergreen edge frames the Wildwechsel tracks. These use the
+  // same solid trunks, regrowth and streaming rules as the rest of the pass.
+  if(cx===5&&(cz===9||cz===10)){
+    const firs=cz===9?[[343,569,8],[332,566,11],[341,598,9]]:
+      [[355,601,8],[344,608,9],[343,614,12],[344,619,7],[348,623,11],[356,619,10],[357,612,8],[340,622,9],[343,633,12]];
+    for(const [x,z,h] of firs)props.push({id:'hill:'+cx+':'+cz+':fir-'+x+'-'+z,kind:'fir',x,y:terrainHeight(x,z),z,w:.52,d:.52,h});
   }
   for (const p of islandPortals) {
     if (Math.floor(p.x / 60) !== cx || Math.floor((p.z + 5) / 60) !== cz) continue;

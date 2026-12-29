@@ -73,11 +73,27 @@ canvas.pocket-logo { width:48px; height:48px; flex:none; pointer-events:none; im
 }
 .game-menu[data-kind="phone"] .app-grid .game-button span { max-width:100%; overflow-wrap:anywhere; }
 .game-menu[data-kind="phone"] .app-grid .game-button[data-app="arcade"] { color:#fae2ff; background:#8e50ad31; }
-.game-menu[data-kind="phone"] .app-grid .game-button[data-app="save"] {
-  grid-column:1/-1; flex-direction:row; gap:7px; min-height:46px; margin:1px 2px 0;
-  border-radius:7px; border-top:1px solid #bfc8de38; background:#212840aa;
+.game-menu[data-kind="phone"] .app-switch {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:3px;gap:3px;
+  background:#091324e8;border:1px solid #a3bbd64d;border-radius:15px;margin-bottom:8px;
 }
-.game-menu[data-kind="phone"] .app-grid [data-app="save"] .pocket-logo { width:24px; height:24px; }
+.game-menu[data-kind="phone"] .app-switch button {
+  position:relative;min-width:0;min-height:44px;justify-content:center;padding:3px;
+  font-size:clamp(.7rem,2.7vw,.85rem);border:0;border-radius:11px;box-shadow:none;background:none;color:#e2edf6;
+}
+.game-menu[data-kind="phone"] .app-switch button[aria-pressed=true] {background:#74e7cf;color:#0e2334;}
+.game-menu[data-kind="phone"] .app-switch .prize::after {
+  content:"";position:absolute;right:4px;top:6px;width:7px;height:7px;border-radius:50%;background:#ffbf62;
+}
+.game-menu[data-kind="phone"] .app-grid {touch-action:pan-y;grid-auto-rows:minmax(82px,auto);padding:9px 4px;}
+.game-menu[data-kind="phone"] .app-grid + .list-row {
+  margin-top:12px;padding:10px 13px;background:#0a1328de;border-radius:14px;border:1px solid #7fadce4d;
+}
+.game-menu[data-kind="phone"] .app-grid + .list-row p {font-size:.84rem;}
+@media(prefers-reduced-motion:no-preference){
+  .game-menu[data-kind="phone"] .app-grid .app-button {animation:app-in .16s ease-out both;}
+  @keyframes app-in {from{opacity:0;transform:translateY(7px)}}
+}
 .game-menu[data-kind="phone"] .app-grid .game-button:hover { background:#ffffff1d; }
 .game-menu[data-kind="phone"] .app-grid .game-button:focus-visible { outline:2px solid #ffe0a7; outline-offset:-2px; }
 .game-menu:is([data-kind="phone"],[data-kind="arcade"],[data-kind="profession"],[data-kind="radio"],[data-kind="missions"])::after { content:""; display:block; flex-shrink:0; height:4px; width:103px; margin:8px auto 9px; border-radius:4px; background:#f6f7ff; }
@@ -87,8 +103,11 @@ canvas.pocket-logo { width:48px; height:48px; flex:none; pointer-events:none; im
 #menu[data-kind="discover"] .rail-stop .match-tools { flex-flow:row nowrap; align-items:center; gap:5px; }
 #menu[data-kind="discover"] .rail-route { min-width:44px; width:44px; padding:0; justify-content:center; }
 .web-address { border-radius:13px; background:#0b1227; text-align:center; padding:9px; color:#a4d3fc; }
-@media(min-width:920px) {
-  .game-menu[data-kind="phone"] .app-grid { grid-template-columns:repeat(5,minmax(0,1fr)); }
+@media(max-height:570px) {
+  .game-menu[data-kind="phone"] .app-grid {grid-auto-rows:minmax(56px,auto);padding-block:2px;}
+  .game-menu[data-kind="phone"] .app-grid .pocket-logo {width:35px;height:35px;}
+  .game-menu[data-kind="phone"] .phone-intro {margin:0 0 4px;padding:3px 8px;}
+  .game-menu[data-kind="phone"] .app-switch {margin:0 0 4px;}
 }
 @media(max-width:820px) {
   .game-menu[data-handset] { width:min(425px,70vw); margin-right:4vw; }

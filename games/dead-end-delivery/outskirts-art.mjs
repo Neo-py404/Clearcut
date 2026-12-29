@@ -184,7 +184,17 @@ export function countrysideHouse(g, b) {
   }
 }
 
-// Reserved for the district placement pass.
+// Projecting shop signs are shared with the chase camera. The two fasciae
+// have different depths and neither belongs to the building's collision box.
+export function districtCanopy(b) {
+  const front=b.z-b.d/2;
+  if(b.id==='b:0:0:1'||b.id==='b:1:0:0')
+    return {x:b.x+4,z:front-.5,w:5.45,d:1.1,bottom:2.58,top:3.93};
+  if(b.kind==='warehouse'&&b.id?.startsWith('b:-3:1:'))
+    return {x:b.x+2.9,z:front-.49,w:7.3,d:1.04,bottom:2.84,top:4.26};
+  return null;
+}
+
 export function districtDecor(g, b) {
   const front=b.z-b.d/2;
   const book=b.id==='b:0:0:1';
@@ -207,7 +217,8 @@ export function districtDecor(g, b) {
         panel(g,px,1.77,front-.184,.28,.14,0x223047);
       }
     }
-    g.box(x,2.58,front-.5,5.45,.18,1.1,color);
+    const trim=districtCanopy(b);
+    g.box(trim.x,trim.bottom,trim.z,trim.w,.18,trim.d,color);
     g.box(x,2.77,front-.33,5.28,1.16,.71,0x212239);
     sign(g.lights||g,x,2.93,front-.71,book?'FINA':'STUDIO',.165,color);
   }
@@ -220,7 +231,8 @@ export function districtDecor(g, b) {
   for(let j=0;j<7;j++) for(let i=0;i<9;i++) if(motif[j][i]!=='0')
     panel(g,x+(i-4)*unit,y+(6-j)*unit,front-.34,unit,unit,palette[+motif[j][i]]);
   if(big) {
-    g.box(b.x+2.9,2.84,front-.49,7.3,1.42,1,0x29273a);
+    const trim=districtCanopy(b);
+    g.box(trim.x,trim.bottom,trim.z,trim.w,trim.top-trim.bottom,1,0x29273a);
     sign(g.lights||g,b.x+2.9,3.04,front-1.02,'KANALHOF',.203,0xfaaa49);
   }
 }

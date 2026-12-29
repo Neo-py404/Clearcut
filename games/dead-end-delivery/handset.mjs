@@ -4,7 +4,7 @@ import { HOME_ID } from './map.mjs';
 import { sponsoredPickup } from './transit.mjs';
 import {focusPicture,fillPictures,hintPictures} from './shift-guide.mjs';
 import {workIcon} from './shift-art.mjs';
-import {bankSearchLevel} from './campaign.mjs';
+import {bankSearchLevel,deferRentGuide} from './campaign.mjs';
 
 const get = key => document.getElementById(key);
 const label = (el, text) => { if (el.textContent !== text) el.textContent = text; };
@@ -43,6 +43,7 @@ function paintHint(s,point,[action,detail,path]){
   label(extra,detail);
 }
 
+const controls=get('joystick')?.closest?.('.game-bottom');
 const travel=get('travel'), tank=get('travel-fuel'), condition=get('travel-condition'), flight=get('travel-altitude');
 tank.prepend(workIcon('fuel'));
 condition.prepend(workIcon('tool'));
@@ -72,19 +73,21 @@ function lesson(s, next, actor, objective, point) {
   }
   if (s.construction?.operating) return ['Kransteuerung', fine ? 'WASD drehen und ausfahren · I / K Höhe · E bedienen · X aussteigen' :
     'Links drehen und ausfahren · Pfeile für die Höhe · Tippen zum Greifen'];
+  if(s.unit==='tunnel')return ['Kanalnetz','Skizze im Inventar · Gelbe Leitern führen hinauf','ladder'];
   if (s.jail) {
     const c=s.jail;
     const service=serviceGoal(c);
     if(service && s.unit==='cell')return ['Haft · '+custodyProgress(s).clock,service.detail];
-    const objective=s.unit==='tunnel'?c.transition?'Durch den Gully zum Markt':'Bis ans Ende laufen und die Leiter benutzen':
-      c.key?'Mit dem Schlüssel zur Zellentür':c.scores===6?'Das lose Gitter führt zum Wartungsgang':
+    if (c.spoon&&!c.key)return ['Haft · '+custodyProgress(s).clock,'Zum Poster beim linken Bett · Vor der Kontrolle abdecken'];
+    if (c.spoonHint&&!c.key)return ['Haft · '+custodyProgress(s).clock,'Löffel an der Essensausgabe holen'];
+    const objective=c.key?'Mit dem Schlüssel zur Zellentür':c.scores===6?'Das lose Gitter führt zum Wartungsgang':
       c.file?'Zum Gitter hinten · im goldenen Bereich tippen · '+c.scores+'/6':c.refillAt>c.elapsed?'Am Tisch kannst du die Haft verkürzen':
       c.marked?'Zum gelben Schrank gegenüber · Handtücher durchsuchen':'Rosi liest am Tisch · ansprechen und nach der Feile fragen';
-    const path=s.unit==='tunnel'?c.transition?'street':'ladder':c.key?'gateway':c.scores===6?'passage':
+    const path=c.key?'gateway':c.scores===6?'passage':
       c.file?'bars':c.refillAt>c.elapsed?null:c.marked?'cabinet':'rosi';
     const short={street:'Zum Gully',ladder:'Zur Leiter',gateway:'Zur Zellentür',passage:'Durchs Gitter',
       bars:'Feilen · '+c.scores+'/6',cabinet:'Gelber Schrank',rosi:'Frag Rosi'};
-    if(path)return [short[path]+(s.unit==='tunnel'?'':' · '+custodyProgress(s).clock),objective,path];
+    if(path)return [short[path]+' · '+custodyProgress(s).clock,objective,path];
     return ['Haft · '+custodyProgress(s).clock,objective];
   }
   if (s.busRide) return [s.busRide.atStop?'Linie 8 · Aussteigen?':'Linie 8 · Halt verlangen',
@@ -98,7 +101,7 @@ function lesson(s, next, actor, objective, point) {
   if (scene === 'ward' || scene === 'shift' && age < 9) {
     if (next && scene==='ward')return [(fine?'E · ':'')+next.label,use,'ward'];
     if (next?.id === 'pizzeria') return [next.label,use + ' · ' + (fine ? 'Leertaste zum Springen' : 'Rechts unten springst du')];
-    return [scene === 'ward' ? 'Zum Handy am Küchentisch' : 'Geh zum goldenen Ring', fine ? 'W folgt der Kamera · Ziehen oder V für Maussicht · E benutzen' :
+    return [scene === 'ward' ? 'Zum Brief am Küchentisch' : 'Geh zum goldenen Ring', fine ? 'W folgt der Kamera · Ziehen oder V für Maussicht · E benutzen' :
       'Links steuern · Rechts wischen zum Umsehen'];
   }
   if (scene === 'shift') {
@@ -117,13 +120,13 @@ function lesson(s, next, actor, objective, point) {
   if (scene === 'fuse') return ['Weg vom Tresor!', 'Zurück zum Eingang'];
   if (scene === 'letter') return ['Mahnung lesen',next?use:'Neben dem Handy am Küchentisch','letter'];
   if (scene === 'promise') return ['Rucksack an der Tür',next?use:'Folge der gelben Linie','promise'];
-  if (scene === 'unlocked') return ['Alarm ab Tresoreintritt','Im Menü pausiert die Uhr. Schüsse verkürzen die Frist.'];
+  if (scene === 'unlocked') return ['Alarm ab Eintritt','Im Menü pausiert die Uhr. Schüsse verkürzen die Frist.','unlocked'];
   if (scene==='return'||(scene==='vault' && next?.alternate)){
     const front=bankSearchLevel(s,false),side=bankSearchLevel(s,true);
     return [(next?(fine?'E · ':'')+'Halle '+ '★'.repeat(front)+'  '+(fine?'X · ':'')+'Gang '+'★'.repeat(side):'Zur Stahltür'),
       s.film.bloodless?'Haupteingang 2 Sterne · Personalgang vor Ablauf 1, danach 3':'Schüsse oder Knall · Beide Ausgänge 3 Sterne','exit'];
   }
-  if (scene==='leave')return [point.label,point.detail+' · Wechsel an der anderen Tür möglich'];
+  if (scene==='leave')return [point.label,point.detail+' · Wechsel an der anderen Tür möglich','exit'];
   if (scene==='service')return [point.label,point.detail+' · Am Eingang geht es zurück'];
   if (scene === 'vault') return [point?.label || 'Geld einpacken',
     Number.isFinite(s.film.collectingAt)?'Milo packt das Geld ein …':next?use:
@@ -132,6 +135,7 @@ function lesson(s, next, actor, objective, point) {
     return ['Lager geräumt · Jetzt nach Hause','Erst die Streife abhängen · Dann zur Marktgasse 17'];
   if (sponsoredPickup(s))
     return ['Taxi auf Kira','Handy → Taxi → Auf Kira · Gratis '+(scene==='hideout'?'zur Werkstatt West':scene==='home'?'zur Marktgasse 17':'zur Kanalstrasse 10'),'taxi'];
+  if (scene==='hideout'&&!s.film.lostBag)return [point?.label||'Kira · Garage am Kanalhof',next?use:point?.detail||'Geh zum grünen Tisch.','hideout'];
   if (scene === 'shelter') return ['Versteck · Kanalstrasse 10',s.interior?'Geh nach draussen':s.stars?'Verlier die Streife und such das Lager.':s.money<4?'Folge dem Weg zum Lager':'Folge der Route oder ruf ein Taxi zum Kanalhof'];
   if (scene === 'home' && s.interior) return ['Marktgasse 17',s.interior!==HOME_ID?'Geh nach draussen und folge der Route':s.unit==='lobby'?'Rechts am Empfang „Zu mir“ wählen':'Geh zur Wohnung 101 im ersten Stock'];
   if (scene === 'profession') return [next?.id==='film:profession'?'Beruf wählen':'Zur Wohnung 101',next?.id==='film:profession'?use:'Geh in deine Wohnung an der Marktgasse 17','profession'];
@@ -139,12 +143,13 @@ function lesson(s, next, actor, objective, point) {
     if(point)return [point.label,next?use:point.detail,'evade'];
     if(s.film.cover===3)return ['Funk läuft · Bleib hier','Sobald die Streife ausrückt, sinkt die Fahndung schneller.'];
     if(s.interior)return ['Bleib im Haus',s.film.sawPatrol?'Warte, bis die Sterne verschwinden. Dann zu Kira.':'Die Streife kommt. Bleib ausser Sicht.'];
-    if(s.police.hidden)return ['Ausser Sicht · '+s.police.hidden,'Bleib in Deckung oder geh zur Werkstatt West.'];
-    return ['Häng die Streife ab','Sichtkontakt verlängert die Suche. Versteck dich im Gebüsch oder in der Werkstatt.'];
+    if(s.police.hidden)return ['Ausser Sicht · '+s.police.hidden,'Geh zu Kira an den Kanalhof.'];
+    return ['Zum Kanalhof','Folge dem Weg zur Garage. Kira wartet am grünen Tisch.','evade'];
   }
   if (scene === 'dealer' && s.interior===HOME_ID) return ['Zum Schwarzmarkt',s.unit==='lobby'?'Nimm den Ausgang auf die Strasse':s.unit?.startsWith('stairs:')?'Geh zum Empfang':'Geh durch die Tür ins Treppenhaus'];
   if (scene === 'dealer' && !s.interior && age < 15) return ['Nachtmarkt', fine ? 'M für die Karte · P für das Taxi' : 'Folge der Route oder ruf über das Handy ein Taxi'];
-  if (scene==='pay') {
+  if (scene==='pay'&&!deferRentGuide(s)) {
+    if(s.film.rentCancelled)return ['Abrechnung lesen',next?use:s.interior===HOME_ID?'Küchentisch · Wohnung 101':'Marktgasse 17 · Keine Zahlung nötig','pay'];
     if(s.money<180)return ['Noch $'+(180-s.money)+' für die Miete','Verdiene Geld bei Sofia oder unter Missionen'];
     if(s.interior===HOME_ID){
       if(s.unit==='suite:1:1')return ['Miete überweisen',next?use:'Neben dem Handy liegt die Rechnung','pay'];
@@ -152,8 +157,8 @@ function lesson(s, next, actor, objective, point) {
     }
     return ['Miete überweisen',s.interior?'Geh nach draussen und zurück zur Marktgasse 17':'Folge der Route nach Hause · Marktgasse 17'];
   }
-  if (scene==='end' && s.film.chosen==='care')
-    return ['Wohnung gesichert · $180 bezahlt','Karriere → Maras B-Seite · '+s.careers.history.family.length+'/3 Kapitel'];
+  if (scene==='end' && s.film.chosen==='care'&&!deferRentGuide(s))
+    return [s.film.rentCancelled?'Miete ausgesetzt · $0':'Wohnung gesichert · $180 bezahlt','Karriere → Maras B-Seite · '+s.careers.history.family.length+'/3 Kapitel'];
   if(s.inCar&&s.leaning&&!s.stars)return ['Am Seitenfenster',fine?'Maus zum Zielen · R schiessen · Q zurück':'Rechts ziehen zum Zielen · Rot schiesst'];
   if (scene==='free' && s.aiming && ['pistol','sniper','compact','mg'].includes(s.life.item) && !s.stars && !s.life.history.length)
     return ['Ein Schuss löst Fahndung aus',fine?'R schiessen · 1 wegstecken':'Roter Knopf schiesst · Waffe antippen zum Wegstecken'];
@@ -219,7 +224,7 @@ export function updateHints(s, world, next, actor, objective, point, cue, inside
   const help = s.siteDamage?.pending?['Abriss in '+Math.max(0,Math.ceil(s.siteDamage.pending.until-s.time))+' s','Geh auf Abstand!'] :
     s.demoSelected&&!s.interior&&!s.inCar?['TNT ausgewählt','Eingang eines Büroturms suchen · Im Rucksack wegpacken'] :
     s.film.help || s.skateSession ? lesson(s,next,actor,objective,point) : null;
-  guide.hidden = !help || !!cue?.wide && cue.age < 2;
+  guide.hidden = !help || !!cue?.wide && cue.age < 2 || !!s.jail?.digging;
   if (!guide.hidden) paintHint(s,point,help);
   const post=!point&&objective?.post&&!s.interior&&!s.inCar&&distance(s,objective)<26&&
     !next?.id?.startsWith('activity:step:posttour')&&!s.aiming;
@@ -228,7 +233,13 @@ export function updateHints(s, world, next, actor, objective, point, cue, inside
     (!s.interior && next && objective && distance(s,objective) <= 6 ? objective : null);
   const ready = !post && next && (indoor?next.id===indoor.action:!point || next.id === 'film:' + s.film.scene);
   const small=innerWidth<610 || innerHeight<520;
-  const duplicate=ready&&(indoor||point&&(next.id==='film:bag'||small));
+  // The thumb button already shows both the takeover action and its count.
+  // On short screens the projected car marker could cover that very button.
+  const duplicate=Number.isFinite(s.film.collectingAt)||point?.fixed||next?.shelter||next?.id==='cell:file'||s.jail?.digging||
+    ready&&(indoor||next.radio||actor&&!get('local-use').hidden||next.id.startsWith('contract:')&&next.disabled||
+      next.prop?.auditorium||
+      point&&(s.unit==='bank'&&['unlocked','leave'].includes(s.film.scene)||s.unit==='vault')||
+      point&&(next.id==='film:bag'||small||s.aiming&&s.film.scene==='counter')||small&&next.id.startsWith('claim-'));
   marker.hidden = next?.id==='cell:library' || next?.id==='desk'&&!indoor || duplicate || (world.insertActive && !!s.moment?.tower) || s.film.scene==='raid' && s.aiming || !target || !Number.isFinite(target.z) || s.film.talking || s.film.keypad || (s.aiming && !point) || (actor && !point && !next?.id?.startsWith('claim-')) ||
     !!cue?.wide && cue.age < 1.6 || s.inCar || s.onTrain || s.ferry;
   if (!marker.hidden) {
@@ -237,7 +248,9 @@ export function updateHints(s, world, next, actor, objective, point, cue, inside
     label(marker.firstElementChild, ready ? (fine ? 'E · ' : '') + (data.detail || 'Aktion') : Math.ceil(distance(s,target)) + ' m');
     label(marker.lastElementChild, post?'Post · '+objective.name:data.label || data.name || 'Ziel');
     focusPicture(marker.lastElementChild,s,point,ready?next:null,indoor?.icon);
-    const height=post || next?.id.startsWith('claim-') || ['till','letter','dealer'].includes(s.film.scene) ? 2.24 : 1.45;
+    const entrance=ready&&!s.interior&&!point&&next.id.startsWith('enter-');
+    const height=entrance?worldHeight(s)+2.24:
+      post || next?.id.startsWith('claim-') || ['counter','till','letter','dealer'].includes(s.film.scene) ? 2.24 : 1.45;
     const smallPin=!!indoor||!ready && !!point && !guide.hidden && !tip.hidden && !!marker.lastElementChild.firstElementChild;
     marker.classList.toggle('pin',smallPin);
     if(smallPin)anchor(world,target,height,marker,82,38,!!indoor);
@@ -248,14 +261,34 @@ export function updateHints(s, world, next, actor, objective, point, cue, inside
       const x=parseFloat(marker.style.left),y=parseFloat(marker.style.top);
       const head=world.projectSpot(s,worldHeight(s)+1.54+s.jumpY);
       const hx=head.x*innerWidth,hy=head.y*innerHeight;
-      if((Math.abs(x-hx)<133 && y<hy+105 && y+83>hy-51) ||
+      if(entrance){
+        // Hold an entry label over its lintel. Leave only the thumb control
+        // if the door is behind the player or would cover the reticle.
+        const overHero=Math.abs(x-hx)<133;
+        const minY=innerHeight<520?79:135;
+        const top=Math.min(y,overHero?Math.floor(hy-128):y);
+        const timer=!get('vault-clock').hidden&&Math.abs(x-innerWidth*.5)<227;
+        if(marker.dataset.side||small||top<minY&&overHero&&hy<minY+122)
+          marker.hidden=true;
+        else marker.style.top='max('+Math.max(top,minY)+'px,calc(100% + '+(timer?60:10)+'px)'+
+          (timer?',calc(var(--top) + 148px)':'')+')';
+      }else if((Math.abs(x-hx)<133 && y<hy+105 && y+83>hy-51) ||
         (Math.abs(x-innerWidth/2)<120 && y>innerHeight*.29 && y<innerHeight*.81)) {
         const right=Math.max(hx,innerWidth*.5)+161;
         const left=Math.min(hx,innerWidth*.5)-161;
-        if(right<=innerWidth-106)marker.style.left=Math.round(right)+'px';
+        if(next.id.startsWith('aid:'))marker.hidden=true;
+        else if(right<=innerWidth-106)marker.style.left=Math.round(right)+'px';
         else if(left>=106)marker.style.left=Math.round(left)+'px';
         else marker.hidden=true;
       }
+    }
+    // The same action is available at the thumb. Do not put another live
+    // hit target over movement or the hotbar when the projection clips.
+    if(ready&&!marker.hidden&&!marker.disabled){
+      const x=parseFloat(marker.style.left), y=parseFloat(marker.style.top);
+      const fromActions=controls?.classList.contains('lefty')?x:innerWidth-x;
+      if(fromActions<(small?312:390)&&y>innerHeight-(small?260:337)||
+        innerWidth-fromActions<(small?202:246)&&y>innerHeight-(small?225:291))marker.hidden=true;
     }
   }
 }
