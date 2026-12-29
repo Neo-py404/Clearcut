@@ -1,0 +1,115 @@
+/* A diegetic handset for quick apps and the pocket arcade. */
+.status-strip { display:none; }
+.game:has(.game-menu[open]) .hud { visibility:hidden; }
+.game-menu[data-handset] {
+  max-width:calc(100vw - 24px);
+  margin:auto max(4vw,env(safe-area-inset-right)) auto auto; width:min(452px, 49vw); height:min(830px,93dvh);
+  max-height:94dvh; background:#142138; border:8px solid #080e19; border-radius:39px;
+  box-shadow: 0 0 0 1px #9db2c3,0 0 0 4px #273744, 0 0 0 5px #92aab5,0 23px 42px #02061866;
+}
+.game-menu[data-handset] :is(.phone-back,.menu-close) { flex:0 0 44px; }
+.game-menu[data-handset] .phone-bar h1 { min-width:0; overflow-wrap:anywhere; }
+.game-menu[data-handset] .dialog-return { font-size:min(.92rem,5.7vw,18px); padding-block:5px; min-height:44px; }
+.game-menu:is([data-kind="phone"],[data-kind="arcade"]) {
+  isolation:isolate;
+  background:linear-gradient(159deg,#252239,#13182b 58%,#12172c);
+  border-color:#0c111c;
+  box-shadow:0 0 0 1px #939da4,0 0 0 4px #35434b,0 0 0 5px #748b99,0 25px 45px #02061891;
+}
+.game-menu .phone-wallpaper {
+  position:absolute; inset:0; z-index:-1; pointer-events:none;
+  width:100%; height:100%; object-fit:cover; object-position:69% center;
+  opacity:.46; image-rendering:pixelated;
+}
+.game-menu[data-kind="phone"] .phone-place {
+  gap:5px; min-width:44px; max-width:58%; padding-inline:9px; border-radius:14px;
+  font-size:.84rem; color:var(--game-accent); background:#0a1028d9;
+}
+.phone-place > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.game-menu .phone-place .icon { width:18px; height:18px; }
+@media(max-width:400px) {
+  .game-menu[data-kind="phone"] .phone-bar { gap:6px; padding-inline:10px; }
+  .game-menu[data-kind="phone"] .phone-place { font-size:.78rem; padding-inline:6px; }
+}
+@media(max-width:430px) {
+  .phone-place .phone-gap { display:none; }
+  .game-menu[data-kind="phone"] .phone-bar #menu-heading { font-size:1.24rem; }
+}
+@media(max-width:339px) {
+  .game-menu .phone-place .icon { display:none; }
+}
+.game-menu[data-handset]::backdrop {
+  background:linear-gradient(90deg,#0e152634,#0a11285c 44%, #10112c99);
+}
+.game-menu[data-handset] .status-strip {
+  min-height:31px; display:flex; flex-shrink:0; align-items:center; justify-content:space-between; padding:4px 23px 0; font-size:.81em; font-weight:850; color:#f8faff;
+}
+.status-strip i { width:78px; height:21px; border-radius:100px; background:#090d15; box-shadow:inset 0 0 3px #000; position:relative; }
+.status-strip i::after { content:''; position:absolute; background:#1d2847; width:9px; height:9px; border-radius:100%; right:9px; top:6px; }
+.game-menu:has(.status-strip:not([hidden])) .phone-bar { padding:9px 17px; }
+.game-menu[data-kind="phone"] .phone-bar { border:0; padding-block:5px; }
+.game-menu[data-kind="phone"] .phone-bar h1 { color:#fff2df; font-size:1.7rem; }
+.game-menu[data-kind="phone"] #menu-body { padding:6px 13px 9px; flex:1; }
+.game-menu[data-kind="phone"] .phone-intro {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:7px 8px;
+  align-items:center; margin-bottom:10px; background:#151b2bdc; padding:10px;
+  border:1px solid #afbec556; border-radius:15px; font-size:.78rem;
+}
+.phone-account { display:flex; gap:3px 9px; flex-wrap:wrap; align-items:baseline; min-width:0; }
+.phone-wordmark { color:#ffd299; font:900 .78rem/1.1 ui-monospace,monospace; white-space:nowrap; letter-spacing:.08em; }
+.game-menu[data-kind="phone"] .phone-intro strong { color:#fff0de; font-size:.77rem; }
+.phone-day { justify-self:end; color:#c5cbd8; }
+.game-menu[data-kind="phone"] .phone-intro button { gap:6px; border:1px solid #9ab4c939; min-height:44px; justify-content:center; background:#222a41; padding:5px; color:#f4ecdd; font-size:.81rem; }
+.game-menu[data-kind="phone"] .phone-intro button.prize { color:#ffdb9c; border-color:#ffdb9c96; }
+canvas.pocket-logo { width:48px; height:48px; flex:none; pointer-events:none; image-rendering:pixelated; }
+.phone-intro .pocket-logo { width:24px; height:24px; }
+.game-menu[data-kind="phone"] .app-grid {
+  grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px 2px; background:#11162b91;
+  border:1px solid #bfc8de38; border-radius:15px; padding:4px 2px;
+}
+.game-menu[data-kind="phone"] .app-grid .game-button {
+  min-height:68px; min-width:0; padding:3px 1px 4px; font-size:.71rem; line-height:1.1;
+  color:#fff2e2; text-shadow:0 1px 2px #040b21; font-weight:750; gap:2px; border:0; background:transparent; border-radius:8px;
+}
+.game-menu[data-kind="phone"] .app-grid .game-button span { max-width:100%; overflow-wrap:anywhere; }
+.game-menu[data-kind="phone"] .app-grid .game-button[data-app="arcade"] { color:#fae2ff; background:#8e50ad31; }
+.game-menu[data-kind="phone"] .app-grid .game-button[data-app="save"] {
+  grid-column:1/-1; flex-direction:row; gap:7px; min-height:46px; margin:1px 2px 0;
+  border-radius:7px; border-top:1px solid #bfc8de38; background:#212840aa;
+}
+.game-menu[data-kind="phone"] .app-grid [data-app="save"] .pocket-logo { width:24px; height:24px; }
+.game-menu[data-kind="phone"] .app-grid .game-button:hover { background:#ffffff1d; }
+.game-menu[data-kind="phone"] .app-grid .game-button:focus-visible { outline:2px solid #ffe0a7; outline-offset:-2px; }
+.game-menu:is([data-kind="phone"],[data-kind="arcade"],[data-kind="profession"],[data-kind="radio"],[data-kind="missions"])::after { content:""; display:block; flex-shrink:0; height:4px; width:103px; margin:8px auto 9px; border-radius:4px; background:#f6f7ff; }
+.game-menu[data-kind="sidegames"],.game-menu[data-kind="sideplay"] { width:min(900px,94vw); max-height:93dvh; }
+.match-tools { display:flex; gap:6px; flex-wrap:wrap; flex-shrink:0; justify-content:end; }
+.game-menu .match-tools .game-button { min-height:44px; }
+#menu[data-kind="discover"] .rail-stop .match-tools { flex-flow:row nowrap; align-items:center; gap:5px; }
+#menu[data-kind="discover"] .rail-route { min-width:44px; width:44px; padding:0; justify-content:center; }
+.web-address { border-radius:13px; background:#0b1227; text-align:center; padding:9px; color:#a4d3fc; }
+@media(min-width:920px) {
+  .game-menu[data-kind="phone"] .app-grid { grid-template-columns:repeat(5,minmax(0,1fr)); }
+}
+@media(max-width:820px) {
+  .game-menu[data-handset] { width:min(425px,70vw); margin-right:4vw; }
+}
+@media(max-width:630px) {
+  .game-menu[data-handset] {
+    margin: max(75px, calc(env(safe-area-inset-top) + 62px)) auto 12px; max-height:calc(100dvh - 104px); width:min(425px,93vw);
+  }
+  .game-menu[data-kind="phone"] .app-grid .game-button { font-size:.67rem; min-height:56px; }
+  .app-grid .pocket-logo { width:38px; height:38px; }
+  .match-tools { flex-direction:column; }
+}
+@media(max-width:340px) {
+  .game-menu[data-kind="phone"] #menu-body { padding-inline:8px; }
+}
+@media(max-height:520px) {
+  .game-menu .phone-bar { padding-block:4px; }
+  .game-menu[data-kind="phone"] .app-grid { grid-template-columns:repeat(4,1fr); }
+  .game-menu[data-kind="phone"] .app-grid .game-button { font-size:.68rem; }
+}
+.game-menu[data-kind="lift"] { max-width:min(385px,95vw); max-height:min(650px,86dvh); }
+.lift-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; padding:6px; }
+.lift-grid button { min-height:48px; min-width:42px; justify-content:center; color:var(--mint); font-size:1rem; padding:4px; }
+.lift-grid button[disabled] { background:#ffd276; color:#151831; opacity:1; }

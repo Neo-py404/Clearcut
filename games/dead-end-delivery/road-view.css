@@ -1,0 +1,61 @@
+#rear-view { transform:translateX(-50%); position:absolute; top:max(125px,calc(env(safe-area-inset-top) + 114px)); left:50%; width:clamp(205px,28vw,338px); aspect-ratio:3.68; box-sizing:content-box; pointer-events:none; box-shadow:0 0 0 5px #17202b,0 0 0 6px #99aab9,0 8px 11px #0006; z-index:1; }
+#rear-view::after { content:''; position:absolute; inset:0; background:linear-gradient(158deg,#cbeeff29,transparent 48%,#06223830); box-shadow:inset 0 -6px 8px #08182b30; }
+#car-target { position:absolute; top:calc(50% + 37px); left:50%; transform:translateX(-50%); padding:6px 10px 9px; background:#0f1729e8; color:#f6faff; min-width:126px; border-radius:7px; text-align:center; font-size:.83rem; pointer-events:none; z-index:1; }
+#car-target span { display:block; margin-top:5px; background:linear-gradient(to right,var(--vehicle-tint,#66e2ba) var(--health),#475069 var(--health)); height:5px; border-radius:2px; }
+#car-target.danger { --vehicle-tint:#ff714f; }
+#road-tools { gap:7px; display:flex; flex-wrap:wrap; justify-content:flex-end; }
+#road-tools .game-button { min-height:44px; padding:6px 12px; }
+#road-tools svg { width:22px; height:18px; stroke:currentColor; stroke-width:1.7; fill:none; }
+#road-tools .game-button[aria-pressed=true] { background:#8ef0d8; color:#132332; border-color:#bbffef; }
+#travel.damaged { color:#ffb1a1; }
+@media(min-width:781px) and (min-height:531px){
+  .hud.at-wheel .messages { width:min(36vw,490px); left:calc(50% - 48px); }
+  .hud.at-wheel:has(.lefty) .messages { left:calc(50% + 48px); }
+}
+@media(max-width:750px) {
+  #rear-view { width:min(53vw,244px); top:max(137px,calc(env(safe-area-inset-top) + 128px)); left:57%; }
+  #road-tools .game-button { min-width:44px; padding:5px 9px; }
+  #mirror-toggle span { display:none; }
+}
+/* Narrow screens reserve the band below the reticle for subtitles. Keep
+   the target between the dispatch alert and the centre of the view. */
+@media(max-width:750px) and (orientation:portrait) {
+  #car-target {top:auto;bottom:calc(50% + 21px);padding:4px 9px 6px;font-size:.79rem}
+}
+@media(max-height:490px) {
+  #rear-view { width:180px; top:68px; }
+  #road-tools { gap:4px; }
+}
+
+/* Reuse the pixel-art HUD at driving speed. Numbers remain legible without colour. */
+#travel {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 11px; font-variant-numeric:tabular-nums;
+  font-size:.84rem; background:#0c1429ed; max-width:100%; box-sizing:border-box;
+}
+#travel-name { color:#a4c4df; font-size:.78rem; }
+#travel-speed { font-size:1.08rem; line-height:1; font-weight:900; }
+#travel .travel-speed,#travel-altitude { white-space:nowrap; }
+.travel-gauge { display:grid; grid-template-columns:20px auto; column-gap:4px; align-items:center; color:#f5f8ff; }
+.travel-gauge .work-icon { width:20px; height:20px; grid-row:1/3; image-rendering:pixelated; }
+.travel-gauge > span {
+  position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap;
+}
+.travel-gauge > b { font-size:.78rem; line-height:1.14; }
+.travel-gauge::after {
+  content:''; grid-column:2; height:3px; min-width:31px; border-radius:6px; margin-top:2px;
+  background:linear-gradient(to right,var(--colour,#70e3bb) var(--remaining),#43526c var(--remaining));
+}
+#travel-fuel { --colour:#ffcc63; }
+#travel .travel-gauge.critical { --colour:#ff6a4c; color:#ffac96; }
+@media(max-width:950px),(max-height:540px) {
+  #travel { gap:3px 8px; padding:5px 7px; font-size:.74rem; }
+  #travel-name { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+  .travel-gauge { grid-template-columns:17px auto; column-gap:2px; }
+  .travel-gauge .work-icon { width:17px; height:17px; }
+  .travel-gauge > b { font-size:.71rem; }
+  .travel-gauge::after { min-width:26px; }
+}
+@media(max-width:590px){
+  #travel { column-gap:5px; }
+  #travel .travel-speed { flex:1 0 100%; }
+}

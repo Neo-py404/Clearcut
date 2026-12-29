@@ -1,0 +1,97 @@
+#menu[data-kind="arcade"] {
+  background:
+    linear-gradient(178deg,#1c2137 13%,#12172bd1 71%),
+    repeating-linear-gradient(90deg,#738b9f30 0 1px,transparent 1px 14px),
+    repeating-linear-gradient(0deg,#738b9f30 0 1px,#151a2f 1px 14px);
+}
+#menu[data-kind="arcade"] .phone-bar {
+  gap:8px;
+  border-color:#858da345;
+}
+#menu[data-kind="arcade"] .phone-bar h1 {
+  color:#fff0df;
+  font-size:clamp(1.19rem,3.3vw,1.54rem);
+}
+#menu[data-kind="arcade"] #menu-body { flex:1; padding:12px; }
+.pocket-arcade { display:grid; gap:8px; min-width:0; outline:none; }
+.game-menu .pocket-cartridge {
+  width:100%; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:11px;
+  padding:10px; text-align:left; border:1px solid #a2d8d94d; border-radius:12px;
+  background:linear-gradient(115deg,#263b45,#1b2737); color:#f6f5e5;
+}
+.game-menu .pocket-cartridge + .pocket-cartridge { background:linear-gradient(115deg,#443126,#292636); border-color:#f2ca9b54; }
+.pocket-cartridge .pocket-logo { width:64px; height:64px; align-self:start; }
+.pocket-cartridge-copy { display:grid; gap:3px; }
+.pocket-cartridge-copy strong { font-size:1rem; }
+.pocket-cartridge-copy span { color:#e0e5ec; font-size:.79rem; line-height:1.27; }
+.pocket-cartridge-copy small { margin-top:2px; color:#ffda9f; font-weight:700; font-size:.73rem; }
+.pocket-chevron { color:#ffe0a5; font:700 1.45rem/1 ui-monospace,monospace; }
+.pocket-stats {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px;
+  padding:4px; border:1px solid #858da340; border-radius:10px; background:#141a2c;
+}
+.pocket-stats span { display:grid; gap:2px; text-align:center; font-size:.74rem; color:#d0d9e1; }
+.pocket-stats span + span { border-left:1px solid #858da34a; }
+.pocket-stats b { color:#ffdfae; font:800 1.03rem/1.16 ui-monospace,monospace; }
+.pocket-screen {
+  position:relative; overflow:hidden; border:3px solid #080e19; border-radius:11px;
+  background:#131b2a; box-shadow:0 0 0 1px #858da35c;
+}
+.pocket-signal {
+  display:grid; gap:12px; min-height:146px; align-content:center; padding:12px 17px;
+  background:repeating-linear-gradient(0deg,#132a33 0 3px,#162f35 3px 6px);
+}
+.pocket-meters {
+  height:12px; margin:0 4px;
+  background:linear-gradient(90deg,transparent 0 4%,#63b795 4% 49%,#76bd9d 49% 75%,#cead69 75% 86%,transparent 86%), #28474b;
+  mask-image:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 8px);
+}
+.pocket-lights { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.pocket-lantern {
+  display:grid; place-content:center; height:42px; color:#a8c6c7; background:#10242a;
+  font:900 1.19rem/1 ui-monospace,monospace; border:2px solid #3b6563; border-radius:4px;
+}
+.pocket-lantern[data-lit="yes"] {
+  color:#102720; background:#abfac4; border-color:#e2ffd7;
+  box-shadow:0 0 14px #96ffc46b,inset 0 -5px #61c98f;
+}
+.pocket-lantern[data-lit="bad"] { color:#381b29; background:#ff989a; border-color:#ffc7b8; box-shadow:inset 0 -5px #db6475; }
+.pocket-code { text-align:center; color:#bff4cf; font:800 .9rem/1.15 ui-monospace,monospace; min-height:1.1em; }
+canvas.pocket-course { display:block; width:100%; height:auto; aspect-ratio:216/116; touch-action:pan-y; image-rendering:pixelated; }
+.pocket-screen .pocket-shield {
+  margin:0; padding:4px 7px; position:absolute; top:5px; left:5px;
+  border-radius:4px; background:#181d33ee; color:#ffadaf; font:800 .77rem/1 ui-monospace,monospace;
+}
+.pocket-arcade .pocket-feedback {
+  display:grid; align-content:center; min-height:2.75rem; margin:0; padding:5px 9px; border-radius:7px;
+  color:#e3edf1; background:#171e30; font-weight:650; font-size:.81rem; line-height:1.3;
+}
+.pocket-feedback[data-mood="good"] { color:#c9ffde; background:#1d3a3d; }
+.pocket-feedback[data-mood="bad"] { color:#ffdad5; background:#462b3b; }
+.pocket-controls { display:grid; grid-auto-columns:minmax(0,1fr); grid-auto-flow:column; gap:6px; }
+.game-menu .pocket-controls .pocket-key {
+  justify-content:center; min-width:0; min-height:44px; padding-inline:3px; background:#27334b;
+  border:1px solid #879bbf67; color:#fff1dc; font-weight:800;
+}
+.game-menu .pocket-controls .pocket-key[aria-pressed="true"] { border-color:#adf6cc; color:#c9ffde; background:#294b4d; }
+.game-menu .pocket-controls .pocket-key:disabled { opacity:.57; }
+.game-menu .pocket-start {
+  min-height:44px; justify-content:center; color:#1c1930; background:#ffda9a; border-color:#fff0c6; font-weight:850;
+}
+.game-menu .pocket-start[hidden] { display:none; }
+.game-menu .pocket-arcade button:focus-visible { outline:2px solid #ffdba5; outline-offset:2px; }
+.game-menu .pocket-arcade .pocket-start:focus-visible { outline-offset:-4px; outline-color:#50314a; }
+@media(max-width:400px) {
+  #menu[data-kind="arcade"] #menu-body { padding:9px; }
+  .pocket-cartridge .pocket-logo { width:48px; height:48px; }
+}
+@media(max-height:630px) {
+  .pocket-arcade { gap:6px; }
+  .pocket-signal { min-height:116px; gap:8px; padding-block:8px; }
+  .pocket-lantern { height:35px; }
+}
+@media(max-height:520px) and (min-width:631px) {
+  .pocket-arcade[data-track] { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); align-items:start; }
+  .pocket-screen { grid-row:1 / span 4; }
+  .pocket-signal { min-height:155px; padding-inline:7px; }
+}

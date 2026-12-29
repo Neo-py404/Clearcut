@@ -1,0 +1,117 @@
+/* The receiver is confined to the phone. Its scale and needle are static. */
+.wave-app {
+  --wave-paint: #9fb9d1;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.wave-app [data-station="kai"] { --wave-paint: #ffd080; }
+.wave-app [data-station="nacht"] { --wave-paint: #c2abff; }
+.wave-app [data-station="pixel"] { --wave-paint: #ff997f; }
+.wave-app [data-station="licht"] { --wave-paint: #7bedca; }
+.wave-tabs, .wave-volume {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wave-tabs { margin: 0 0 16px; }
+.wave-tabs .game-button, .wave-volume .game-button {
+  min-height: 44px;
+  flex: 1 1 auto;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  box-shadow: none;
+}
+.wave-tabs [aria-pressed="true"], .wave-volume [aria-pressed="true"] {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: #112339;
+}
+.wave-deck {
+  display: grid;
+  gap: 3px;
+  border: 1px solid #92b5cb59;
+  border-radius: 18px;
+  padding: 15px 16px 17px;
+  background: radial-gradient(120% 140% at 15% -30%, #284454, transparent), #0c1422;
+  box-shadow: inset 0 0 0 4px #090f1c85;
+}
+.wave-readout, .wave-scale {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 5px;
+}
+.wave-readout {
+  color: var(--wave-paint);
+  font-weight: 750;
+  font-size: clamp(1rem, 5cqw, 1.4rem);
+  letter-spacing: -0.018em;
+}
+.wave-readout strong, .wave-scale, .wave-preset small, .wave-quiz > small {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.wave-readout strong { font-size: clamp(1.1rem, 6cqw, 1.7rem); }
+.wave-dial {
+  position: relative;
+  height: 27px;
+  margin-top: 8px;
+  border-bottom: 1px solid #b5cbe866;
+  background: repeating-linear-gradient(90deg, #d1e4f5ca 0 1px, transparent 1px 100%) left bottom / 10% 97% repeat-x,
+    repeating-linear-gradient(90deg, #bad5ff94 0 1px, transparent 1px 100%) left bottom / 2% 39% repeat-x;
+}
+.wave-dial::before {
+  content: "";
+  position: absolute;
+  inset: -2px auto -1px var(--needle);
+  width: 3px;
+  border-radius: 3px;
+  background: var(--wave-paint);
+  box-shadow: 0 0 8px var(--wave-paint);
+}
+.wave-scale, .wave-deck small, .wave-presets .wave-preset span {
+  color: #bfcee0;
+  font-size: 0.86rem;
+}
+.wave-scale { font-size: 0.75rem; }
+.wave-track { font-size: 1.07rem; margin-top: 6px; }
+.wave-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 13px 0;
+}
+.wave-presets .wave-preset {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 85px;
+  padding: 11px 13px;
+  text-align: left;
+  background: #ffffff06;
+  border: 1px solid #b6c7e044;
+  box-shadow: none;
+}
+.wave-presets .wave-preset[aria-pressed="true"] {
+  border-color: var(--wave-paint);
+  box-shadow: inset 3px 0 var(--wave-paint);
+  background: #ffffff0f;
+}
+.wave-preset small { color: var(--wave-paint); font-size: 0.82rem; }
+.wave-preset strong { color: #fff6e8; font-size: 1.03rem; line-height: 1.15; }
+.wave-volume .wave-off { color: #ffb299; }
+.wave-quiz {
+  padding: 15px;
+  margin: 12px 0 5px;
+  display: grid;
+  gap: 8px;
+  border-radius: 16px;
+  background: #171f32;
+  border: 1px solid #84dfcb55;
+}
+.wave-quiz > small { color: var(--mint); font-weight: 700; }
+.wave-quiz > strong { font-size: 1.08rem; margin-bottom: 4px; }
+.wave-quiz .game-button { min-height: 44px; justify-content: flex-start; text-align: left; }
+@container (max-width: 268px) {
+  .wave-presets { grid-template-columns: minmax(0, 1fr); }
+  .wave-readout { flex-wrap: wrap; }
+}

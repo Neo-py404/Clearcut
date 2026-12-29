@@ -1,0 +1,225 @@
+// Deterministic close combat. Body positions use the same metres as the stage.
+// A strike commits to its direction before contact. A sidestep can actually miss it.
+const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
+const roles={
+  street:{hp:80,range:1.28,speed:1.8,pattern:['jab','hook','kick','jab','kick']},
+  police:{hp:98,range:1.43,speed:2.1,pattern:['kick','jab','hook','jab','jab']},
+  prison:{hp:116,range:1.36,speed:1.95,pattern:['hook','kick','hook','jab','hook']}
+};
+const levels={
+  easy:{hp:-14,power:.78,tempo:1.22,gap:.66},
+  normal:{hp:0,power:1,tempo:1,gap:.45},
+  hard:{hp:18,power:1.16,tempo:.86,gap:.31}
+};
+const moves={
+  jab:   {wind:.12,tell:.52,recovery:.25,reach:1.33,step:.29,cost:10,power:10},
+  cross: {wind:.13,recovery:.27,reach:1.43,step:.35,cost:11,power:13},
+  hook:  {wind:.27,tell:.75,recovery:.46,reach:1.44,step:.42,cost:26,power:19},
+  kick:  {wind:.26,tell:.68,recovery:.46,reach:1.73,step:.31,cost:24,power:17},
+  sweep: {wind:.3,recovery:.49,reach:1.81,step:.44,cost:30,power:26}
+};
+const body=(x,hp)=>({x,z:0,hp,max:hp,move:'',age:0,wind:0,duration:0,
+  stagger:0,guard:false,guardTime:0,velocity:0,stride:0,walking:0,chain:0,chainTime:0,
+  dx:-Math.sign(x),dz:0});
+const styles={
+  pressure:{speed:2.17,range:1.21,pattern:['jab','jab','kick','hook']},
+  heavy:{hp:94,speed:1.66,pattern:['hook','jab','kick','hook']},
+  quick:{hp:74,speed:2.33,range:1.4,pattern:['kick','jab','jab','hook']},
+  patient:{hp:88,speed:1.61,range:1.39,pattern:['jab','kick','hook','kick']}
+};
+export function createDuel({kind,difficulty,style}={}){
+  const role=kind==='street'&&styles[style]?{...roles.street,...styles[style]}:roles[kind]||roles.street;
+  const level=levels[difficulty]||levels.normal;
+  return {role,level,hero:body(-1.18,100),rival:body(1.18,role.hp+level.hp),
+    time:0,lag:0,freeze:0,energy:100,charge:0,counter:0,guardLock:0,
+    queued:null,events:[],turn:0,delay:.98,defend:0,resolve:0,fall:0,outcome:null};
+}
+export function queueDuel(s,key){
+  if(!s.outcome&&['jab','hook','kick','dodge'].includes(key))
+    s.queued={key,until:s.time+.195};
+}
+export function duelResult(s){
+  return {won:s.outcome==='won',fled:!s.outcome,damage:100-s.hero.hp};
+}
+export function warning(s){
+  const r=s.rival;
+  return r.move&&r.age<r.wind?{move:r.move,left:r.wind-r.age,ratio:r.age/r.wind}:null;
+}
+function stop(a){
+  a.move='';a.age=a.duration=a.wind=0;
+}
+function commit(a,b,move,tempo=0){
+  const spec=moves[move],distance=Math.hypot(b.x-a.x,b.z-a.z);
+  a.dx=(b.x-a.x)/distance;a.dz=(b.z-a.z)/distance;
+  a.move=move;a.age=0;a.guard=false;
+  a.wind=tempo?spec.tell*tempo:spec.wind;
+  a.duration=a.wind+spec.recovery+(tempo?.18:0);
+}
+function walk(a,x,z,dt){
+  a.x+=x*dt;a.z+=z*dt;
+  a.walking=Math.min(1,Math.hypot(x,z));
+  a.stride+=Math.hypot(x,z)*dt*5;
+}
+function heroControl(s,input,dt){
+  const {hero:a,rival:b}=s;
+  if(s.queued?.until<s.time)s.queued=null;
+  if(a.stagger||a.move)return;
+  let x=input.x||0,z=input.z||0;
+  const length=Math.max(1,Math.hypot(x,z));
+  x/=length;z/=length;
+  const key=s.queued?.key;
+  if(key){
+    s.queued=null;
+    const move=key==='jab'&&a.chain===1?'cross':key==='kick'&&a.chain>=2?'sweep':key;
+    const cost=key==='dodge'?15:moves[move].cost;
+    if(s.energy>=cost){
+      s.energy-=cost;s.charge=.35;
+      if(key==='dodge'){
+        a.move='dodge';a.duration=.46;a.guard=false;a.age=0;
+        a.dx=x||z?x:-.46;a.dz=x||z?z:0;
+      }else{
+        commit(a,b,move);
+        s.events.push({type:'swing',move});
+      }
+      return;
+    }
+    s.events.push({type:'tired'});
+  }
+  if(input.guard&&!s.guardLock){
+    if(!a.guard)a.guardTime=0;
+    a.guard=true;a.guardTime+=dt;
+  }else a.guard=false;
+  const velocity=a.guard?1.36:3.05;
+  walk(a,x*velocity,z*velocity,dt);
+}
+function rivalControl(s,dt){
+  const {hero:a,rival:b,role,level}=s;
+  if(b.stagger||b.move)return;
+  const d=Math.hypot(a.x-b.x,a.z-b.z);
+  b.guard=s.defend>0&&s.resolve<3;
+  if(!b.guard&&!s.delay&&d<=role.range+.17){
+    const move=role.pattern[s.turn++%role.pattern.length];
+    commit(b,a,move,level.tempo);
+    s.events.push({type:'tell',move});
+    s.delay=b.duration+level.gap;
+    return;
+  }
+  const speed=d>role.range+.04?role.speed:d<role.range-.15&&b.guard?-.85:0;
+  walk(b,(a.x-b.x)*speed/d,(a.z-b.z)*speed/d,dt);
+}
+function interrupt(a,seconds){
+  stop(a);a.stagger=seconds;a.guard=false;a.chain=0;
+}
+function contact(s,a,b){
+  const hero=a===s.hero,move=a.move,spec=moves[move];
+  if(!hero)s.resolve=0;
+  const x=b.x-a.x,z=b.z-a.z;
+  const misses=Math.hypot(x,z)>spec.reach+.025||Math.abs(a.dx*z-a.dz*x)>.56;
+  const evaded=b.move==='dodge'&&b.age<.34;
+  if(misses||evaded){
+    if(!hero&&(evaded||b.move==='dodge'||Math.abs(z)>.6)){
+      s.counter=.68;s.events.push({type:'dodge',hero:true});
+    }else s.events.push({type:'miss',hero});
+    a.chain=0;
+    return;
+  }
+  if(!hero&&b.guard&&b.guardTime<.19){
+    interrupt(a,.72);s.counter=.85;
+    s.energy=Math.min(100,s.energy+18);
+    s.events.push({type:'parry',hero:true,move});s.freeze=.065;
+    return;
+  }
+  const heavy=['hook','sweep','kick'].includes(move);
+  const counter=hero&&s.counter>0;
+  const broken=b.guard&&(move==='hook'||counter||move==='sweep');
+  if(b.guard&&!broken){
+    a.chain=0;
+    if(!hero){
+      s.energy=Math.max(0,s.energy-(heavy?21:12));s.charge=.32;
+      if(!s.energy){s.guardLock=.65;interrupt(b,.35);}
+    }
+    b.velocity=hero?1.7:-1.7;
+    s.events.push({type:'block',hero,move});s.freeze=.044;
+    return;
+  }
+  const damage=Math.round(spec.power*(hero?1:s.level.power)*(counter?1.6:broken?.72:1));
+  b.hp=Math.max(0,b.hp-damage);
+  a.chain++;a.chainTime=.86;
+  if(hero){
+    s.counter=0;
+    // After two consecutive hits the rival covers up. A hook or a chained
+    // kick can still break through, but repeated jabs stop working.
+    s.resolve++;
+    s.defend=s.resolve===2?.77:0;
+    s.delay=s.resolve>=3?0:Math.max(s.delay,.3);
+  }else{
+    s.counter=0;
+    if(broken)s.guardLock=.38;
+  }
+  // After the third interruption the opponent commits to a return strike.
+  // It still costs HP and can be parried, sidestepped or ended by a knockout.
+  if(!hero||s.resolve<=3||!b.hp){
+    interrupt(b,heavy?.33:.21);
+    b.velocity=(hero?1:-1)*(heavy?4.5:2.7);
+  }
+  s.events.push({type:'hit',hero,move,damage,counter,broken,chain:a.chain});
+  s.freeze=heavy?.086:.054;
+  if(!b.hp){
+    s.outcome=hero?'won':'lost';s.freeze=.13;s.queued=null;
+  }
+}
+function animate(s,a,b,dt){
+  a.walking=0;
+  a.stagger=Math.max(0,a.stagger-dt);
+  a.x+=a.velocity*dt;a.velocity*=Math.exp(-10*dt);
+  a.chainTime=Math.max(0,a.chainTime-dt);
+  if(!a.chainTime)a.chain=0;
+  if(!a.move)return;
+  a.age+=dt;
+  if(a.move==='dodge'){
+    const velocity=Math.max(0,1-a.age/.33)*6.5;
+    walk(a,a.dx*velocity,a.dz*velocity,dt);
+  }else if(a.age<=a.wind){
+    const step=Math.min(a.wind,.17);
+    if(a.age>a.wind-step&&Math.hypot(a.x-b.x,a.z-b.z)>1.07){
+      const velocity=moves[a.move].step/step;
+      a.x+=a.dx*velocity*dt;a.z+=a.dz*velocity*dt;
+    }
+  }else if(a.age-dt<=a.wind)contact(s,a,b);
+  if(a.age>=a.duration)stop(a);
+}
+function bounds(a,b){
+  a.z=clamp(a.z,-1.6,1.6);b.z=clamp(b.z,-1.6,1.6);
+  a.x=clamp(a.x,-3.6,3.6);b.x=clamp(b.x,-3.6,3.6);
+  // Keep a readable screen side even when the fighters sidestep one another.
+  const width=Math.max(.57,Math.sqrt(Math.max(0,.94**2-(b.z-a.z)**2)));
+  if(b.x-a.x<width){
+    a.x=clamp((a.x+b.x-width)*.5,-3.6,3.6-width);b.x=a.x+width;
+  }
+}
+const tick=1/120;
+function step(s,input){
+  if(s.freeze>0){s.freeze-=tick;return;}
+  const {hero:a,rival:b}=s;
+  s.time+=tick;
+  if(s.outcome){
+    s.fall+=tick;
+    const loser=a.hp?b:a;
+    loser.x+=loser.velocity*tick;loser.velocity*=.94;
+    return;
+  }
+  for(const k of ['charge','delay','counter','defend','guardLock'])s[k]=Math.max(0,s[k]-tick);
+  if(!s.charge)s.energy=Math.min(100,s.energy+tick*(a.guard?7:18.5));
+  animate(s,a,b,tick);
+  if(!s.outcome)animate(s,b,a,tick);
+  if(s.outcome)return;
+  bounds(a,b);
+  heroControl(s,input,tick);rivalControl(s,tick);
+  bounds(a,b);
+}
+export function advanceDuel(s,dt,input={}){
+  s.events.length=0;
+  s.lag+=clamp(dt,0,.1);
+  while(s.lag>=tick){s.lag-=tick;step(s,input);}
+  return s.events;
+}

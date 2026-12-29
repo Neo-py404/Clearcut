@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100e20">
+  <title>Sieben Dollar – Flucht aus Westkai</title>
+  <meta name="description" content="Sieben Dollar in der Tasche, 180 Dollar Miete offen. Knack mit Milo den Tresor der Stadtbank, entkomm über die A7 und finde deinen Weg durch zwei Hafenstädte.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Sieben Dollar – Flucht aus Westkai">
+  <meta property="og:description" content="Sieben Dollar in der Tasche, 180 Dollar Miete offen. Knack mit Milo den Tresor der Stadtbank, entkomm über die A7 und finde deinen Weg durch zwei Hafenstädte.">
+  <meta property="og:image" content="https://jeremyleungfotos-commits.github.io/sieben-dollar/games/dead-end-delivery/assets/sieben-dollar.png">
+  <meta property="og:image:width" content="1585">
+  <meta property="og:image:height" content="992">
+  <meta property="og:image:alt" content="Milo blickt über den Hafen von Westkai und die Brücke nach Inver.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://jeremyleungfotos-commits.github.io/sieben-dollar/">
+  <link rel="icon" href="./games/dead-end-delivery/assets/sieben-dollar.svg" type="image/svg+xml">
+  <style>
+    * { box-sizing:border-box; }
+    :root { color-scheme:dark; font-family:system-ui,sans-serif; background:#100e20; color:#fff2d5; }
+    body {
+      margin:0; min-height:100vh; min-height:100svh; display:grid; place-items:center;
+      padding:max(20px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));
+      background:radial-gradient(ellipse at 23% 43%,#391734 0%,transparent 58%),
+        radial-gradient(ellipse at 78% 24%,#202443,transparent 55%),#0c0e1d;
+    }
+    main { width:min(100%,1112px,calc(155svh - 355px)); min-width:min(100%,560px); }
+    .poster { position:relative; margin:0; box-shadow:0 14px 64px #050714a6; }
+    .poster img { display:block; width:100%; height:auto; outline:1px solid #ffe5c329; outline-offset:-1px; }
+    .poster::after {
+      content:""; position:absolute; left:0; bottom:0; height:4px; width:100%;
+      background:linear-gradient(to right,#ffbf58 0 7%,#fa705c 7% 10%,#bc3856 10% 12%,#372544 12%);
+    }
+    .launch { display:flex; position:relative; align-items:center; justify-content:space-between; gap:22px; padding-block:clamp(16px,3.3vh,32px) 0; }
+    .city { margin:0 0 7px; letter-spacing:.15em; font:800 clamp(11px,1.2vw,14px)/1.35 ui-monospace,monospace; color:#ffbd62; }
+    .city i { display:inline-block; width:7px; height:7px; margin:0 .8em .08em; background:#ee5b57; }
+    h1 { font-size:clamp(1.25rem,2.2vw,1.85rem); line-height:1.15; letter-spacing:-.025em; margin:0; text-wrap:balance; }
+    p { max-width:62ch; margin:7px 0 0; color:#c7c7d9; line-height:1.45; font-size:clamp(.91rem,1.33vw,1.04rem); text-wrap:pretty; }
+    a { color:inherit; }
+    .play {
+      display:inline-flex; gap:18px; align-items:center; justify-content:center; flex:none; text-decoration:none;
+      min-height:58px; padding:12px clamp(18px,2.4vw,36px); background:#ffbd59; color:#1c1120; font-size:1.08rem; font-weight:850;
+      box-shadow:inset 0 3px #ffdc8b,0 5px #c63f39,0 9px #09081d; text-shadow:0 1px #ffdf80;
+    }
+    .play svg { width:17px; height:21px; }
+    .play:hover { background:#ffce70; }
+    .play:active { transform:translateY(3px); box-shadow:inset 0 3px #ffdc8b,0 2px #c63f39; }
+    a:focus-visible { outline:3px solid #77f1cf; outline-offset:7px; }
+    footer { margin-top:22px; display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 18px; color:#adacc7; font-size:.82rem; }
+    footer a { padding-block:8px; text-underline-offset:.25em; }
+    footer a:hover { color:#fff2d5; }
+    @media (max-width:700px) and (orientation:portrait) {
+      body { padding-inline:0; }
+      .launch,footer { padding-inline: max(20px,6vw); }
+      .launch { align-items:stretch; flex-direction:column; padding-top:24px; gap:21px; }
+      h1 { font-size:clamp(1.25rem,6vw,1.8rem); }
+      p { font-size:1rem; }
+      .play { width:100%; min-height:56px; }
+    }
+    @media (max-width:360px) and (max-height:640px) {
+      body { padding-block:8px; }
+      .launch { padding-top:15px; gap:15px; }
+      footer { margin-top:14px; }
+    }
+    @media (max-height:650px) and (orientation:landscape), (min-aspect-ratio: 19/10) and (min-width:1060px) {
+      main { width:min(100%,1470px); display:grid; grid-template-columns:minmax(0,1.75fr) minmax(238px,1fr); gap:0 clamp(18px,3.4vw,48px); align-items:center; }
+      .poster { grid-row:1/3; }
+      .poster img { max-height:calc(100svh - 42px); object-fit:contain; }
+      .launch { align-self:end; align-items:stretch; flex-direction:column; gap:16px; padding:0; }
+      .play { min-height:48px; }
+      footer { align-self:start; margin-top:16px; font-size:.75rem; }
+    }
+    @media (prefers-reduced-motion:no-preference) {
+      .launch { animation:rise .38s ease-out both; }
+      @keyframes rise { from { opacity:0; transform:translateY(8px); } }
+    }
+  </style>
+</head>
+<body>
+  <main aria-label="Sieben Dollar – Flucht aus Westkai">
+    <figure class="poster">
+      <img src="./games/dead-end-delivery/assets/sieben-dollar.png" alt="Sieben Dollar – Flucht aus Westkai. Milo über dem Hafen von Westkai." width="1585" height="992" fetchpriority="high">
+    </figure>
+    <div class="launch">
+      <div>
+        <p class="city">WESTKAI<i aria-hidden="true"></i>OPEN WORLD</p>
+        <h1>Sieben Dollar. 180 Dollar Miete.</h1>
+        <p>Milo hat einen Plan, die Stadtbank einen Tresor. Knack den Code und flieh nach Inver. Auf der A7 wartet schon die Polizei.</p>
+      </div>
+      <a class="play" href="./games/dead-end-delivery/index.html">
+        <svg aria-hidden="true" viewBox="0 0 8 10" fill="currentColor" shape-rendering="crispEdges"><path d="M0 0h2v1h2v1h1v1h2v1h1v2H7v1H5v1H4v1H2v1H0Z"/></svg>
+        Spiel starten
+      </a>
+    </div>
+    <footer>
+      <span>Mit Touch oder Tastatur · Zwei Storyvarianten</span>
+      <a href="https://github.com/jeremyleungfotos-commits/sieben-dollar/blob/main/CREDITS.md">Musik &amp; Mitwirkende</a>
+    </footer>
+  </main>
+</body>
+</html>

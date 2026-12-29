@@ -1,0 +1,105 @@
+.rosa-stitch {
+  width: min(100%, 550px);
+  margin: auto;
+  color: #fff4dc;
+  text-align: center;
+  font-size: .96rem;
+  line-height: 1.35;
+}
+.rosa-stitch p { margin: 0 auto; max-width: 44ch; }
+.rosa-stitch .stitch-board {
+  display: grid;
+  grid-template-columns: 1fr repeat(3, 2fr) 1fr;
+  grid-template-rows: repeat(3, 1fr);
+  align-items: center;
+  width: min(100%, 450px, max(252px, 63dvh));
+  aspect-ratio: 4 / 3;
+  margin: 13px auto;
+  counter-reset: scrap;
+  background: radial-gradient(ellipse, #35233f 12%, transparent 69%);
+}
+.rosa-stitch button {
+  color: inherit;
+  touch-action: manipulation;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  font: inherit;
+  font-weight: 700;
+}
+.rosa-stitch .stitch-anchor svg { display: block; width: 100%; }
+.rosa-stitch .stitch-scrap {
+  --fabric: #863e58;
+  --pattern: radial-gradient(circle, #ffe2ad30 1.5px, transparent 2px);
+  position: relative;
+  counter-increment: scrap;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 9%;
+  background: var(--pattern) center / 15px 15px,
+    repeating-linear-gradient(90deg, #0001 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(#fff1 0 1px, transparent 1px 3px), var(--fabric);
+  box-shadow: inset 0 0 0 1px #171128, inset 2px 3px 3px #ffffff30, inset -3px -4px 5px #0003;
+}
+.rosa-stitch .stitch-scrap:is([data-tile="1"], [data-tile="5"], [data-tile="6"]) {
+  --fabric: #20616a;
+  --pattern: repeating-linear-gradient(45deg, #d3f0db20 0 3px, transparent 3px 10.6px);
+}
+.rosa-stitch .stitch-scrap:is([data-tile="2"], [data-tile="3"], [data-tile="7"]) {
+  --fabric: #514077;
+  --pattern: conic-gradient(#d9c1ff1c 25%, transparent 0 50%, #d9c1ff1c 0 75%, transparent 0);
+}
+.rosa-stitch .stitch-scrap::before {
+  content: '';
+  position: absolute;
+  inset: 6%;
+  border: 1.5px dashed #ffebc780;
+  border-radius: 6%;
+}
+.rosa-stitch .stitch-scrap::after {
+  content: counter(scrap);
+  position: absolute;
+  top: 9%;
+  left: 10%;
+  font-size: .77rem;
+  line-height: 1;
+  text-shadow: 0 1px 2px #241632;
+}
+.rosa-stitch .stitch-scrap svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  pointer-events: none;
+}
+.rosa-stitch .stitch-shadow { stroke: #20112b; stroke-width: 14; }
+.rosa-stitch .stitch-cord { stroke: #c3a5a3; stroke-width: 9; }
+.rosa-stitch .stitch-silk { stroke: #ffede2; stroke-width: 3; stroke-dasharray: 6 4; }
+.rosa-stitch .is-sewn .stitch-cord { stroke: #ffbe39; stroke-width: 12; }
+.rosa-stitch .is-sewn .stitch-silk { stroke: #fff9b6; stroke-width: 5; }
+.rosa-stitch .is-suggested::before { border: 3px solid #ffdf69; }
+.rosa-stitch button:focus-visible { z-index: 1; outline: 3px solid #9bfacf; outline-offset: 1px; }
+.rosa-stitch button:active { filter: brightness(1.25); }
+.rosa-stitch .stitch-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: min(100%, 340px);
+  margin: 0 auto 7px;
+}
+.rosa-stitch .stitch-count { font-variant-numeric: tabular-nums; color: #ffe088; }
+.rosa-stitch .stitch-hint {
+  background: #453958;
+  border: 1px solid #a892b0;
+  border-radius: 14px;
+  min-width: 88px;
+  min-height: 44px;
+}
+.rosa-stitch .stitch-message { min-height: 2.7em; color: #e6d9ed; font-size: .89rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .rosa-stitch .stitch-scrap svg { transition: transform .16s ease-out; }
+}

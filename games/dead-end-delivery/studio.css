@@ -1,0 +1,199 @@
+/* Widescreen chapter films keep the study exit and controls available. */
+#story-film:not([hidden]) {
+  position:absolute; inset:0; z-index:12; background:#080a14;
+  display:grid; place-items:center; overflow:hidden; color:#fff8e9;
+}
+#story-film:not([hidden]) ~ .hud {visibility:hidden}
+.game:has(#story-film:not([hidden])) .study-return {z-index:14}
+#story-film video {width:100%;height:100%;object-fit:contain;min-height:0}
+#story-film canvas {width:100%;height:100%;object-fit:contain;min-height:0;image-rendering:pixelated}
+#story-film:focus {outline:0}
+/* Keep the fall, impact and approach of the overhead camera unobstructed. */
+#hud #recovery:not([hidden]) {
+  justify-content:flex-end;
+  padding:0 5vw max(7dvh,env(safe-area-inset-bottom));
+  gap:clamp(5px,1.2dvh,12px);
+  background:linear-gradient(180deg,#18112a3d,transparent 31% 55%,#11091bb5 79%,#0c081b 100%);
+}
+#hud #recovery strong {font-size:clamp(25px,min(5.6vw,7.4dvh),65px)}
+#hud #recovery-detail {font-variant-numeric:tabular-nums}
+#hud #recovery :is(strong,span):empty {display:none}
+@media(max-height:490px) {
+  #hud #recovery-event {font-size:11px}
+  #hud #recovery-detail {max-width:none;font-size:13px}
+  #hud #recovery .recovery-line {margin-top:1px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #story-film:not([hidden]) {animation:film-in .19s ease-out}
+  @keyframes film-in {from {opacity:.36} to {opacity:1}}
+}
+#story-film div {
+  position:absolute; right:var(--side); top:var(--top);
+  display:flex;gap:8px;align-items:center;
+}
+#story-film h2,#story-film p {
+  position:absolute;text-align:center;max-width:92vw;margin:0; text-shadow:0 2px 5px #03081a;
+}
+#story-film h2 {
+  top:max(7%,calc(var(--top) + 55px));color:#ffd886;
+  font:700 clamp(13px,1.4vw,20px)/1.4 ui-monospace,monospace;
+  padding:.4em .8em;background:#0b1023cf;letter-spacing:.055em;
+}
+#story-film p {
+  bottom:max(6%,env(safe-area-inset-bottom));padding:.48em .82em;
+  font-weight:650;line-height:1.42;font-size:clamp(17px,2.1vw,32px);
+  background:#080c1fe6;border-radius:5px;
+}
+.spoken-key {color:#ffd276;font-weight:850}
+@media (max-width:540px) {
+  #story-film h2 {top:23%;font-size:12px}
+  #story-film p {bottom:18%}
+  #story-film div {gap:3px}
+  #story-film button {font-size:12px;padding:4px 7px}
+  .game:has(#story-film:not([hidden])) .study-return {font-size:12px;padding:4px 7px}
+}
+@media (max-height:490px) {
+  #story-film h2 {top:var(--top);font-size:11px}
+  #story-film p {font-size:16px;bottom:3%}
+  #story-film button {font-size:12px}
+}
+@media(max-height:490px) and (max-width:640px) {#story-film h2{display:none}}
+#mouse-view[aria-pressed=true] {background:#ffe192;color:#121428}
+@media (hover:hover) and (pointer:fine) {
+  .mouse-play .move-group {opacity:.32;transition:opacity .2s}
+  .mouse-play .move-group:hover {opacity:1}
+  .locked-mouse .move-group {visibility:hidden}
+}
+@media(max-width:1160px){#mouse-view span{display:none}}
+@media(max-width:590px){.quick-actions{gap:3px}.quick-actions #mouse-view{min-width:38px;padding:4px}}
+/* Westkai canvas satchel. One slot per item type, no scaled vector glyphs. */
+#game #menu[data-kind=inventory] {
+  --pack-edge:#45577b;
+  width:min(628px,94vw);height:auto;max-height:min(86dvh,790px);margin:auto;
+  border:4px solid #10172b;border-radius:7px;
+  box-shadow:inset 0 3px #63789a,inset 0 -4px #273751,0 0 0 2px #8091ab,0 10px #080f22;
+  background:#273653;color:#fff6de;
+}
+#menu[data-kind=inventory]::backdrop {background:#090c20b3}
+#menu[data-kind=inventory] .phone-bar {padding:13px 18px;background:#1a243c;border-bottom:3px solid #10192e}
+#menu[data-kind=inventory] .status-strip {display:none}
+#menu[data-kind=inventory] :is(h1,.pack-line) {font-family:ui-monospace,Consolas,monospace;font-weight:850}
+#menu[data-kind=inventory] h1 {font-size:clamp(20px,2.35vw,27px);letter-spacing:.03em}
+#menu[data-kind=inventory] .game-button {border-radius:5px}
+#menu[data-kind=inventory] #menu-body {padding:14px 18px 20px}
+.pack-line {display:flex;align-items:center;justify-content:space-between;color:#c1d6ef;margin-bottom:9px}
+.pack-line b {text-transform:uppercase;font-size:.84rem;letter-spacing:.085em}
+.pack-line span {color:#81f9cd}
+.pack-grid {display:grid;grid-template-columns:repeat(6,1fr);gap:5px;padding:6px;background:#10192e;border-radius:4px}
+.pack-slot,#game .hud #belt .game-button {
+  position:relative;display:grid;place-items:center;
+  min-width:0;padding:0;border:0;
+  border-radius:3px;aspect-ratio:1;
+  color:#fff8e7;background:#3b5073;
+  box-shadow:inset 3px 3px #5e7793,inset -3px -3px #263551;
+}
+button.pack-slot {cursor:pointer;touch-action:manipulation}
+.pack-slot.empty {background:#202e49;box-shadow:inset 3px 3px #182139,inset -2px -2px #3a4c69}
+.pack-slot .gear-art {width:min(94%,74px);height:auto;pointer-events:none}
+.pack-slot span,#game .hud #belt span {
+  position:absolute;right:5px;bottom:3px;
+  font:bold clamp(13px,1.85vw,18px)/1 ui-monospace,Consolas,monospace;
+  text-shadow:2px 2px #10152c,-1px -1px #10152c,1px -1px #10152c,-1px 1px #10152c;
+}
+.pack-slot.equipped::before {
+  position:absolute;content:"";width:9px;height:9px;top:6px;left:6px;
+  background:#75ffd2;box-shadow:2px 2px #112d3b;
+}
+.pack-slot:hover {background:#4a658d}
+.pack-slot:focus-visible {outline:3px solid white;outline-offset:1px;z-index:1}
+.pack-slot[aria-pressed=true],#game .hud #belt button[aria-pressed=true] {
+  box-shadow:inset 0 0 0 3px #ffcb64,inset 0 0 0 5px #7d5724;
+  background:#484457;
+}
+.pack-inspect {display:flex;align-items:center;gap:10px;background:#17223b;border-left:4px solid #ffcb64;padding:10px 12px;margin:12px 0;min-height:82px}
+.pack-inspect > div {flex:1;min-width:0;overflow-wrap:anywhere}
+.pack-inspect strong {color:#ffda86}
+.pack-inspect p {color:#d5e1f7;margin:4px 0 0;font-size:.86rem;line-height:1.3}
+.pack-inspect button {flex-shrink:0}
+.pack-inspect .pack-actions {flex:0 0 auto;display:grid;gap:4px}
+#game .hud #belt {position:relative;flex-wrap:nowrap;gap:3px;width:max-content;max-width:unset;padding:4px;background:#0a1024ed;border:1px solid #607491;border-radius:5px}
+#game .hud #belt:not(:has(button:not([hidden]))) {display:none}
+#game .hud #belt .game-button {width:clamp(44px,5vw,52px);min-height:44px;touch-action:manipulation;background-color:#293951}
+#game .hud #belt .gear-art {width:84%;height:auto;pointer-events:none}
+#game .hud #belt .depleted .gear-art {opacity:.38}
+#game .hud #belt span {font-size:14px}
+#game .hud #belt #ammo span {display:none}
+#game .hud #belt button:hover {filter:brightness(1.23)}
+#game .hud #belt button[aria-keyshortcuts]::before {content:attr(aria-keyshortcuts);position:absolute;top:3px;left:5px;color:#eaf5ff;text-shadow:1px 1px #0a1024;font:700 11px monospace}
+#game .hud #belt:has(#quick-use:not([hidden])) {padding-top:51px}
+#game .hud #belt #quick-held {
+  position:absolute;top:7px;bottom:auto;left:9px;max-width:calc(100% - 140px);height:38px;
+  display:flex;align-items:center;color:#d2e7f5;text-align:left;font-size:.73rem;line-height:1.2;
+  pointer-events:none;
+}
+#game .hud #belt #quick-use {
+  position:absolute;top:4px;right:4px;
+  width:max-content;min-width:98px;min-height:44px;padding:6px 12px;aspect-ratio:auto;
+  color:#fff4d9;background:#283748;border:1px solid #ffcb64;border-radius:4px;
+  box-shadow:inset 0 -2px #131b2b;font-size:.85rem;font-weight:750;
+}
+#game .hud #belt .game-button:focus-visible {outline:2px solid #fff;outline-offset:2px;z-index:1}
+@media (max-width:520px) {
+  #menu[data-kind=inventory] #menu-body {padding:10px 8px 15px}
+  .pack-grid {gap:3px;padding:4px}
+  .pack-inspect{padding:9px;gap:6px}
+  .pack-inspect .gear-art{display:none}
+  .pack-inspect .game-button{font-size:13px;padding:6px 9px}
+  .pack-inspect p {font-size:12px}
+  .pack-inspect .pack-actions{max-width:55%}
+  #game .hud #belt {max-width:min(75vw,245px);flex-wrap:wrap}
+}
+@media(max-width:370px) and (orientation:portrait) {
+  /* Five 44px slots break into two rows. Keep both inside the thumb zone
+     instead of wrapping a single slot across the analogue stick. */
+  #game .hud #belt {max-width:150px}
+  #game .hud #belt:has(#quick-use:not([hidden])) {padding-top:52px}
+  #game .hud #belt #quick-held {display:none}
+  #game .hud #belt #quick-use {max-width:138px; padding:4px 8px}
+}
+@media(max-height:550px) {
+  #game #menu[data-kind=inventory]{width:min(96vw,686px);max-height:calc(100dvh - 64px)}
+  #menu[data-kind=inventory] .phone-bar {padding-block:4px}
+  #menu[data-kind=inventory] #menu-body {padding-top:6px}
+  .pack{display:grid;grid-template-columns:1.35fr 1fr;gap:6px 12px}
+  .pack-line{grid-column:1/-1;margin:0}
+  .pack-inspect{flex-direction:column;align-items:start;margin:0;padding:8px;gap:4px}
+  .pack-inspect .gear-art{display:none}
+  .pack-inspect button{width:100%}
+  .pack-inspect .pack-actions{width:100%}
+}
+#menu .pack-inspect canvas.gear-art {width:64px;height:56px}
+#menu .pack-grid canvas.gear-art {width:min(94%,74px);height:auto}
+@media(max-width:520px),(max-height:550px) {#menu .pack-inspect canvas.gear-art{display:none}}
+#walk-signal { margin:0; padding:6px 10px; border-radius:8px; font:.85rem/1.3 system-ui,sans-serif; font-weight:750; color:#c0ffdd; background:#123a36ed; pointer-events:none }
+#walk-signal.red { color:#ffe1e4; background:#7e1932f7 }
+#walk-signal::before { content:""; display:inline-block; width:.65em; height:.65em; background:currentColor; border-radius:50%; margin-right:.45em }
+#chase { z-index:10; position:relative; pointer-events:none; font-variant-numeric:tabular-nums }
+@media(max-width:580px) { #walk-signal {max-width:50vw; font-size:.74rem} }
+.story-reel {margin:8px 0 12px;padding:0 13px;border:1px solid #ffffff24;background:#10182b;border-radius:10px}
+.story-reel summary {font-weight:750;padding:13px 0;cursor:pointer;color:var(--mint)}
+.story-reel[open] {padding-bottom:8px}
+.story-reel .list-row {font-size:.92rem}
+
+/* The action continues under the film. Its bounds are measured against the
+   current left-handed controls, radar and accessibility insets. */
+#cutaway {
+  position:absolute; left:var(--side); pointer-events:none;
+  background:#0e1426f7; color:#fff9e8; border:1px solid #a6cad168;
+  border-radius:10px; overflow:hidden; box-shadow:0 6px 20px #060b2166;
+  font-size:13px; line-height:1.18; text-align:left;
+}
+#cutaway video {display:block; width:100%; aspect-ratio:9/4; object-fit:contain}
+#cutaway b, #cutaway span {display:block; padding:5px 9px; font-weight:750}
+#cutaway b {text-transform:uppercase; font-size:11px; letter-spacing:.095em; color:#8dffda}
+#cutaway b::before {content:'▶'; font-size:.82em; padding-right:7px}
+#cutaway span {overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){
+  #cutaway:not([hidden]) {animation:aside-in 125ms ease-out}
+}
+@keyframes aside-in {from {opacity:0; transform:translateX(-4px)} to {opacity:1; transform:none}}

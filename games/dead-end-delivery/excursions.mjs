@@ -1,0 +1,312 @@
+import { trainAt, trainStops, trainPeriod } from './island.mjs';
+import { cut } from './moments.mjs';
+import { cabAction, driveTrain, enterCab, leaveTrain } from './transit.mjs';
+import { contractRailStop,arriveForWork } from './profession.mjs';
+import { portals, placeInside, fieldPoints as sites, roomLayout, bookShelf } from './premises.mjs';
+
+export const museumPieces = [
+  ['Der blaue Splitter', 'Die Adern im Berg klingen beim Berühren. Finde die Kristallhöhle und die alte Kupfermine.'],
+  ['Ein Modell für alle', 'Die Stadt im Massstab 1:500 hat bezahlbare Wohnungen. Im Massstab 1:1 arbeiten wir noch daran.'],
+  ['Wirbel aus Glas', 'Beim Bau des Tunnels fanden die Arbeiter dieses Gebilde. Niemand vermisst den Kronleuchter im Rathaus.'],
+  ['Die Gezeitenmaschine', 'Sie lief dreissig Jahre minutengenau. Dann wechselte jemand die Batterie.'],
+  ['Der letzte Schlepper', 'Der Schlepper Pina zog 1974 ein ganzes Kino in den Hafen. Das Publikum blieb bis zum Abspann an Bord.']
+];
+const sector = kind => kind === 'outfall' ? 'sewer' : kind;
+
+export function relics(room) {
+  if (!room) return [];
+  if (room.kind === 'museum') return room.fixtures.filter(f => f.tag?.startsWith('exhibit'))
+    .map((p,i) => ({ ...p, title: museumPieces[i][0] }));
+  return (sites[sector(room.kind)] || []).map(([x,z,title]) => ({ x,z,title }));
+}
+
+const distance = (s,p) => Math.hypot(s.x-p.x,s.z-p.z);
+function nearest(s, group) {
+  let best, d = 3.45;
+  for (const item of group) {
+    const n = distance(s,item);
+    if (n < d) { best = item; d = n; }
+  }
+  return best;
+}
+export function transitAction(s) {
+  if (s.onTrain) {
+    const t = trainAt(s.time + (s.railOffset || 0));
+    const exit = trainStops.find(p=>p.id===s.railExit);
+    return t.stop ? { id:'rail:off',label:'Aussteigen',detail:t.stop.title,alternate:cabAction(s,t.stop) } :
+      { id:'rail:request', label:s.stopRequested ? 'Halt gewählt' : 'Nächster Halt', disabled:s.stopRequested,
+        detail:t.next.title + ' · ' + (s.cab ? Math.round(s.speed*3.6)+' km/h' : Math.ceil(t.remaining) + ' s')+
+          (exit && exit!==t.next ? ' · Ausstieg '+exit.title : '') };
+  }
+  if (s.inCar || s.interior || s.onRoof || s.jumpAge || s.swimming || s.climb || s.seat) return null;
+  const pad = nearest(s, trainStops);
+  if (pad) {
+    const t = trainAt(s.time + (s.railOffset || 0));
+    const wait = t.stop?.id !== pad.id;
+    return { id: wait ? 'rail:wait' : 'rail:on', label: wait ? 'Zug rufen' : 'Zug nehmen',
+      detail: s.stars ? 'Fahndung aktiv' : 'Fahrgast · '+pad.title, disabled: !!s.stars, pad, x:pad.x, z:pad.z,
+      alternate:cabAction(s,pad) };
+  }
+  const p = nearest(s,portals);
+  return p ? { id:'passage:' + p.id, label: p.id === 'cave' || p.id === 'mine' ? 'Betreten' : 'Hinabsteigen',detail:p.name,x:p.x,z:p.z } : null;
+}
+
+function notify(s,text,speaker = '') {
+  s.events.push({ type: speaker ? 'subtitle':'notification', speaker,text });
+}
+const railLandmarks={
+  'rail-central':'Am Nordbahnhof geht es mit der Linie 8 weiter in die Stadt.',
+  'rail-pass':'Am Pass zweigt der Weg zur Kristallhöhle ab.',
+  'rail-forest':'Hinter dem Tannenwald liegt die alte Bergbauregion.',
+  'rail-copper':'Früher fuhr das Kupfer aus der Mine mit dieser Bahn zum Hafen.',
+  'rail-terminal':'Beim Flughafen Süd stehen die Flugzeuge hinter der Landebahn.',
+  'rail-harbour':'Am Westkai kannst du den Frachtschiffen zusehen.'
+};
+const scenicNotes={
+  'rail-central':'An den Gleisen beginnt der Nordboulevard. Von dort führt die Buslinie in die Seegärten.',
+  'rail-pass':'Oben am Schiefergrat liegt die Villa Morgenrot. Vom Pass führt ein Weg weiter zu den Häusern.',
+  'rail-forest':'Zwischen den Tannen stehen die Chalets von Waldheim. Hol dir dort einen Stempel für dein Inselheft.',
+  'rail-copper':'Unter dem Kupfertal liegt das alte Schichtbuch. Der letzte Eintrag wartet noch in der Mine.',
+  'rail-terminal':'Die lange Gerade hinter dem Terminal ist die Startbahn. Am Flughafen kannst du selbst fliegen lernen.',
+  'rail-harbour':'Die Kräne markieren den Industriehafen. Schau im Museum nach dem Modell des Schleppers Pina.'
+};
+
+export function trainStep(s, canExit,input={},duration=0) {
+  if (!s.onTrain) return;
+  driveTrain(s,input,duration);
+  const t = trainAt(s.time + (s.railOffset || 0));
+  if(duration>0 && !t.stop && !s.cab && !s.stopRequested && s.lastAnnouncement!==t.next.id){
+    s.lastAnnouncement=t.next.id;
+    s.guideAt=s.time+Math.max(4,t.remaining*.48);
+    s.events.push({type:'subtitle',speaker:'Inselbahn',text:'Nächster Halt '+t.next.title+'. '+railLandmarks[t.next.id]});
+  }
+  if(duration>0 && !t.stop && !s.cab && s.railGuide && s.time>=s.guideAt && t.remaining>3) {
+    s.guideAt=Infinity;
+    s.events.push({type:'subtitle',speaker:'Inselführung',text:scenicNotes[t.next.id]});
+  }
+  if(duration>0 && t.stop && s.lastAnnouncement===t.stop.id){
+    s.lastAnnouncement=null;
+    notify(s,t.stop.title+' · Umstieg auf Velo oder Motorrad am Bahnsteig.','Inselbahn');
+  }
+  if (t.stop && (s.stopRequested || !s.cab && s.railExit===t.stop.id)) {
+    const p = t.stop;
+    const offsets = [[0,0],[1,0],[0,1],[-1,0],[0,-1],[2,0],[-2,0],[0,2],[0,-2],[3,0],[-3,0]];
+    const landing = offsets.find(([dx,dz]) => canExit(p.x+dx,p.z+dz));
+    if (landing) {
+      const onward=s.railExit===p.id && s.railAfter;
+      arriveForWork(s,p);
+      if(onward && !s.journal.waypoint && distance(p,onward)>5)s.journal.waypoint=onward;
+      Object.assign(s,{ onTrain:false, stopRequested:false, x:p.x+landing[0], z:p.z+landing[1],
+        heading:p.heading || 0, speed:0, railY:0, swimming:false });
+      leaveTrain(s);
+      if (s.boardedAt !== p.id) {
+        cut(s,'platform');
+        s.life.trips++;
+        if (!s.life.finds[p.id]) {
+          s.life.finds[p.id] = 1;
+          s.money += 6;
+          notify(s,p.title + ' · Neuer Bahnhofsstempel · +$6');
+        }
+      }
+      return;
+    }
+  }
+  Object.assign(s,{x:t.x,z:t.z,heading:t.heading,speed:t.speed*(s.cab?s.cabRate:1),railY:t.y+0.58,swimming:false});
+}
+export function useTransit(s,a,canExit) {
+  if (a.id.startsWith('passage:')) {
+    const id = a.id.slice(8);
+    placeInside(s,id,id);
+    const description = id === 'cave' ? 'Bring die drei Kristalle von tief nach hoch zum Klingen.' :
+      id === 'mine' ? 'Suche das Schichtbuch, die Laterne und die Medaille.' :
+        'Dreh alle drei Ventile auf. Am Ende des Gangs kommst du auf der anderen Seite der Stadt raus.';
+    notify(s,description,'Inselpass');
+  } else if (a.id === 'rail:off' || a.id === 'rail:request') {
+    s.railExit = null;
+    s.railAfter = null;
+    s.stopRequested = true;
+    trainStep(s,canExit);
+  } else {
+    if (!a.pad || s.stars) return;
+    const cab=a.id==='rail:cab';
+    if (a.id === 'rail:wait' || cab && !s.onTrain && trainAt(s.time+s.railOffset).stop!==a.pad) {
+      // Advance only the railway and local clock to the next scheduled train.
+      // Job timers and physics keep running on active play time.
+      const before = s.railOffset || 0;
+      const wait = (a.pad.at - ((s.time + before) % trainPeriod) + trainPeriod) % trainPeriod;
+      s.railOffset = before + wait + .1;
+      s.clockOffset += wait / 60;
+    }
+    if(cab && !enterCab(s,a.pad))return;
+    const workStop=!cab&&!s.railExit&&contractRailStop(s);
+    if(workStop&&workStop!==a.pad.id)s.railExit=workStop;
+    if(s.journal.waypoint?.id===a.pad.id)s.journal.waypoint=null;
+    Object.assign(s,{onTrain:true,boardedAt:a.pad.id,stopRequested:false,aiming:false,speed:0,jumpY:0,
+      transitAt:s.time,railClaim:null,lastAnnouncement:null,saveDue:true});
+    trainStep(s,canExit);
+    if(!cab){
+      const exit=trainStops.find(p=>p.id===s.railExit);
+      notify(s,exit?'Inselbahn · Geplanter Ausstieg '+exit.title+'.':'Inselbahn · Du kannst an jedem Bahnhof aussteigen. Haltewunsch mit der Aktionstaste.');
+    }
+  }
+}
+export function bookAction(s, room) {
+  const shelf = bookShelf(room);
+  if (!shelf || s.voyage.foundCase || s.aiming || s.jumpAge || s.seat) return null;
+  const { x, z } = shelf;
+  const d = distance(s, shelf);
+  if (d > 2.1 || (x-s.x)*Math.sin(s.heading) + (z-s.z)*Math.cos(s.heading) < .55*d) return null;
+  const age = s.time - s.bookAt;
+  if (age >= 0 && age < 12) return { id:'relic:case', label:'Geheimfach öffnen', x, z, disabled:age < .55 };
+  return { id:'relic:book', label:'Blaues Buch ziehen', x, z };
+}
+export function discoveryAction(s, room) {
+  if (!room) return null;
+  const type = sector(room.kind);
+  if (type === 'sewer' && s.z > 10) return {id:'relic:cross',label:'Leiter hoch',detail:room.kind === 'sewer' ? 'Hafen' : 'Markt',x:0,z:12};
+  if (!sites[type] && type !== 'museum') return null;
+  const points = relics(room), p = nearest(s,points);
+  if (!p || distance(s,p)>2.85) return null;
+  const i = points.indexOf(p), seen = s.life.finds[type + i];
+  return {id:'relic:' + i, label:type === 'museum' ? 'Ansehen' : type === 'sewer' ? 'Ventil drehen' :
+    type === 'cave' ? 'Anschlagen' : 'Untersuchen', detail:p.title + (seen ? ' ✓' : ''), x:p.x,z:p.z };
+}
+export function useDiscovery(s, a, room) {
+  if (a.id === 'relic:book' || a.id === 'relic:case') {
+    const offer = bookAction(s, room);
+    if (!offer || offer.id !== a.id || offer.disabled) return;
+    s.gesture = { pose:'repair', at:s.time, duration:.8 };
+    if (a.id === 'relic:book') {
+      s.bookAt = s.time;
+      cut(s,'book',a);
+      notify(s,'Klick. Hinter dem Buch ist ein kleines Fach.');
+    } else {
+      delete s.bookAt;
+      s.voyage.foundCase = true;
+      cut(s,'compartment',a,{priority:true});
+      s.saveDue = true;
+      notify(s,'Komet entdeckt. Den Gurt kannst du unter Handy › Lichtbrück › Komet anlegen.', 'Geheimfach');
+    }
+    return;
+  }
+  const type = sector(room.kind);
+  if (a.id === 'relic:cross') {
+    const p = portals.find(p => p.id === (room.kind === 'sewer' ? 'outfall' : 'sewer'));
+    Object.assign(s,{interior:null,unit:'',x:p.x,z:p.z-1,heading:Math.PI,speed:0,seat:null,aiming:false});
+    cut(s,'drain-exit');
+    notify(s,p.name + ' · Die Schuhe kannst du jetzt wegwerfen.');
+    return;
+  }
+  const n = +a.id.split(':')[1];
+  const points = relics(room), finds = s.life.finds;
+  if (!points[n]) return;
+  if (type === 'cave' && n && !finds[type + (n-1)]) {
+    notify(s,'Der Kristall schweigt. Versuch zuerst den tieferen Ton am Eingang.'); return;
+  }
+  if (type === 'museum') notify(s,museumPieces[n][1],museumPieces[n][0]);
+  const fresh=!finds[type+n];
+  s.lastDiscovery = { id: type, index: n, at: s.time };
+  finds[type + n] = 1;
+  const total = points.filter((_,i) => finds[type+i]).length;
+  if (total === points.length && !finds[type]) {
+    const reward = type === 'museum' ? 34 : 42;
+    finds[type] = 1; s.money += reward;
+    notify(s,'Inselpass · ' + room.name + ' vollständig · +$' + reward);
+  } else notify(s,points[n].title + ' · ' + total + '/' + points.length);
+  if (!finds.grand && ['museum','cave','mine','sewer'].every(id => finds[id])) {
+    finds.grand = 1; s.money += 90;
+    cut(s,'island-key',null,{priority:true});
+    notify(s,'Vier verborgene Orte · Inselschlüssel und $90 erhalten.');
+  }else if(fresh)cut(s,{museum:'museum',mine:'mine',cave:'cave',sewer:'valve'}[type],points[n]);
+}
+// Two clear lanes connect the counter and entrance. Stop for a player who
+// steps across the route, rather than sliding through them or the furniture.
+function shelterInBank(s,a) {
+  if(a.id==='banker') {
+    // Step backwards clear of the counter before crossing behind the desk.
+    const final = s.film.scene==='leave' || s.film.scene==='unlocked';
+    const t=final ? 1 : Math.min(1,Math.max(0,(s.time-s.film.since)/(s.film.pushed ? .5 : .95)));
+    a.z=a.homeZ+1.17*Math.min(1,t*2.25);
+    a.x=2.16*Math.max(0,t*2-1);
+    a.heading=Math.atan2(s.x-a.x,s.z-a.z);
+    a.pose=t<1 ? (s.film.pushed?'run':'walk') : 'talk';
+    a.speed=t<1?2.9:0;
+    return;
+  }
+  const client=a.id==='client';
+  const target=client?-5.57:1.48;
+  const elapsed=Math.max(0,Math.min(.15,s.time-(a.escapeAt??s.time)));
+  a.escapeAt=s.time;
+  const z=s.film.scene==='leave'?target:Math.max(target,a.z-elapsed*(client?3.9:3.35));
+  if(Math.hypot(s.x-a.x,s.z-z)>.76) a.z=z;
+  a.heading=a.z===target?0:Math.PI;
+  if(a.z===target || !elapsed) { a.pose='kneel'; a.speed=0; }
+  else { a.pose='run'; a.speed=3.5; }
+}
+
+export function specialActors(s) {
+  const visiting=s.interior==='b:-1:0:landmark' && (s.film.scene==='hideout' ||
+    (s.film.scene==='shelter' && s.cast?.type==='hideout'));
+  const type = visiting ? 'hideout' : s.unit;
+  s.customCast = ['clinic','bank','vault','service','hideout','cell','tunnel','night','museum','cave','mine','sewer','outfall'].includes(type);
+  if (!s.customCast || type === 'cell' || type === 'tunnel' || type==='service') return [];
+  const concert = type === 'clinic' && s.film.chosen === 'care' && s.film.scene === 'free';
+  if (s.cast?.type !== type || s.cast.concert !== concert) {
+    const actors = [];
+    function add(id, name, role, x, z, variant, pose, heading, y = 0.04) {
+      actors.push({id,name,role,x,z,y,heading,homeX:x,homeZ:z,variant,pose,kind:id === 'doctor' ? 'medic' : 'person',visible:true,adult:true,
+        interior:s.interior, emotion:'neutral',emotionAge:0,personality:'aufmerksam',storyActor:true});
+    }
+    if (type === 'clinic') {
+      if (concert) add('singer','Mara','Sängerin',-2.5,1.1,3,'read',Math.PI);
+      else add('patient','Elena','Patientin',2.15,2.9,3,'patient',Math.PI,.68);
+      add('doctor','Samira','Ärztin',-4.65, 4.94,7,'read',Math.PI);
+    }
+    if (type === 'bank') {
+      add('banker','Juri','Kassierer',0,2.73,3,'work',Math.PI);
+      add('client','Karla','Grafikerin',-3.8,.7,10,'read',0);
+      add('concierge','Tomás','Bankberater',6.2,4.47,8,'phone',Math.PI);
+      for(const a of actors)Object.assign(a,{storyActor:a.id==='banker',unit:'bank'});
+    }
+    if(type==='hideout') {
+      add('kira-garage','Kira','Mechanikerin',.55,1.37,6,'wave',Math.PI);
+      add('tob-garage','Tobi','Fahrer',-3.64,.3,1,'phone',1.24);
+    }
+    if (type === 'night') add('dealer','Nela','Händlerin',0,3.98,5,'work',Math.PI);
+    if (type === 'museum') add('guide','Astrid','Kuratorin',3.8,0,11,'wave',-Math.PI/2);
+    const fixtureFor = {patient:'hospital',doctor:'flowers',dealer:'nightshop',banker:'teller'};
+    for (const a of actors) if (fixtureFor[a.id]) {
+      a.reception=roomLayout(s.interior,s.unit)?.fixtures.find(f=>f.tag===fixtureFor[a.id])?.id;
+      a.initialPose=a.pose;
+    }
+    s.cast = {type, actors, concert};
+  }
+  for (const a of s.cast.actors) {
+    const afraid = ['till','fuse','unlocked','leave'].includes(s.film.scene) ||
+      (!s.film.bloodless && s.film.scene==='counter');
+    const down=s.down[a.id];
+    if(type==='bank'&&a.id==='banker'){
+      // Only the active hold-up has an alternate route past an absent teller.
+      a.storyActor=!(s.rating==='brutal'&&['counter','till','unlocked','fuse','leave'].includes(s.film.scene));
+      if(!a.storyActor&&s.film.juriDown&&!(down?.until>s.time)){
+        a.visible=false;
+        continue;
+      }
+      if(a.storyActor)a.visible=true;
+    }
+    if (down?.until > s.time) {
+      Object.assign(a,{pose:'down',x:down.x,z:down.z,injuredAt:down.injuredAt,visible:!down.transported});
+      continue;
+    }
+    if (a.pose === 'down') {a.pose = 'idle';a.visible=true;}
+    if (type === 'bank' && afraid) {
+      a.emotion = a.id === 'banker' ? 'afraid' : 'surprised';
+      a.emotionAge = s.time - s.film.since;
+      shelterInBank(s,a);
+    } else if (!(a.talkUntil > s.time || a.reactionUntil > s.time)) {
+      a.emotion='neutral';
+      if(a.initialPose) a.pose=a.initialPose;
+    }
+  }
+  return s.cast.actors;
+}

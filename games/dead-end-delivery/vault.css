@@ -1,0 +1,110 @@
+.vault-prompt, #vault-clock, #ride-lesson {
+  position:absolute;
+  z-index:8;
+  background:#101a2af5;
+  color:#fff;
+  border:1px solid #fff3;
+  box-shadow:0 8px 24px #09102159;
+  border-radius:16px;
+  padding:12px;
+  line-height:1.32;
+  font:600 .91rem/1.32 system-ui,sans-serif;
+}
+.vault-prompt {
+  display:grid;
+  gap:7px;
+  right:max(var(--side),8vw);
+  top:48%;
+  transform:translateY(-50%);
+  width:min(270px,42vw);
+  max-height:calc(100dvh - 32px);
+  pointer-events:auto;
+  touch-action:pan-y;
+  overflow:auto;
+}
+.vault-prompt b {color:#6de7c0}
+.vault-prompt .vault-code {display:block;letter-spacing:.15em;font:700 1.5rem/1.5 ui-monospace,monospace;color:#ffdc8d}
+.vault-speaker {display:flex;align-items:center;gap:10px}
+.vault-speaker canvas {width:31%;max-width:82px;image-rendering:pixelated;border-radius:7px}
+.vault-speaker canvas[hidden] {display:none}
+.vault-prompt small {font-size:.81rem;line-height:1.3;color:#dbe5ff}
+.vault-prompt:focus-visible,.vault-prompt button:focus-visible {outline:3px solid #ffdc8d;outline-offset:2px}
+.vault-prompt button {
+  min-height:44px;
+  font:inherit;
+  color:#fff;
+  background:#293956;
+  border:0;
+  border-radius:10px;
+  touch-action:manipulation;
+  cursor:pointer;
+}
+.vault-prompt button:active {background:#536385}
+.vault-options {display:grid;gap:6px}
+.vault-options .vault-close {background:transparent;border:1px solid #ffffff38}
+.vault-prompt .vault-charge {color:#ffd5c4;background:#70253a}
+.vault-keys[hidden] {display:none}
+.vault-prompt .vault-primary,.vault-keys button:last-child {background:#ffce75;color:#182439}
+#vault-pad {text-align:center;width:min(235px,80vw);right:50%;transform:translate(50%,-50%)}
+#vault-pad output {font:700 1.13rem/1.5 ui-monospace,monospace;color:#fff;white-space:pre;background:#070f1f;border-radius:7px}
+.vault-keys {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#vault-pad.ready {border-color:#ffab79;background:#271728f5}
+#vault-pad.ready output {color:#ffd295}
+#vault-pad.ready .vault-charge {background:#aa2842;color:white}
+@media (min-width:700px) {
+  #vault-pad.ready {right:max(var(--side),7vw);transform:translateY(-50%)}
+}
+#lesson.packing[hidden] {display:grid!important}
+#lesson.packing > :not(#vault-packing) {display:none}
+#vault-packing {max-width:100%}
+#vault-packing progress {display:block;width:100%;height:7px;margin-top:6px;accent-color:#61e9bf}
+#vault-clock,#ride-lesson {
+  top:max(calc(100% + 6px),calc(var(--top) + 94px));
+  left:50%;
+  transform:translateX(-50%);
+  font-variant-numeric:tabular-nums;
+  color:#ffd071;
+  border-radius:10px;
+  padding:8px 14px;
+  pointer-events:none;
+  text-align:center;
+}
+#vault-clock {width:max-content;max-width:90vw}
+#vault-clock.intro {animation:police-dock 1.98s both}
+@keyframes police-dock {
+  0%,55% {top:45vh;top:45dvh;transform:translate(-50%,-50%);font-size:clamp(1.15rem,4.9vw,1.87rem);padding:13px 19px;color:#fff;background:#98263e;border-color:#ffbec7}
+}
+@media (prefers-reduced-motion:reduce) {#vault-clock.intro {animation:none;outline:2px solid #ffb255}}
+#vault-clock.urgent {background:#93223d;color:#fff}
+#vault-clock.last-call {
+  animation:last-dispatch 2.7s cubic-bezier(.3,.75,.18,1) both;
+  background:#981e38; color:#fff; border:2px solid #ffac80;
+  box-shadow:0 0 0 3px #160f2a91,0 8px 24px #170e1d70;
+}
+@keyframes last-dispatch {
+  0%,69% {
+    top:40vh; top:40dvh; transform:translate(-50%,-50%); max-width:92vw;
+    font-weight:900; font-size:clamp(1.35rem,5.1vw,3.5rem); line-height:1.15;
+    padding:clamp(10px,2vh,20px) clamp(12px,3vw,34px);
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  #vault-clock.last-call { animation-timing-function:steps(1,end); animation-duration:1.9s; }
+}
+.vault-prompt[hidden],#vault-clock[hidden],#ride-lesson[hidden] {display:none}
+@media (max-width:760px) {
+  .vault-prompt {width:min(245px,49vw);right:var(--side);font-size:.8rem}
+  #vault-clock,#ride-lesson {top:max(calc(100% + 6px),calc(var(--top) + 101px));font-size:.8rem}
+}
+@media (max-width:560px) and (orientation:portrait) {
+  .vault-prompt {top:47%;width:56vw}
+  #vault-clock,#ride-lesson {width:max-content;max-width:65vw}
+}
+@media (max-height:470px) {
+  .vault-prompt {font-size:.76rem;gap:4px;padding:7px}
+  .vault-prompt button {min-height:35px}
+  #vault-clock,#ride-lesson {padding:5px 10px}
+}
+@media (min-width:768px) and (max-height:500px) {
+  #vault-clock,#ride-lesson {top:max(calc(100% + 6px),calc(var(--top) + 49px));left:45%;max-width:35vw}
+}

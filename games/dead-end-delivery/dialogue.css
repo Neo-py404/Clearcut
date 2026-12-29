@@ -1,0 +1,98 @@
+#speech {
+  position:absolute; left:0; top:0; display:flex; flex-direction:column; align-items:stretch; gap:5px;
+  width:max-content; max-width:min(300px,39vw); padding:9px; border-radius:16px;
+  background:#0d1a2cf0; color:#f7f1e2; border:1px solid #b8d4e680;
+  box-shadow:0 5px 16px #080e2445; pointer-events:auto; z-index:3; max-height: min(56dvh,460px);
+}
+#speech[hidden],#talk[hidden],#speech-line[hidden],#speech-actions:empty,#speech-body:empty,#speech[data-phase="speaking"] #talk { display:none; }
+#speech::before { content:''; position:absolute; left:-7px; top:var(--point); width:12px; height:12px; background:#0d1a2c; transform:translateY(-50%) rotate(45deg); border-left:1px solid #b8d4e680; border-bottom:1px solid #b8d4e680; }
+#speech.left::before { left:auto; right:-7px; transform:translateY(-50%) rotate(225deg); }
+.speech-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 9px; padding:2px 5px; font-size:.89rem; }
+.speech-title strong { color:var(--mint); }
+.speech-title span { color:#c6cfe4; font-size:.8rem; }
+#speech[data-phase="near"] .speech-title { display:none; }
+#speech .speech-button { color:#eaf7ff; background:#293855; border:0; cursor:pointer; text-align:left; display:flex;
+  align-items:center; justify-content:start; padding:8px 11px; min-height:44px; font:650 .87rem/1.28 system-ui,sans-serif;
+  border-radius:10px; gap:7px; touch-action:manipulation; }
+#speech .speech-button:hover { filter:brightness(1.15); }
+#speech .speech-main { color:var(--mint); }
+#speech .end-talk { color:#cddeef; background:#121e32; box-shadow:inset 0 0 0 1px #b7d6f13b; justify-content:center; flex:none; }
+#speech .end-talk[hidden] { display:none; }
+.speech-footer { flex:none; display:flex; align-items:stretch; gap:5px; }
+#speech .speech-footer:has(.end-talk[hidden]),#speech .page-choices[hidden] { display:none; }
+#speech .speech-footer .end-talk { flex:1; min-width:0; }
+#speech .page-choices { flex:none; width:44px; justify-content:center; background:#244458; }
+#speech .page-choices .work-icon { transform:rotate(-90deg); }
+#speech .page-choices.to-start .work-icon { transform:rotate(90deg); }
+@media(max-width:415px) {
+  #speech .speech-footer:has(.page-choices:not([hidden])) .end-talk { font-size:.75rem; text-align:center; padding:4px; }
+  #speech .speech-footer:has(.page-choices:not([hidden])) .end-talk .work-icon { display:none; }
+}
+#speech #local-use[hidden],#speech:not([data-phase="near"]) #local-use {display:none;}
+#speech .speech-button.highlight { background:var(--mint); color:#081a32; }
+#speech .risk { color:#ffab94; }
+#speech .icon { width:18px; height:18px; }
+#speech .work-icon { width:22px; height:22px; object-fit:contain; image-rendering:pixelated; flex:none; pointer-events:none; }
+#speech .speech-button { overflow-wrap:anywhere; }
+#speech .dialogue-choices { grid-template-columns:minmax(0,1fr); }
+#speech .end-talk .work-icon { width:17px; height:17px; }
+.extra-actions .work-icon { width:24px; height:24px; image-rendering:pixelated; pointer-events:none; }
+#speech .nearby-contacts { display:flex; gap:5px; flex-wrap:wrap; }
+#speech .nearby-contacts button { flex:1; font-size:.82rem; color:var(--mint); }
+#speech-body { display:flex; flex-direction:column; gap:5px; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; min-height:0; }
+#speech-body { scrollbar-width:thin; scrollbar-color:#7896ae transparent; }
+#speech-actions,#speech .dialogue-choices { display:grid; gap:5px; }
+#speech-line { font-size:.92rem; padding:4px 6px; margin:0; line-height:1.34; overflow-y:auto; max-height:16dvh; color:#ffdd9a; }
+#speech .offer-title { font-size:.81rem; padding:6px; }
+#speech[data-phase="near"] { padding:5px; max-width:min(245px,35vw); border-radius:13px; }
+#speech[data-phase="near"] #speech-actions { overflow-y:auto; }
+@media(max-height:540px) {
+  #speech { max-height:calc(100dvh - 120px); }
+  #speech-line { max-height:23dvh; }
+}
+@media(max-width:580px) {
+  #speech { max-width:54vw; }
+  #speech[data-phase="near"] { max-width:49vw; }
+  #speech .speech-button { font-size:.78rem; gap:5px; padding:7px; }
+  #speech .work-icon { width:19px; height:19px; }
+}
+@media(max-width:580px),(max-height:480px) {
+  .hud:has(#speech:not([hidden]):not([data-phase=near])) :is(#venue,#sidegames) {display:none}
+  #game .hud:has(#speech:not([hidden]):not([data-phase=near])) .on-road {visibility:hidden}
+}
+@media(max-width:370px) and (orientation:portrait) {
+  #game .hud:has(#work-receipt:not([hidden])) :is(#district,#stream-status) {display:none}
+  .extra-actions :is(#venue,#sidegames) { padding:6px; width:44px; min-width:44px; }
+  .extra-actions :is(#venue,#sidegames) span {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+  }
+  #speech[data-phase=near] { padding:3px; gap:3px; }
+  #speech-actions { gap:3px; }
+}
+@media(max-height:480px) {
+  #speech:not([data-phase=near]) { max-height:calc(100dvh - 178px); }
+  #game .hud:has(#speech:not([hidden]):not([data-phase=near])) #sprint {display:none}
+}
+@media(min-width:740px) and (max-height:480px) {
+  #speech[data-phase=speaking] .dialogue-choices:has(button:nth-child(4)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #speech[data-phase=speaking] .dialogue-choices button { padding:5px; font-size:.77rem; gap:4px; }
+  #speech[data-phase=speaking] .dialogue-choices button .work-icon { width:18px; height:18px; }
+}
+@media(max-width:370px) and (orientation:portrait) {
+  #speech:not([data-phase=near]) {max-height:calc(100dvh - 296px)}
+}
+
+/* Keep the conversation clear of the quick actions on narrow landscape screens. */
+@media(max-width:580px) and (orientation:landscape) {
+  #speech { max-width:39vw; }
+  #speech[data-phase="near"] { max-width:35vw; }
+}
+
+@media(max-width:580px) and (max-height:360px) and (orientation:landscape) {
+  #speech { max-height:calc(100dvh - 220px); }
+}
+@media(max-width:580px) and (max-height:360px) and (orientation:landscape) {
+  #speech:has(#speech-line:not([hidden])) { padding:5px; gap:2px; }
+  #speech:has(#speech-line:not([hidden])) .speech-title { display:none; }
+  #speech-line:not([hidden]) { flex:none; height:2.7em; max-height:2.7em; }
+}

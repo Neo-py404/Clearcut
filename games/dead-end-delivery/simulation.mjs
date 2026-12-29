@@ -1,0 +1,1447 @@
+import * as map from './map.mjs';
+import {computerAction,loadDesk} from './desk.mjs';
+import {loadPocketScores} from './pocket-arcade.mjs';
+import {loadReading} from './library.mjs';
+import {highStreetAction,loadHighStreet} from './high-street.mjs';
+import {damageAction,loadDamage,pumpWork,saveDamage,stepDamage,workSite} from './city-damage.mjs';
+import {homeLifestyleAction,useHomeLifestyle,loadLifestyle} from './housing.mjs';
+import { cut, cycle, loadRotations } from './moments.mjs';
+import { recordDispatch } from './story-player.mjs';
+import { alpineSites } from './alpen.mjs';
+import {stepCrosswalk} from './crosswalk.mjs';
+import { climbStep, distance, groundFits, loadHabitat, objectAction, passingDistance, roomFor, rooftopFits, saveHabitat, updateClock, useObject } from './habitat.mjs';
+import { board, bodyDistance, depots, drive, findParkingSpace, isAir, isRider, parkAction, restoreFleet, saveFleet, starter, types, vacantAt, validId } from './fleet.mjs';
+import { createPatrol, raiseAlarm, updatePatrol, caseSnapshot, resumeCase, clearCase } from './patrol.mjs';
+import { saveStreetDuelCall, loadStreetDuelCall, updateStreetDuel } from './street-duels.mjs';
+import { createActivities, saveActivities, activityObjective, activityInteraction, doActivity, updateActivities } from './activities.mjs';
+import { createVenues } from './venues.mjs';
+import { loadPass } from './city-pass.mjs';
+import { loadCity, cityStep, cityGoal } from './city-live.mjs';
+import { claimDriver, updateDriver, resolveDoorThreat, towAction, useTow, strikeTraffic, touchesVehicle } from './fleet.mjs';
+import { bumpPerson, canTalkTo, loadNeighbours, saveNeighbours } from './street.mjs';
+import { loadLife, stepNeeds, stashAction, searchStash, reportIncident, gymAction, exercise } from './living.mjs';
+import { validUnit, placeInside, streetExit, entranceUnit, floorAction, portals, myRoom, sites } from './premises.mjs';
+import { loadFilm, resumeCampaign, filmAction, filmObjective, filmStep, useFilm, lockedInScene, filmExit, bankSearchLevel, acceptInver, finishInver, loseBag } from './campaign.mjs';
+import {inverRoute,roadAction,reachInver,takeRoadCar,isRoadCar,atBarrier,applyBarrier,helipad} from './inver.mjs';
+import { specialActors, useDiscovery, discoveryAction, bookAction, transitAction, trainStep, useTransit } from './excursions.mjs';
+import { loadSideGames } from './side-games.mjs';
+import { stepEquipment } from './equipment.mjs';
+import { loadCareers, careerAction, careerActors, careerObjective, doCareer, restoreFinales } from './careers.mjs';
+import { constructionStep, constructionAction, useConstruction, restoreConstruction, saveConstruction } from './construction.mjs';
+import { loadCustody, custodyAction, useCustody, cellActors, custodyStep } from './custody.mjs';
+import { beginArrest, updateArrest, arrestSave } from './arrest.mjs';
+import { worldName } from './world-slots.mjs';
+import { warehouseCast, holdingDoor } from './warehouse.mjs';
+import { cityStepTime } from './focus.mjs';
+import { operations, operationRecords, availableOperation } from './operation-sites.mjs';
+import { boardBus, busPassenger, busRideAction, lineAction, restoreTransit, saveTransit, stepBus, useBusAction, taxiQuote, busRestriction, taxiRestriction } from './transit.mjs';
+import { restoreProfession, professionGoal, professionActors, professionAction, doContract, contractMail } from './profession.mjs';
+import { privateEntry, nextPuzzle } from './door-game.mjs';
+import { loadAtlas, atlasAction, visitVenue, streetHosts, advanceStreet, packageGoal, boardLanding } from './city-atlas.mjs';
+import { loadWalks, walkGoal, walkAction, useWalk, visitWalks, guides, sail, resumeFerry } from './walks.mjs';
+import { crossingAction, crossingSave, resumeCrossing, stepCrossing, useCrossing } from './crossing.mjs';
+import { restoreVoyage, stepVoyage, voyageAction, voyageGoal, useVoyage } from './voyage.mjs';
+import { stepTether, swingAction, release, launch, hookLine } from './tether.mjs';
+import { gardenAction, restoreGardens, useGarden, waterInRain } from './gardens.mjs';
+import { descentGoal, hillAction, loadHill, stepDownhill, useHill } from './downhill.mjs';
+import { courseAction, flightGoal, returnToPad, startCourse } from './skyway.mjs';
+import { stepPark, parkGoal, parkActionOffer, playPark, festivalGoal } from './parks.mjs';
+import { canalLandings } from './fleet.mjs';
+import { inLicht } from './licht.mjs';
+import { trainPeriod, trainStops, WORLD_LIMIT } from './island.mjs';
+import { loadDistrictLife, saveDistrictLife, damageHousehold, districtStep } from './district-life.mjs';
+import { restoreJourneys, saveJourneys, journeyObjective, journeyStep } from './journeys.mjs';
+import { loadCoast, saveCoast, coastStep, coastAction, coastObjective, useCoast } from './island-jobs.mjs';
+import { loadRadio, saveRadio } from './radio.mjs';
+
+const { BLOCK, buildingsFor, places } = map;
+const HOME = { x: 0, z: -8, heading: 0 };
+const SAVE_VERSION = 1;
+const WALK_RADIUS = 0.47;
+const ATTENTION_SECONDS = 25;
+const MAX_STARS = 3;
+const PLANAR_TURN = Math.PI * 2;
+const DELIVERY_ROUTE = ['delivery', 'market', 'harbor'];
+const COURIER_ROUTE = ['harbor', 'market', 'lookout'];
+const TRIAL_ROUTE = ['trial-east', 'trial-west', 'trial-finish'];
+import { TRIAL_LIMIT, recordTrial, restoreTrial } from './nordring.mjs';
+const PHOTO_ROUTE = ['photo-promenade', 'photo-canal', 'photo-hillside'];
+const PLACE_BY_ID = new Map(places.map((place) => [place.id, place]));
+
+function clamp(value, low, high) {
+  return Math.min(high, Math.max(value, low));
+}
+
+function finite(value, fallback = 0) {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function count(value) {
+  return Math.max(0, Math.floor(finite(value)));
+}
+
+function headingAngle(value) {
+  return (value % PLANAR_TURN + PLANAR_TURN) % PLANAR_TURN;
+}
+
+function intersectsBox(x, z, radius, box) {
+  const dx = Math.max(0, Math.abs(x - box.x) - box.w / 2);
+  const dz = Math.max(0, Math.abs(z - box.z) - box.d / 2);
+  return dx * dx + dz * dz < radius * radius;
+}
+function footFits(state, x, z, jumpY = 0, traffic = []) {
+  if (state.onRoof) return rooftopFits(map.buildingFor(state.onRoof), x, z);
+  return groundFits(state, x, z, WALK_RADIUS, jumpY, true) && vacantAt(state, x, z, WALK_RADIUS, traffic);
+}
+function safeFooting(state, origin, traffic = []) {
+  if (footFits(state, origin.x, origin.z, 0, traffic)) return origin;
+  for (const radius of [1.2, 2.45, 3.5, 4.5, 6.5, 9, 12, 16, 22]) for (let i = 0; i < 16; i++) {
+    const angle = i * PLANAR_TURN / 16;
+    const x = origin.x + Math.sin(angle) * radius, z = origin.z + Math.cos(angle) * radius;
+    if (footFits(state, x, z, 0, traffic)) return { x, z, heading: origin.heading };
+  }
+  return null;
+}
+export function landFromInver(s,traffic=[]){
+  const landing=safeFooting(s,helipad,traffic);
+  if(!landing||!finishInver(s))return false;
+  Object.assign(s,landing,{speed:0,aiming:false,scoped:false,bank:0,tilt:0,walk:0,
+    jumpGround:null,vehicleClaim:null,emotion:null,lastTrafficHit:s.time,moment:null,saveDue:true});
+  s.inverLandedAt=s.time;
+  refreshCast(s);
+  return true;
+}
+export function localStop(state) {
+  if (state.ferry || state.crossing || state.swing) return null;
+  if (state.onTrain || state.busRide || state.construction?.operating) return null;
+  if (state.inCar || state.interior || state.seat || state.climb || state.swimming || state.onRoof ||
+      state.jumpAge || state.aiming || state.vehicleClaim) return null;
+  const stop = map.nearestStop(state);
+  return stop && distance(state, stop) <= 3.35 ? stop : null;
+}
+
+export {busRestriction,taxiRestriction,taxiQuote};
+
+export function rideTaxi(state, id, traffic = []) {
+  const fare = taxiQuote(state, id);
+  if (!fare || state.money < fare.price || taxiRestriction(state)) return false;
+  const { x, z, normalX, normalZ } = map.buildingFor(id).door;
+  // Stay on the public side of the doorway, even when a vehicle blocks it.
+  for (const offset of [0, 0.8, -0.8, 1.6, -1.6]) {
+    const px = x + normalX - normalZ * offset;
+    const pz = z + normalZ + normalX * offset;
+    if (!footFits(state, px, pz, 0, traffic) || map.isWater(px, pz) || map.isRoad(px, pz)) continue;
+    Object.assign(state, { x: px, z: pz, heading: Math.atan2(-normalX, -normalZ), speed: 0,
+      doorAnimation: null, disturbance: null });
+    state.money -= fare.price;
+    if(fare.voucher)state.film.usedRide=state.film.scene;
+    state.clockOffset += fare.minutes / 60;
+    updateClock(state);
+    if (state.journal.waypoint?.id === id) state.journal.waypoint = null;
+    cut(state,'taxi');
+    return true;
+  }
+  return false;
+}
+
+export function rideBus(state, stopId, traffic = []) {
+  const from = localStop(state), target = map.busStops.find(p => p.id === stopId);
+  const trip = map.busTrip(from, target);
+  if (!trip || busRestriction(state)) return false;
+  // Keep a safe boarding area even if another vehicle was parked on the pad.
+  // Never silently place the player on a lane or in the middle of a street.
+  let landing;
+  for (const radius of [0, 1.2, 2.3, 3.1]) {
+    for (let i = 0; i < (radius ? 12 : 1); i++) {
+      const x = target.x + Math.cos(i * Math.PI / 6) * radius;
+      const z = target.z + Math.sin(i * Math.PI / 6) * radius;
+      if (map.isRoad(x, z) || !footFits(state, x, z, 0, traffic)) continue;
+      landing = { x, z };
+      break;
+    }
+    if (landing) break;
+  }
+  if (!landing) return false;
+  Object.assign(state, landing, { speed: 0, heading: target.heading, doorAnimation: null, disturbance: null });
+  state.clockOffset += trip.minutes / 60;
+  updateClock(state);
+  if ([from.id, target.id].includes(state.journal.waypoint?.id)) state.journal.waypoint = null;
+  return true;
+}
+
+function interiorFits(x, z, interior) {
+  return Math.abs(x) <= interior.w / 2 - WALK_RADIUS && Math.abs(z) <= interior.d / 2 - WALK_RADIUS &&
+    !interior.fixtures.some(item => intersectsBox(x, z, WALK_RADIUS, item));
+}
+function position(saved, fallback) {
+  return {
+    x: finite(saved?.x, fallback.x),
+    z: finite(saved?.z, fallback.z),
+    heading: headingAngle(finite(saved?.heading, fallback.heading)),
+  };
+}
+
+function savedTarget(route, target) {
+  return route.includes(target) ? target : null;
+}
+
+function syncInventory(state) {
+  state.inventory.pizzas = Number(Boolean(state.pizzaTarget));
+  state.inventory.parcels = Number(Boolean(state.courierTarget));
+  state.inventory.camera = Number(state.cameraJob === 2);
+  state.inventory.photos = state.photoJob === 1 ? state.photos.length : 0;
+}
+
+export function loadJournal(saved = {}) {
+  const list = (v, max) => Array.isArray(v) ? v.slice(-max) : [];
+  const text = (v, max) => typeof v === 'string' ? v.slice(0, max) : '';
+  const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.z) && Math.abs(p.x) < WORLD_LIMIT && Math.abs(p.z) < WORLD_LIMIT ?
+    { id: text(p.id, 64), x: p.x, z: p.z, name: text(p.name, 90), label: text(p.label || p.name, 120) } : null;
+  return {
+    matches: Object.fromEntries(['toni', 'rosa'].map(id => {
+      const record = saved?.matches?.[id];
+      const wins = Number.isSafeInteger(record?.wins) && record.wins > 0 ? Math.min(1e8, record.wins) : 0;
+      const best = wins && Number.isSafeInteger(record?.best) ? clamp(record.best, 0, 99999) : 0;
+      return [id, { wins, best }];
+    })),
+    waypoint: point(saved?.waypoint),
+    saved: list(saved?.saved, 24).map(point).filter(Boolean),
+    contacts: list(saved?.contacts, 64).filter(v => v?.name && typeof v.name === 'string')
+      .map(c => ({ id: text(c.id, 72), name: text(c.name, 48), role: text(c.role, 48), place: point(c.place) })),
+    history: list(saved?.history, 80).filter(v => typeof v?.text === 'string')
+      .map(m => ({ text: text(m.text, 450), speaker: text(m.speaker, 48), when: text(m.when, 20),
+        ...(typeof m.person === 'string' && m.person && { person: text(m.person, 72) }) })),
+  };
+}
+
+export function createGameState(save) {
+  const saved = save?.version === SAVE_VERSION ? save : {};
+  const player = map.retiredDoor(saved.interior) ?? position(saved, HOME);
+  const habitat = loadHabitat(saved);
+  habitat.construction = restoreConstruction(saved.construction);
+  const fleet = restoreFleet(saved, habitat);
+  const { parked } = fleet;
+  const id = map.buildingFor(saved.interior)?.id || portals.find(p => p.id === saved.interior)?.id;
+  const legacyHome = !saved.unit && habitat.apartments.includes(id) && entranceUnit(id) === 'lobby';
+  const unit = validUnit(id, legacyHome ? 'suite:1:1' : saved.unit);
+  const interior = id ? roomFor({ ...habitat, interior:id, unit }) : null;
+  const inCar = !interior && saved.inCar === true;
+  const roof = !inCar && !interior && typeof saved.onRoof === 'string' && map.buildingFor(saved.onRoof);
+  if (roof && rooftopFits(roof, player.x, player.z)) habitat.onRoof = roof.id;
+  const outside = { ...habitat, ...fleet };
+  const safePlayer = interior ? (interiorFits(player.x, player.z, interior) ? player : { ...interior.spawn })
+    : inCar ? player : safeFooting(outside,player) ?? safeFooting(outside,HOME) ?? HOME;
+  const time = Math.max(0, finite(saved.time));
+  const trialEnd = clamp(finite(saved.trialEnd), 0, time + TRIAL_LIMIT);
+  const trialIndex = Number.isInteger(saved.trialIndex) && saved.trialIndex >= 0 &&
+    saved.trialIndex < TRIAL_ROUTE.length && trialEnd > time ? saved.trialIndex : null;
+  const state = {
+    desk:loadDesk(saved.desk), lifestyle:loadLifestyle(saved.lifestyle), pocket:loadPocketScores(saved.pocket),
+    reading:loadReading(saved.reading),
+    highStreet:loadHighStreet(saved.highStreet),
+    siteDamage:loadDamage(saved.siteDamage,time),
+    ...habitat, ...fleet,
+    worldName:worldName(saved.worldName),
+    city:loadCity(saved.city,time),
+    ...(inCar ? { x: parked.x, z: parked.z, heading: parked.heading } : safePlayer),
+    inCar, interior: interior?.id || null, unit,
+    jail:loadCustody(saved.jail,unit === 'cell' || unit === 'tunnel'),
+    arrest:null, knockedAt:null, riseAt:-Infinity, plunge:null, defeat:null,
+    neighbours: loadNeighbours(saved.neighbours), life: loadLife(saved.life), film: loadFilm(saved.film, time),
+    extraPeople: [], extraVehicles: [], customCast: false, arcade:loadSideGames(saved.arcade),
+    onTrain: !inCar && !interior && saved.onTrain === true, stopRequested:false,
+    boardedAt: trainStops.find(p => p.id === saved.boardedAt)?.id,
+    railOffset: Math.max(0, finite(saved.railOffset)) % trainPeriod,
+    activities: createActivities(saved.activities),
+    careers:loadCareers(saved.careers),
+    variants:loadRotations(saved.variants),
+    profession:restoreProfession(saved.profession,time),atlas:loadAtlas(saved.atlas),
+    walks:loadWalks(saved.walks),ferry:null,walkOrder:null,walkPhoto:null,walkGuest:null,
+    operations:operationRecords(saved.operations),
+    voyage:restoreVoyage(saved.voyage,time),crossing:null,swing:null,parkRound:null,
+    gardens:restoreGardens(saved.gardens,time),
+    hill:loadHill(saved.hill),downhill:null,
+    journeys:restoreJourneys(saved.journeys),
+    coast:loadCoast(saved.coast),
+    radio:loadRadio(saved.radio),
+    districtLife:loadDistrictLife(saved.districtLife),
+    venues: createVenues(saved.venues), journal: loadJournal(saved.journal), pass: loadPass(saved.pass),
+    vehicleClaim: null, fleeingDriver: null,
+    police: createPatrol(),
+    aiming: false, lastShot: -Infinity, shot: null, down: Object.create(null),
+    rating: 'friendly', lastInfo: -Infinity, vehicleDoorAt: -Infinity,
+    jumpY: 0,
+    jumpAge: 0,
+    jumpHeld: false,
+    lastTrafficHit: -Infinity,
+    collectedCash: Array.isArray(saved.collectedCash) ? [...new Set(saved.collectedCash.filter(key =>
+      typeof key === 'string' && key.length > 0 && key.length <= 40))].slice(0, 64) : [],
+    speed: inCar ? clamp(finite(saved.speed), -7, types[parked.rideType].max * (1 + (parked.engine || 0) * .05)) : 0,
+    time,
+    money: count(saved.money),
+    health: clamp(finite(saved.health, 100), 1, 100),
+    stars: clamp(count(saved.stars), 0, MAX_STARS),
+    pizzaTarget: savedTarget(DELIVERY_ROUTE, saved.pizzaTarget),
+    courierTarget: savedTarget(COURIER_ROUTE, saved.courierTarget),
+    deliveries: count(saved.deliveries),
+    luLead: clamp(count(saved.luLead), 0, 2),
+    courierRuns: count(saved.courierRuns),
+    cameraJob: clamp(count(saved.cameraJob), 0, 3),
+    photoJob: clamp(count(saved.photoJob), 0, 2),
+    photos: PHOTO_ROUTE.filter(id => Array.isArray(saved.photos) && saved.photos.includes(id)),
+    trialIndex,
+    trialEnd: trialIndex === null ? 0 : trialEnd,
+    trialBest: clamp(finite(saved.trialBest), 0, TRIAL_LIMIT),
+    trialWins: count(saved.trialWins),
+    workouts: count(saved.workouts),
+    gymReadyAt: clamp(finite(saved.gymReadyAt), 0, time + 40),
+    attentionFadesAt: clamp(finite(saved.attentionFadesAt), 0, time + 55),
+    lastImpactAt: -Infinity,
+    inventory: { pizzas: 0, parcels: 0, camera: 0, photos: 0 },
+    events: [],
+  };
+  if (!state.voyage.foundCase && state.journal.waypoint?.id === 'licht-noa') state.journal.waypoint = null;
+  state.swimming = !inCar && !interior && !state.onRoof && map.isWater(state.x, state.z);
+  if(state.stars && Number.isFinite(saved.caseSince))state.police.caseSince=clamp(saved.caseSince,0,time);
+  resumeCase(state,saved.caseStatus);
+  if(state.jail)clearCase(state);
+  else if(!state.interior)
+    state.streetDuelCall=loadStreetDuelCall(saved.streetDuelCall,time);
+  updateClock(state);
+  resumeCampaign(state);
+  restoreFinales(state);
+  if (Number.isFinite(saved.recovery) && saved.recovery > 0) {
+    const reason=['Unfall','Sturz vom Dach','Verhungert','Verdurstet'].includes(saved.recoveryCause)?saved.recoveryCause:'Verletzungen';
+    state.defeat = { at: time - (15 - clamp(saved.recovery, .01, 15)), reason };
+    state.health=0;
+  } else if (saved.knocked === true && !state.inCar && !state.interior) state.knockedAt=time-.9;
+  if (state.journeys.active) journeyStep(state,0);
+  restoreTrial(state,saved);
+  restoreTransit(state,saved);
+  resumeFerry(state,saved.ferryPhase);
+  resumeCrossing(state,saved.crossing);
+  if (state.onTrain) trainStep(state, () => false);
+  refreshCast(state);
+  syncInventory(state);
+  return state;
+}
+
+export function serializeGame(state) {
+  if(state.arrest)return serializeGame(arrestSave(state));
+  const { x, z, heading, parked, inCar, speed, time, money, health, stars, pizzaTarget,
+    courierTarget, deliveries, luLead, courierRuns, workouts, gymReadyAt, attentionFadesAt,
+    cameraJob, photoJob, photos, trialIndex, trialEnd, trialBest, trialWins, interior, collectedCash } = state;
+  // A suspended climb resumes on the nearest safe landing, never inside geometry.
+  const pose = state.downhill?.course.start ?? state.crossing?.from ?? state.swing?.lastSafe ?? (state.ferry ? state.ferry.origin : state.climb ? (state.climb.up ? state.climb.foot : state.climb.roof)
+    : state.jumpGround && !state.interior && !footFits(state, x, z) ? state.jumpGround : { x, z });
+  return { version: SAVE_VERSION, x: pose.x, z: pose.z, heading, parked: { ...parked }, inCar, speed, time,
+    desk:loadDesk(state.desk), lifestyle:loadLifestyle(state.lifestyle), pocket:loadPocketScores(state.pocket),
+    reading:loadReading(state.reading),
+    highStreet:loadHighStreet(state.highStreet),
+    siteDamage:saveDamage(state),
+    ...saveHabitat(state), ...saveFleet(state), activities: saveActivities(state), arcade:loadSideGames(state.arcade),
+    construction: saveConstruction(state),
+    city:loadCity(state.city,time),
+    careers:loadCareers(state.careers),
+    variants:loadRotations(state.variants),
+    profession:restoreProfession(state.profession,time,state.rating),atlas:loadAtlas(state.atlas),
+    ...(state.worldName?{worldName:worldName(state.worldName)}:{}),
+    walks:loadWalks(state.walks),ferryPhase:state.ferry?.phase??null,
+    operations:operationRecords(state.operations),
+    voyage:restoreVoyage(state.voyage,time),crossing:crossingSave(state),
+    gardens:restoreGardens(state.gardens,time),
+    hill:loadHill(state.hill),
+    ...(state.downhill?{speed:0}:{}),
+    ...(state.swing?{onRoof:pose.roof||null}:{}),
+    journeys:saveJourneys(state),
+    coast:saveCoast(state),
+    radio:saveRadio(state),
+    districtLife:saveDistrictLife(state),
+    jail:loadCustody(state.jail,state.unit==='cell' || state.unit==='tunnel'),
+    recovery:state.defeat ? Math.max(.01,15-(state.time-state.defeat.at)) : 0, knocked:state.knockedAt!=null,
+    ...(state.defeat?{recoveryCause:state.defeat.reason}:{}),
+    caseSince:state.stars && Number.isFinite(state.police.caseSince)?state.police.caseSince:null,
+    caseStatus:caseSnapshot(state),
+    streetDuelCall:saveStreetDuelCall(state),
+    venues: createVenues(state.venues), journal: loadJournal(state.journal), pass: loadPass(state.pass),
+    unit: state.unit || '', film: loadFilm(state.film, time), life: loadLife(state.life), neighbours:saveNeighbours(state),
+    onTrain: !!state.onTrain, boardedAt:state.boardedAt || null, railOffset: state.railOffset,...saveTransit(state),
+    money, health, stars, pizzaTarget, courierTarget, deliveries, luLead, courierRuns, workouts,
+    gymReadyAt, attentionFadesAt, cameraJob, photoJob, photos: [...photos], trialIndex, trialEnd, trialBest, trialWins,
+    showGhost:state.showGhost, trialGhost:state.trialGhost?.map(p=>p.slice()) ?? null,
+    trialRun:trialIndex===null ? null : state.trialRun?.map(p=>p.slice()) ?? null,
+    interior, collectedCash: [...collectedCash] };
+}
+
+export const saveFileLimit = 512 * 1024;
+const saveFormat = 'dead-end-delivery/save';
+
+export function packSave(state) {
+  const route = state.rating === 'brutal' ? 'clinic' : 'pizza';
+  return JSON.stringify({ format: saveFormat, route, date: new Date().toISOString(), data: serializeGame(state) });
+}
+
+// Browser-produced save files use the same decoder as the local save slot.
+// Never replace a running game with defaults when a file has the wrong format.
+export function unpackSave(source, expectedRating) {
+  if (typeof source !== 'string' || source.length > saveFileLimit) return null;
+  try {
+    const file = JSON.parse(source);
+    const data = file?.data;
+    if (file?.format !== saveFormat || data?.version !== SAVE_VERSION ||
+        !Number.isFinite(data.x) || !Number.isFinite(data.z) || !Number.isFinite(data.money) ||
+        !Number.isFinite(data.time) || !Number.isFinite(data.parked?.x) || !Number.isFinite(data.parked?.z) ||
+        !Array.isArray(data.fleet) || !Array.isArray(data.garage) || typeof data.inCar !== 'boolean' ||
+        !data.activities || typeof data.activities !== 'object' || !data.journal || typeof data.journal !== 'object') return null;
+    const restored = createGameState(data);
+    // Old exports lack a rating. Keep the historic night route ID for imports.
+    const inferred = restored.film.chosen === 'care' || !['free', 'shift'].includes(restored.film.scene)
+      ? 'clinic' : restored.film.scene === 'shift' ? 'pizza' : null;
+    const route = file.route ?? inferred;
+    if (route && !['clinic','pizza'].includes(route)) return null;
+    // Identifying the route validates a save. Effects require an explicit mode.
+    if (expectedRating) {
+      const selected = expectedRating === 'brutal' ? 'clinic' : 'pizza';
+      if ((route && route !== selected) || (inferred && inferred !== selected)) return null;
+      restored.rating = expectedRating;
+    }
+    return restored;
+  } catch { return null; }
+}
+
+function announce(state, text, speaker, type = 'subtitle') {
+  if (state.events.length >= 12) state.events.shift();
+  state.events.push({ type, speaker, text });
+}
+
+export function drainEvents(state) {
+  return state.events.splice(0);
+}
+
+function eligibleForTrial(state) {
+  return state.inCar && !isAir(state.rideType) && state.rideType !== 'boat' && !state.altitude;
+}
+
+function updateTrial(state) {
+  if (state.trialIndex === null) return;
+  if (state.time >= state.trialEnd) {
+    state.trialRun=null;
+    state.trialIndex = null;
+    state.trialEnd = 0;
+    announce(state, 'Die Zeit ist um. Bei Remy kannst du eine neue Runde starten.', 'Remy', 'notification');
+    return;
+  }
+  if (!eligibleForTrial(state)) { state.trialRun=null; return; }
+  recordTrial(state);
+  const checkpoint = PLACE_BY_ID.get(TRIAL_ROUTE[state.trialIndex]);
+  if (Math.hypot(state.x - checkpoint.x, state.z - checkpoint.z) > 9) return;
+  state.trialIndex += 1;
+  if (state.trialIndex < TRIAL_ROUTE.length) {
+    announce(state, 'Kontrollpunkt ' + state.trialIndex + ' von ' + TRIAL_ROUTE.length, 'Remy', 'notification');
+    return;
+  }
+  const seconds = TRIAL_LIMIT - (state.trialEnd - state.time);
+  if (!state.trialBest || seconds<state.trialBest) {
+    recordTrial(state,true);
+    state.trialBest=seconds;
+    state.trialGhost=state.trialRun?.length>=2 ? state.trialRun : null;
+  }
+  state.trialRun=null;
+  state.money += state.trialWins ? 24 : 52;
+  state.trialWins += 1;
+  cut(state,'checkpoint',null,{vehicle:state.parked});
+  state.trialIndex = null;
+  state.trialEnd = 0;
+  announce(state, 'Ziel erreicht in ' + seconds.toFixed(1) + ' Sekunden.', 'Remy');
+}
+
+function registerImpact(state, speed, traffic) {
+  if (speed < 9 || state.time - state.lastImpactAt < 0.85) return;
+  state.lastImpactAt = state.time;
+  state.health = Math.max(0, state.health - Math.round(speed * 0.9));
+  raiseAlarm(state,state.stars+1,ATTENTION_SECONDS);
+  announce(state, 'Harter Aufprall. Abstand halten, bis die Aufmerksamkeit nachlässt.', 'Funk', 'notification');
+  if (state.health > 0) {
+    if(!state.altitude)cut(state,state.parked.damage>=100?'wreck':'collision',null,{vehicle:state.parked});
+    return;
+  }
+  if (state.rating==='brutal') { state.speed=0; return; }
+
+  const recovered = starter();
+  const van = [state.parked, ...state.fleet, ...state.garage].find(v => (v.vehicleId ?? 'starter') === 'starter');
+  recovered.paint = van?.paint ?? null;
+  const depot = depots.find(v => v.vehicleId === state.parked.vehicleId);
+  state.fleet = state.fleet.filter(v => v.vehicleId !== 'starter');
+  state.garage = state.garage.filter(v => v.vehicleId !== 'starter');
+  if (depot && !state.fleet.some(v => v.vehicleId === depot.vehicleId)) {
+    const bay = findParkingSpace(state, state.parked, traffic, depot);
+    state.fleet.push({ ...state.parked, ...(bay ?? {}), damage: 0 });
+  }
+  const withVan = { ...state, parked: recovered, altitude: 0, vehicleId: null };
+  Object.assign(recovered, findParkingSpace(withVan, recovered, traffic, { x: 4.85, z: 12.2, heading: 0 }) ?? {});
+  Object.assign(state, { parked: recovered, rideType: 'van', vehicleId: null, towId: null, inCar: false, speed: 0,
+    health: 100, stars: 0, altitude: 0, bank: 0, tilt: 0, swimming: false, seat: null, aiming: false });
+  const nearVan = { x: recovered.x + 3.35, z: recovered.z, heading: 0.25 };
+  Object.assign(state, safeFooting(state, nearVan, traffic) ?? safeFooting(state, HOME, traffic) ?? HOME);
+  announce(state, 'Der Lieferwagen steht wieder vor dem Laden. Deine Aufträge sind noch offen.', 'Sofia');
+}
+
+// When a resident reaches a doorway first, allow an overlapping player to
+// separate in either direction. Never fence in a reloaded player.
+export function refreshCast(state) {
+  if(state.arrest)return;
+  const roomCast=warehouseCast(state);
+  if(roomCast) {
+    state.extraPeople=roomCast;
+    state.extraVehicles=[];
+    return;
+  }
+  state.extraPeople = specialActors(state);
+  if (state.jail) state.extraPeople = cellActors(state);
+  else {
+    const crew = careerActors(state);
+    if (crew.length) state.extraPeople = state.extraPeople.concat(crew);
+    if(state.profession?.active)state.extraPeople.push(...professionActors(state));
+    state.extraPeople.push(...streetHosts(state));
+    if(state.walks?.active)state.extraPeople.push(...guides(state));
+  }
+  if (state.responders?.length) state.extraPeople = state.extraPeople.concat(state.responders);
+  state.extraVehicles = state.responseVehicles || [];
+}
+
+function clearPeople(state, people, x, z) {
+  if (state.onRoof) return true;
+  for (const a of people) {
+    if (!a.visible || a.pose === 'fly' || a.pose === 'patient' || state.down[a.id]?.transported || a.kind === 'fish' || a.kind === 'duck' ||
+        (a.interior ?? null) !== state.interior || Math.abs(x - a.x) > 1 || Math.abs(z - a.z) > 1) continue;
+    const radius = passingDistance(a);
+    const separation = (x - a.x) ** 2 + (z - a.z) ** 2;
+    if (separation < radius ** 2 && separation < (state.x - a.x) ** 2 + (state.z - a.z) ** 2) {
+      if (!a.storyActor && a.pose !== 'down') bumpPerson(state,a);
+      return false;
+    }
+  }
+  return true;
+}
+
+function moveOnFoot(state, turn, stride, strafe, sprint, dt, traffic, people) {
+  state.heading = headingAngle(state.heading - turn * 3.1 * dt);
+  const runningSpeed = state.dizzy ? 3.3 : 7.1 + Math.min(state.workouts, 8) * 0.32;
+  const walkSpeed = stride < 0 ? 2.8 : 4.4;
+  const forward = stride * (state.swimming ? sprint ? 3.9 : 2.6 : sprint && stride > 0 ? runningSpeed : walkSpeed);
+  const lateral = strafe * (state.swimming ? 2.2 : 3.8);
+  state.speed = lateral ? Math.hypot(forward, lateral) * (stride < 0 ? -1 : 1) : forward;
+  if (!state.speed) return;
+
+  const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
+  const x = state.x + (sin * forward - cos * lateral) * dt;
+  const z = state.z + (cos * forward + sin * lateral) * dt;
+  if (state.onRoof && state.jumpAge && !state.plunge) {
+    const b=map.buildingFor(state.onRoof);
+    const dx=x-b.x,dz=z-b.z;
+    if (Math.abs(dx) >= b.w/2-.59 || Math.abs(dz) >= b.d/2-.59) {
+      const edgeX=Math.abs(dx)-b.w/2 > Math.abs(dz)-b.d/2;
+      const dest={x:edgeX?b.x+Math.sign(dx)*(b.w/2+1.2):x,z:edgeX?z:b.z+Math.sign(dz)*(b.d/2+1.2),heading:state.heading};
+      const landing=safeFooting({...state,onRoof:null},dest,traffic);
+      if (landing && Math.hypot(landing.x-x,landing.z-z)<5) {
+        state.plunge={at:state.time,x:state.x,z:state.z,landing,height:b.h+state.jumpY};
+        state.jumpY=state.jumpAge=0;
+        state.aiming=false;
+        state.speed=0;
+        return;
+      }
+    }
+  }
+  const room = roomFor(state);
+  const fits = (nextX, nextZ) => clearPeople(state, people, nextX, nextZ) &&
+    (room ? interiorFits(nextX, nextZ, room) : footFits(state, nextX, nextZ, state.jumpY, traffic));
+  if (fits(x, z)) {
+    Object.assign(state, { x, z });
+  } else if (Math.abs(x - state.x) > 0.0001 && fits(x, state.z)) {
+    state.speed = Math.sign(state.speed) * Math.abs(x - state.x) / dt;
+    state.x = x;
+  } else if (Math.abs(z - state.z) > 0.0001 && fits(state.x, z)) {
+    state.speed = Math.sign(state.speed) * Math.abs(z - state.z) / dt;
+    state.z = z;
+  } else {
+    state.speed = 0;
+  }
+}
+
+function updateJump(state, dt, traffic) {
+  if (!state.jumpAge) return;
+  // Saves keep the takeoff point. Live landings use the last clear patch.
+  if (!state.interior && state.jumpGround && footFits(state, state.x, state.z, 0, traffic)) {
+    state.jumpGround.lastClear.x = state.x;
+    state.jumpGround.lastClear.z = state.z;
+  }
+  state.jumpAge += dt;
+  if (state.jumpAge < 0.8) {
+    const t = state.jumpAge / 0.8;
+    state.jumpY = 4 * (1.28 + .035 * Math.min(6, state.life.rhythm)) * t * (1 - t);
+    return;
+  }
+  state.jumpY = state.jumpAge = 0;
+  state.landedAt = state.time;
+  if (!state.interior && state.jumpGround && !footFits(state, state.x, state.z, 0, traffic)) {
+    const landing = safeFooting(state, { ...state.jumpGround.lastClear, heading: state.heading }, traffic);
+    if (landing) Object.assign(state, landing, { speed: 0 });
+  }
+  state.jumpGround = null;
+  boardLanding(state);
+}
+
+const views = {'grat-birken':'birch','grat-laerchen':'larch','grat-adler':'eagle',
+  'grat-schnee':'snow','grat-eis':'ice',himmelsgrat:'summit'};
+
+// A pause with both feet on the ground is the invitation. Crossing at speed
+// never steals the camera. Cable passengers already had their arrival shot.
+function scenicPause(s) {
+  if(s.z<600||s.x> -490||s.x< -950||s.z>950){
+    if(s.scenicStop)s.scenicStop=null;
+    return;
+  }
+  const spot=alpineSites.find(p=>views[p.id]&&Math.abs(p.x-s.x)<12&&distance(p,s)<(p.id==='himmelsgrat'?11:8));
+  if(!spot){s.scenicStop=null;s.scenicRest=null;return;}
+  if(s.scenicStop===spot.id)return;
+  if(s.inCar||s.interior||s.aiming||s.jumpAge||s.climb||s.stars||s.plunge||s.onRoof||s.downhill||
+    s.talkTarget||s.handsetOpen||s.swing||Math.abs(s.speed)>.14||s.scenicRest==null){
+    s.scenicRest=s.time;
+    return;
+  }
+  if(s.time-s.scenicRest<.36)return;
+  s.scenicStop=spot.id;
+  const heading=Math.atan2(-620-s.x,345-s.z);
+  cut(s,views[spot.id],null,{heading});
+}
+
+function trafficImpact(state, environment) {
+  if (state.interior || state.onRoof || state.climb || state.altitude > 2 || state.time - state.lastTrafficHit < 1.7) return;
+  const hit = environment.find(car => car.kind === 'car' && car.visible && car.id !== state.vehicleId &&
+    Math.abs(car.speed || 0) > 2 && (state.inCar
+      ? touchesVehicle(state.rideType, state.x, state.z, state.heading, car)
+      : bodyDistance(state.x, state.z, car) < WALK_RADIUS + (types[car.rideType] ?? types.car).radius));
+  if (!hit) return;
+  state.lastTrafficHit = state.time;
+  const injury = state.inCar ? 11 : 24 - Math.min(6, state.life.strength);
+  state.health = Math.max(state.rating==='brutal'?0:1, state.health - injury);
+  state.emotion = { name: 'surprised', since: state.time };
+  state.disturbance = { x: state.x, z: state.z, kind: 'crash', at: state.time };
+  if (state.inCar) {
+    state.speed *= -0.16;
+    strikeTraffic(state, hit);
+    if(state.health)cut(state,state.parked.damage>=100?'wreck':'collision',null,{vehicle:state.parked});
+  } else {
+    state.knockedAt=state.time;
+    state.jumpY=state.jumpAge=state.speed=0;
+    state.seat=null;
+    state.aiming=state.scoped=false;
+    const sign = Math.sign((state.x - hit.x) * Math.cos(hit.heading) - (state.z - hit.z) * Math.sin(hit.heading)) || 1;
+    for (const side of [sign, -sign]) {
+      const x = hit.x + Math.cos(hit.heading) * side * 1.86, z = hit.z - Math.sin(hit.heading) * side * 1.86;
+      if (footFits(state, x, z, 0, environment)) { Object.assign(state, { x, z }); break; }
+    }
+    if(state.health)cut(state,'road-hit',hit);
+  }
+  hit.speed = 0;
+  announce(state, state.inCar ? 'Zusammenstoss mit einem Auto.' : 'Ein Auto hat dich erwischt.', 'Verkehr', 'notification');
+  return hit;
+}
+
+function beginDefeat(s,traffic,reason,impact) {
+  if(s.defeat)return;
+  if(s.inCar) {
+    s.inCar=false;
+    const side=safeFooting(s,{x:s.x+Math.cos(s.heading)*2.65,z:s.z-Math.sin(s.heading)*2.65,heading:s.heading},traffic);
+    if(side)Object.assign(s,side);
+  }
+  Object.assign(s,{health:0,defeat:{at:s.time,reason},jumpAge:0,jumpY:0,speed:0,seat:null,climb:null,
+    aiming:false,scoped:false,talkTarget:null,knockedAt:null,plunge:null,altitude:0,vehicleClaim:null,handsetOpen:false,
+    wheelUntil:0,stars:0,police:createPatrol(),detained:false,saveDue:true,skateSession:null,parkRound:null});
+  s.film.keypad=s.film.talking=false;
+  s.events.length=0;
+  if(reason==='Unfall')cycle(s,'impact',['fatal-crash','fatal-skid'],impact);
+  else if(reason==='Sturz vom Dach')cycle(s,'ledge',['fatal-fall','fatal-ledge']);
+  else if(reason==='Verhungert')cycle(s,'hunger',['hunger-fall','stagger']);
+  else if(reason==='Verdurstet')cycle(s,'thirst',['dehydrated','dry-palm']);
+  else cycle(s,'defeat',['fatal-hit','fatal-knees']);
+}
+
+function recover(s,traffic) {
+  loseBag(s);
+  const wasOpening=lockedInScene(s);
+  if(holdingDoor(s)){
+    Object.assign(s.film,{scene:'shelter',since:s.time,raid:null,hideBy:s.time+300,traced:false});
+  }
+  Object.assign(s,{defeat:null,interior:null,unit:'',onRoof:null,swimming:false,onTrain:false,health:100,stars:0,
+    money:0,police:createPatrol(),jail:null,jumpGround:null,lastTrafficHit:s.time,attentionFadesAt:0,
+    pizzaTarget:null,courierTarget:null,cameraJob:0,photoJob:0,photos:[],trialIndex:null,saveDue:true});
+  Object.assign(s.life,{meal:0,water:0,kit:0,grenade:0,flare:0,pulse:0,file:0,ammo:0,pistol:0,sniper:0,compact:0,mg:0,item:'none',
+    food:82,drink:85,deprived:0,glasses:false});
+  s.dizzy=false;
+  s.atlas.parcel=null;
+  s.walks.active=s.walkGuest=s.ferry=s.swing=s.crossing=s.voyage.active=null;
+  s.voyage.slalom.selected='';
+  s.gardens.stock.fill(0);
+  s.downhill=null;
+  s.journal.waypoint=null;
+  syncInventory(s);
+  const home=streetExit(sites.clinic);
+  Object.assign(s,safeFooting(s,{...home,heading:Math.atan2(home.normalX,home.normalZ)},traffic)??HOME);
+  if(wasOpening) {
+    s.film=loadFilm({scene:'bag',since:s.time,reels:s.film.reels},s.time);
+    resumeCampaign(s);
+  }
+  updateClock(s);
+  refreshCast(s);
+  if(!wasOpening)cut(s,'revived');
+  announce(s,'Wieder bei Bewusstsein. Dein Bargeld und der Rucksack sind weg.','Spital Westkai');
+}
+
+function stepInjury(s,dt,traffic) {
+  if(!s.defeat && s.health<=0)beginDefeat(s,traffic,'Verletzungen');
+  if(!s.defeat && !s.plunge && s.knockedAt==null && s.time-s.riseAt>=.65)return false;
+  s.time+=dt;
+  if(s.defeat) {
+    if(s.time-s.defeat.at>=15)recover(s,traffic);
+  } else if(s.plunge) {
+    const f=s.plunge, age=s.time-f.at;
+    const progress=Math.min(1,age/.37);
+    s.x=f.x+(f.landing.x-f.x)*progress;
+    s.z=f.z+(f.landing.z-f.z)*progress;
+    if(f.height-8.15*age*age<=0) {
+      Object.assign(s,f.landing,{onRoof:null,plunge:null,landedAt:s.time,lastTrafficHit:s.time});
+      s.health=Math.max(0,s.health-Math.ceil(Math.max(0,f.height-3)*12));
+      if(!s.health)beginDefeat(s,traffic,'Sturz vom Dach');
+      else s.knockedAt=s.time;
+    }
+  }
+  return true;
+}
+
+export function updateGame(state, input = {}, dtSeconds = 0, environment = [], people = []) {
+  if(state.streetDuelCall?.detain || state.police.surrender?.defeated)input={};
+  const keyTurn = Number(Boolean(input.right)) - Number(Boolean(input.left));
+  const keyStride = Number(Boolean(input.forward)) - Number(Boolean(input.backward));
+  let turn = clamp(finite(input.moveX) || keyTurn, -1, 1);
+  let stride = clamp(finite(input.moveY) || keyStride, -1, 1);
+  let strafe = state.inCar ? 0 : clamp(finite(input.strafe), -1, 1);
+  const scale = Math.max(1, Math.hypot(strafe || turn, stride));
+  if (!strafe) turn /= scale;
+  strafe /= scale;
+  stride /= scale;
+
+  const real = clamp(finite(dtSeconds), 0, 0.15);
+  if (!real) return state;
+  const duration = cityStepTime(state,input,real);
+  if (state.bookAt !== undefined && bookAction(state, roomFor(state))?.id !== 'relic:case') delete state.bookAt;
+  if(state.arrest){updateArrest(state,duration);return state;}
+  if(state.detained){state.wheelUntil=0;beginArrest(state);return state;}
+  if(stepInjury(state,duration,environment))return state;
+  const depleted=stepNeeds(state, duration);
+  if(depleted){beginDefeat(state,environment,depleted);return state;}
+  waterInRain(state);
+  if(state.downhill){
+    state.time+=duration;
+    stepDownhill(state,duration,{turn,stride,strafe,brake:input.brake},environment);
+    updateClock(state);
+    return state;
+  }
+  advanceStreet(state);
+  if(input.cable && !state.holdingCable)hookLine(state,input.cableHeading??state.heading);
+  state.holdingCable=!!input.cable;
+  if (state.crossing || state.swing) {
+    state.time+=duration;
+    if(state.crossing)stepCrossing(state,duration,environment);
+    else stepTether(state,duration,{turn,stride,strafe,brake:input.brake,cable:input.cable},environment);
+    stepVoyage(state);
+    updateClock(state);
+    stepStory(state);
+    return state;
+  }
+  if (state.ferry) {
+    state.time+=duration;
+    sail(state,duration);
+    updateClock(state);
+    stepStory(state);
+    return state;
+  }
+  visitWalks(state);
+  if(state.wheelUntil>state.time && !state.interior && !state.stars && !state.inCar) {
+    state.time+=duration;
+    state.speed=0;
+    updateClock(state);
+    stepStory(state);
+    return state;
+  }
+  if (state.busRide) {
+    state.time+=duration;
+    stepBus(state,duration,environment,people);
+    updateClock(state);
+    stepStory(state);
+    updateActivities(state,duration);
+    return state;
+  }
+  if (state.onTrain) {
+    state.time += duration;
+    trainStep(state, (x,z) => footFits(state,x,z,0,environment) && !map.isWater(x,z),input,duration);
+    updateClock(state);
+    stepStory(state);
+    coastStep(state,duration);
+    updateActivities(state,duration);
+    return state;
+  }
+  const operating = state.construction?.operating;
+  const previousX=state.x, previousZ=state.z;
+  const steps = Math.ceil(duration * 60);
+  const dt = duration / steps;
+  if (state.seat && (stride || turn || strafe || input.jump)) state.seat = null;
+  if (input.jump && !state.jail?.transition && !operating && !state.jumpHeld && !state.inCar && !state.jumpAge && !state.climb && !state.swimming) {
+    state.jumpAge = 0.001;
+    state.jumpGround = { x: state.x, z: state.z, lastClear: { x: state.x, z: state.z } };
+  }
+  state.jumpHeld = Boolean(input.jump);
+  for (let step = 0; step < steps; step += 1) {
+    state.time += dt;
+    if(state.guardBite && (state.guardBite.until<=state.time || state.interior ||
+        state.inCar || distance(state,state.guardBite.dog)>2.4))state.guardBite=null;
+    updateJump(state, dt, environment);
+    if (operating || state.jail?.transition) continue;
+    const roadX=state.x;
+    if (state.climb) climbStep(state);
+    else if (state.inCar) drive(state, turn, stride, input, dt, environment, registerImpact, text => {
+      if (state.time - state.lastInfo > 3) {
+        state.lastInfo = state.time;
+        announce(state, text, 'Flugfunk', 'notification');
+      }
+    });
+    else if (!state.seat) moveOnFoot(state, turn, stride, strafe, input.sprint, dt, environment, people);
+    if(inverRoute(state))applyBarrier(state,roadX,state.inCar?types[state.rideType].axle+types[state.rideType].radius+.36:.66);
+    if(state.plunge || state.health<=0)break;
+  }
+  if(!state.jumpAge)state.leap=null;
+  state.swimming = !state.inCar && !state.interior && !state.onRoof && map.isWater(state.x, state.z);
+  if (state.swimming || state.climb || state.seat) state.aiming = false;
+  updateClock(state);
+  journeyStep(state,duration);
+  coastStep(state,duration);
+  districtStep(state,duration);
+  stepEquipment(state,environment);
+  stepDamage(state,environment);
+  constructionStep(state, input, duration, environment, people);
+  const impact=trafficImpact(state, environment);
+  if(state.health<=0){beginDefeat(state,environment,'Unfall',impact);return state;}
+  updateStreetDuel(state);
+  updatePatrol(state, duration, environment, people);
+  stepCrosswalk(state,previousX,previousZ,duration,environment);
+  if(state.health<=0){beginDefeat(state,environment,'Verletzungen');return state;}
+  if (state.detained) {state.wheelUntil=0; beginArrest(state); return state;}
+  if (state.jail) custodyStep(state,duration,base=>safeFooting(state,base,environment));
+  stepStory(state);
+  refreshCast(state);
+  if(state.parkRound)stepPark(state,duration);
+  cityStep(state);
+  updateActivities(state, duration);
+  if (state.vehicleClaim && !environment.some(car => car.id === state.vehicleClaim.id && car.visible &&
+    Math.hypot(car.x - state.x, car.z - state.z) < 5)) state.vehicleClaim = null;
+  updateDriver(state,duration,environment);
+  if(state.doorThreat)resolveDoorThreat(state,environment);
+  stepVoyage(state);
+  updateTrial(state);
+  scenicPause(state);
+  return state;
+}
+
+function placeInteraction(state, place) {
+  const { id, name } = place;
+  if (state.pizzaTarget === id) return { id, label: 'Pizza abliefern', detail: name };
+  if (state.courierTarget === id) return { id, label: 'Paket abgeben', detail: name };
+  if (!state.profession?.active && id === 'pizzeria' && !state.pizzaTarget) return { id, label: 'Pizzaauftrag annehmen', detail: name };
+  if (!state.profession?.active && id === 'courier' && !state.courierTarget) return { id, label: 'Kurierauftrag annehmen', detail: name };
+  if (id === 'quay-office' && state.deliveries && state.luLead === 0) return { id, label: 'Mara nach Lu fragen', detail: name };
+  if (id === 'tea-kiosk') {
+    if (state.cameraJob === 0) return { id, label: 'Mit Imani sprechen', detail: name };
+    if (state.cameraJob === 2) return { id, label: 'Kamera zurückgeben', detail: name };
+  }
+  if (id === 'lost-camera' && state.cameraJob === 1) return { id, label: 'Kamera aufheben', detail: name };
+  if (id === 'photo-board') {
+    if (state.photoJob === 0) return { id, label: 'Mit Esra sprechen', detail: name };
+    if (state.photoJob === 1 && state.photos.length === PHOTO_ROUTE.length) return { id, label: 'Fotos abgeben', detail: name };
+  }
+  if (state.photoJob === 1 && PHOTO_ROUTE.includes(id) && !state.photos.includes(id)) {
+    return { id, label: 'Foto machen', detail: name };
+  }
+  if (id === 'gym') {
+    const seconds = Math.ceil(state.gymReadyAt - state.time);
+    if (seconds > 0) return { id, label: 'Trainingspause', detail: `Wieder bereit in ${seconds} s`, disabled: true };
+    return { id, label: 'Trainieren', detail: 'Regeneriert Gesundheit' };
+  }
+  if (id === 'lookout') {
+    if (state.deliveries && state.luLead === 1) return { id: 'meet-lu', label: 'Mit Lu sprechen', detail: name };
+    return { id, label: 'Aussicht geniessen', detail: name };
+  }
+  return null;
+}
+
+export function getInteraction(state, environment = [], vehicleVisible = () => true) {
+  if(state.streetDuelCall?.detain || state.police.surrender?.defeated)return null;
+  if(state.defeat || state.arrest || state.plunge || state.time-state.riseAt<.65)return null;
+  if(state.knockedAt!=null)return {id:'rise',label:'Aufstehen',detail:'Nach dem Aufprall',disabled:state.time-state.knockedAt<.65};
+  if(state.skateSession)return {id:'stop-skate',label:'Board abgeben',detail:'Skaterunde'};
+  if(state.downhill)return hillAction(state);
+  if (state.jail) return custodyAction(state);
+  if(holdingDoor(state)) return filmAction(state);
+  if (state.crossing) return crossingAction(state);
+  if (state.swing) return swingAction(state);
+  if (state.ferry) return walkAction(state);
+  if (state.climb) return null;
+  if (state.busRide) return busRideAction(state);
+  if (state.onTrain) return transitAction(state);
+  if (state.construction?.operating) return constructionAction(state);
+  const bite=state.guardBite;
+  if(bite && !bite.defended && bite.until>state.time && !state.interior && state.health>0 &&
+    !state.jumpAge && !state.swimming && !state.seat && !(bite.dog.fleeUntil>state.time) &&
+    distance(state,bite.dog)<1.55 && canTalkTo(state,bite.dog)){
+    return {id:'repel',label:state.rating==='brutal'?'Zurückschlagen':'Abwehren',detail:bite.dog.name+' · '+Math.ceil(bite.until-state.time)+' s'};
+  }
+  const slalom=courseAction(state);
+  if(slalom)return slalom;
+  if(state.parkRound)return parkActionOffer(state);
+  const road=roadAction(state);
+  if(road)return road;
+  const contract=professionAction(state);
+  if(contract)return contract;
+  const coast=coastAction(state);
+  if (coast) return coast;
+  const work=careerAction(state);
+  if (work && !lockedInScene(state)) return work;
+  const voyage=voyageAction(state);
+  if(voyage && state.onRoof)return voyage;
+  if (state.seat || state.onRoof) return objectAction(state);
+  if (state.interior) {
+    const room = roomFor(state);
+    const film = filmAction(state);
+    if (film || lockedInScene(state)) return film;
+    const school=atlasAction(state);
+    if(school)return school;
+    if (state.unit === 'night' && Math.hypot(state.x,state.z-1.6) <= 3) return {
+      id:'supply', label:'Schwarzmarkt',detail:'Nelas Vorräte',x:0,z:2.47 };
+    const floor = floorAction(state,room);
+    if (floor) return privateEntry(state,floor)?{...floor,label:'Privattür öffnen',detail:floor.label}:floor;
+    if (room && distance(state, room.exit) < 2.4) return { id: 'exit-building', label: 'Rausgehen', detail: room.name };
+    const homeTask=homeLifestyleAction(state,room);
+    if(homeTask)return homeTask;
+    const shop=highStreetAction(state,room);
+    if(shop)return shop;
+    if(room?.id.endsWith(':store')) {
+      const counter=room.fixtures.find(f=>f.kind==='counter');
+      if(counter && distance(state,counter)<3.25) return {
+        id:room.id==='b:0:0:store'?'books':'wardrobe',label:'Einkaufen',detail:room.name,x:counter.x,z:counter.z
+      };
+    }
+    if (room?.kind === 'pizzeria' && !state.profession?.active && !state.pizzaTarget && distance(state, room.food) < 2.9) {
+      return placeInteraction(state, PLACE_BY_ID.get('pizzeria'));
+    }
+    const discovery = discoveryAction(state,room);
+    if (discovery) return discovery;
+    if(myRoom(state) && !state.aiming && !state.jumpAge) {
+      const bath=room.fixtures.find(f=>f.kind==='shower');
+      if(bath && distance(state,bath)<2.37)return {
+        id:'home:shower',label:'Duschen',detail:state.life.showerDay===state.day?'Frisch machen':'Erste Dusche heute · +6 Leben',x:bath.x,z:bath.z
+      };
+    }
+    const workout = gymAction(state, room);
+    if (workout) return workout;
+    if (myRoom(state)) {
+      const kitchen = room.fixtures.find(f => f.kind === 'kitchen');
+      if (kitchen && distance(state, kitchen) < 2.3) return {
+        id: 'kitchen', label: 'Kochen', detail: 'Eigene Küche', x: kitchen.x, z: kitchen.z
+      };
+    }
+    const stash = stashAction(state,room);
+    const desk=computerAction(state,room);
+    if(desk){
+      const mail=contractMail(state);
+      if(mail)desk.detail='Raster 86 · '+mail.title;
+      const seat=objectAction(state);
+      return {...desk,alternate:seat || stash,...(seat&&stash?{more:[stash]}:{})};
+    }
+    if (stash) {
+      const book = bookAction(state, room);
+      const other = objectAction(state);
+      return { ...stash, alternate:book || other, ...(book && other ? { more:[other] } : {}) };
+    }
+    return objectAction(state);
+  }
+  const activity = activityInteraction(state);
+  if (activity && !state.altitude) return activity;
+  if (state.inCar) {
+    if (Math.abs(state.speed) > 2.6 || state.altitude) return null;
+    const start = PLACE_BY_ID.get('time-trial');
+    const dock=state.rideType==='boat' && inLicht(state.x,state.z);
+    const exit = { id: 'exit-car', label: dock?'Anlegen':isRider(state.rideType) ? 'Absteigen' : 'Aussteigen', detail: types[state.rideType].name };
+    const stamp=walkAction(state);
+    if(stamp)return {...stamp,alternate:exit};
+    if (!state.profession?.active && eligibleForTrial(state) && state.trialIndex === null && distance(state, start) <= start.radius) {
+      return { id: start.id, label: 'Zeitfahrt starten', detail: start.name, alternate: exit };
+    }
+    const tow = towAction(state,environment);
+    return tow ? { ...tow, alternate:exit } : exit;
+  }
+  if (state.jumpAge) return null;
+  const choices = [];
+  const add = (choice, d) => { if (choice) choices.push({ ...choice, distance: d }); };
+  if(availableOperation(state)){
+    for(const site of operations)if(distance(state,site)<=3.2){
+      add({id:'fight-'+site.id,label:site.name,detail:'Sperrfeuer · '+site.site},-3.7);
+    }
+  }
+  add(voyage,-3.5);
+  add(parkActionOffer(state),-2.8);
+  add(gardenAction(state),-2.7);
+  add(crossingAction(state),-3);
+  add(hillAction(state),-2.95);
+  add(constructionAction(state), -2);
+  add(pumpWork(state),-3.1);
+  const nearby=atlasAction(state);
+  if(nearby)add(nearby,distance(state,nearby)*.5);
+  const step=walkAction(state);
+  if(step)add(step,step.id==='walk:fair' ? .38 : -2.1);
+  const vehicle = parkAction(state, vehicleVisible);
+  if (state.swimming) return vehicle;
+  if (vehicle) add(vehicle, vehicle.distance);
+  const passage = transitAction(state);
+  if (passage) add(passage,distance(state,passage));
+  const line=!busRestriction(state) && lineAction(state,localStop(state));
+  if(line)add(line,distance(state,line));
+  for (const place of places) {
+    const d = distance(state, place);
+    if (d <= (place.radius ?? 5)) add(placeInteraction(state, place), d);
+  }
+  for (const car of environment) {
+    if (car.kind !== 'car' || !car.visible || !validId(car.id) || car.id === state.parked.vehicleId ) continue;
+    const d = distance(state, car);
+    if (d > 4.25 || !vehicleVisible(car)) continue;
+    const count = state.vehicleClaim?.id === car.id ? state.vehicleClaim.count : 0;
+    if(car.rideType==='bus' && !busRestriction(state)) {
+      const passenger=busPassenger(state,car);
+      if(passenger){add(passenger,count?-1:d);continue;}
+    }
+    add({ id: 'claim-' + car.id, label: car.damage >= 100 ? 'Wrack übernehmen' : car.abandoned ? 'Einsteigen' : 'Fahrer herausziehen',
+      detail: car.damage >= 100 ? 'Reparatur nötig' : car.abandoned ? 'Verlassenes Fahrzeug' : count + '/5', x: car.x, z: car.z }, count ? -1 : d);
+  }
+  const cx = Math.floor(state.x / BLOCK), cz = Math.floor(state.z / BLOCK);
+  for (let x = cx - 1; x <= cx + 1; x++) for (let z = cz - 1; z <= cz + 1; z++) {
+    for (const b of map.doorsFor(x, z)) {
+      const d = distance(state, b.door);
+      if (d <= 2.35) {
+        const works=damageAction(state,b,d);
+        if(works){
+          add(works,-4);
+          if(works.id!=='site:start:'+b.id)continue;
+        }
+        const door={ id:'enter-'+b.id,label:'Reingehen',detail:b.name,x:b.door.x,z:b.door.z };
+        if(privateEntry(state,door))door.label='Privattür öffnen';
+        add(door,d);
+      }
+    }
+  }
+  const prop = objectAction(state);
+  if (prop) add(prop, distance(state, prop.prop));
+  choices.sort((a, b) => a.distance - b.distance);
+  if (!choices.length) return null;
+  const primary=choices[0];
+  const options=new Map();
+  for(const c of choices){
+    if(!options.has(c.id))options.set(c.id,c);
+    if(c.alternate&&!options.has(c.alternate.id))options.set(c.alternate.id,c.alternate);
+  }
+  if(options.size<2)return primary;
+  const [,second,...more]=options.values();
+  return {...primary,alternate:second,...(more.length?{more}:{})};
+}
+
+// Rebuild on selection. A passing car or an old menu cannot grant a remote interaction.
+export function availableActions(action){
+  return action?[action,...(action.alternate?[action.alternate]:[]),...action.more||[]]:[];
+}
+
+function exitCar(state, environment) {
+  const fx = Math.sin(state.heading), fz = Math.cos(state.heading);
+  const { radius, axle } = types[state.rideType];
+  const offset = isRider(state.rideType) ? 1.45 : state.rideType === 'boat' ? 4.75 : state.rideType === 'plane' ? 5.55 : radius + 1.54;
+  const sides = [[-fz, fx, offset], [fz, -fx, offset], [-fx, -fz, axle + radius + 0.85], [fx, fz, axle + radius + 0.85]];
+  const candidates = canalLandings(state,environment) ?? sides.map(([dx, dz, step]) => ({ x: state.x + dx * step, z: state.z + dz * step }));
+  if (state.rideType === 'boat') candidates.sort((a, b) => Number(map.isWater(a.x, a.z)) - Number(map.isWater(b.x, b.z)));
+  for (const { x, z, mooring } of candidates) {
+    if (!footFits({ ...state, inCar: false }, x, z, 0, environment)) continue;
+    if(mooring)Object.assign(state.parked,mooring);
+    Object.assign(state, { x, z, inCar: false, speed: 0, vehicleDoorAt: state.time, swimming: map.isWater(x, z),
+      aiming:false, scoped:false, leaning:false, windowYaw:0, mirror:false });
+    return;
+  }
+  announce(state, 'Hier ist kein Platz zum Aussteigen.', 'Verkehr', 'notification');
+}
+
+function placeName(id) {
+  return PLACE_BY_ID.get(id)?.name ?? id;
+}
+
+function localExchange(state,shot,place,people) {
+  // A staffed stand can be a metre to either side of the map pin. Turn
+  // towards the person who is actually here. Keep unstaffed drop-offs solo.
+  const partner=people.find(a=>a.id===place&&a.local&&canTalkTo(state,a)&&
+    !(a.fleeUntil>state.time)&&Math.hypot(a.x-state.x,a.z-state.z)<=2.2);
+  if(partner)return cut(state,shot,partner);
+  const site=PLACE_BY_ID.get(place);
+  const heading=site&&Math.hypot(site.x-state.x,site.z-state.z)>.2?
+    Math.atan2(site.x-state.x,site.z-state.z):state.heading;
+  return cut(state,shot,null,{heading});
+}
+
+export function interact(state, requestedAction, environment = [], people = [], vehicleVisible = () => true) {
+  const primary = getInteraction(state, environment, vehicleVisible);
+  const action = requestedAction === undefined ? primary
+    : availableActions(primary).find(a=>a.id===requestedAction)??null;
+  if (!action || action.disabled) return action;
+  const { id } = action;
+  const lock=privateEntry(state,action);
+  if(lock){
+    state.aiming=state.scoped=false;
+    state.speed=0;
+    nextPuzzle(state,lock);
+    state.openPanel='entry';
+    return action;
+  }
+
+  if(id==='repel'){
+    const bite=state.guardBite, dog=bite.dog;
+    Object.assign(bite,{defended:true,reply:state.time,until:state.time+1.1});
+    Object.assign(dog,{repelledAt:state.time,keepAway:state.time+10,warningAt:0,
+      talkUntil:0,bumpUntil:0,emotion:'surprised',reactionUntil:state.time+1.6});
+    state.aiming=state.scoped=false;
+    const harsh=state.rating==='brutal';
+    const id=harsh?'shake-off':'block-paws';
+    bite.cue=id;
+    cut(state,id,dog);
+    if(harsh)recordDispatch(state,'sleeve');
+    if(state.time-(state.lastDogLine??-100)>35){
+      announce(state,harsh?(dog.name==='Kalle'?'Die Hose war noch nicht abbezahlt.':'Der Briefträger hatte recht.'):'Kein Leckerli. Das ist mein Bein.','Milo');
+      state.lastDogLine=state.time;
+    }
+  }
+  else if(id==='stop-skate')state.skateSession=null;
+  else if (id.startsWith('cross:')) {useCrossing(state,id,environment);stepVoyage(state);}
+  else if (id.startsWith('voyage:'))useVoyage(state,id);
+  else if (id.startsWith('garden:'))useGarden(state,id);
+  else if (id.startsWith('descent:'))useHill(state,id,environment);
+  else if (id.startsWith('park:')||id.startsWith('round:'))playPark(state,id);
+  else if (id==='slalom:reset')returnToPad(state);
+  else if (id.startsWith('slalom:'))startCourse(state,id);
+  else if (id==='tether:release')release(state);
+  else if (id==='tether:land')launch(state,state.heading,true,environment);
+  else if(id==='rise') {
+    state.knockedAt=null;
+    state.lastTrafficHit=state.riseAt=state.time;
+    state.emotion=null;
+    cut(state,'getting-up',null,{priority:true});
+  } else if(id.startsWith('contract:'))doContract(state,id);
+  else if (id.startsWith('atlas:'))visitVenue(state,id.slice(6));
+  else if (id.startsWith('walk:'))useWalk(state,id);
+  else if (id.startsWith('coast:')) useCoast(state,id);
+  else if (id.startsWith('career:')) doCareer(state,id);
+  else if (id.startsWith('cell:')) {
+    useCustody(state,id);
+    if(id==='cell:library'&&state.jail)state.openPanel='library';
+    if (state.escapeRoute) custodyStep(state,0,base=>safeFooting(state,base,environment));
+  } else if (id.startsWith('build:')) useConstruction(state,action);
+  else if (id === 'supply') state.openPanel = 'market';
+  else if (id === 'desk') state.openPanel='desktop';
+  else if (id === 'high-street') state.openPanel='high-street';
+  else if (id.startsWith('site:'))workSite(state,id);
+  else if (id==='home:sleep'||id==='home:wardrobe'||id.startsWith('restaurant:')) useHomeLifestyle(state,id);
+  else if (id === 'books' || id === 'wardrobe') state.openPanel=id;
+  else if (id === 'kitchen') state.openPanel = 'kitchen';
+  else if (id==='home:shower') {
+    const before=state.health;
+    if(state.life.showerDay!==state.day)state.health=Math.min(100,state.health+6);
+    state.life.showerDay=state.day;
+    state.storyClip='shower';
+    state.saveDue=true;
+    state.speed=0;
+    announce(state,'Frisch geduscht'+(state.health>before?' · +'+Math.round(state.health-before)+' Leben':''),'','notification');
+  }
+  else if (id==='inver:late'||id==='inver:car'){
+    if(id==='inver:late')acceptInver(state);
+    if(!takeRoadCar(state,environment))announce(state,'Die Ausfahrt ist belegt. Versuche es gleich noch einmal.','Garage');
+    else {
+      cut(state,'westbound',null,{story:true,vehicle:state.parked});
+      announce(state,'Geradeaus nach Westen, dann auf die A7 Richtung Inver.','Tobi · Funk');
+    }
+  }
+  else if (id.startsWith('fitness:')) exercise(state, action);
+  else if (id.startsWith('film:') && !action.street) {
+    useFilm(state,id);
+    if(id==='film:pay' && state.film.scene==='end')clearCase(state);
+  } else if (id === 'lift') state.openPanel='lift';
+  else if (id.startsWith('visit:')) {
+    placeInside(state,state.interior,action.to,action.position);
+  } else if (id.startsWith('stash:')) {
+    if (searchStash(state,action)) {
+      damageHousehold(state);
+      raiseAlarm(state,1);
+      reportIncident(state,'Hausverwaltung','Fremdes Eigentum');
+      state.disturbance = {kind:'robbery',x:state.x,z:state.z,at:state.time};
+    }
+  } else if (id==='bus:ride') {
+    boardBus(state,action,environment);
+  } else if (id.startsWith('bus:')) {
+    useBusAction(state,action,environment);
+  } else if (id.startsWith('rail:') || id.startsWith('passage:')) {
+    useTransit(state,action,(x,z) => footFits(state,x,z,0,environment) && !map.isWater(x,z));
+  } else if (id.startsWith('relic:')) {
+    useDiscovery(state,action,roomFor(state));
+  } else if (id.startsWith('tow:')) {
+    useTow(state,action,environment);
+  } else if (id.startsWith('activity:')) {
+    doActivity(state, id);
+  } else if (id === 'enter-car' || id.startsWith('board:')) {
+    board(state, action.car);
+  } else if (id === 'exit-car') {
+    const road=inverRoute(state)&&isRoadCar(state)&&atBarrier(state);
+    exitCar(state, environment);
+    if(road&&reachInver(state))announce(state,'Die Brücke ist dicht. Halt durch, ich bin unterwegs!','Tobi · Funk');
+  } else if (id.startsWith('claim-car-')) {
+    const car = environment.find(item => item.id === id.slice(6));
+    if (!car) return action;
+    if (!claimDriver(state,car,environment)) return action;
+    raiseAlarm(state, Math.max(1, state.stars));
+    const unattended = car.abandoned || car.damage >= 100;
+    reportIncident(state,unattended ? 'Verkehrszentrale' : state.fleeingDriver?.name || 'Fahrer','Fahrzeugübernahme');
+    announce(state, (unattended ? 'Fahrzeug übernommen' : 'Übernahme 5/5') + ' · Die Polizei sucht nach dir.', 'Fahndung', 'notification');
+  } else if (id.startsWith('use:') || id === 'stand' || id === 'down') {
+    const fits = (x, z) => groundFits(state, x, z, WALK_RADIUS) && vacantAt(state, x, z, WALK_RADIUS, environment);
+    if (!useObject(state, action, fits)) announce(state, 'Hier fehlt Platz. Versuch die andere Seite.', '', 'notification');
+  } else if (id.startsWith('enter-b:')) {
+    placeInside(state,id.slice(6),entranceUnit(id.slice(6)));
+    if(state.interior===map.HOME_ID && ['home','landing'].includes(state.film.scene))
+      cut(state,'home-lobby',null,{story:true});
+    if(state.journal.waypoint?.id===state.interior)state.journal.waypoint=null;
+  } else if (id === 'exit-building' || (id.startsWith('film:') && action.street)) {
+    const door = streetExit(state.interior,state.unit);
+    if (door) {
+      const x = door.x + door.normalX, z = door.z + door.normalZ;
+      const available = [[0, 0], [0, 0.9], [-1.2, 0], [1.2, 0], [-2.4, 0], [2.4, 0], [0, -2], [-3.8, 0], [3.8, 0]]
+        .find(([dx, dz]) => footFits(state, x + dx, z + dz, 0, environment));
+      // A long bus can cover every doorstep candidate and stay parked forever.
+      // Look along the pavement before searching a wider, collision-free arc.
+      const landing = available ? { x: x + available[0], z: z + available[1] } :
+        safeFooting(state, door, environment);
+      if (!landing) { announce(state, 'Der Ausgang ist gerade versperrt.', '', 'notification'); return action; }
+      const doorAnimation = state.unit==='service'?null:{ id: state.interior, at: state.time, entering: false };
+      Object.assign(state, { x: landing.x, z: landing.z, heading: Math.atan2(door.normalX, door.normalZ),
+        interior: null, unit:'', speed: 0, jumpY: 0, jumpAge: 0, aiming: false, swimming: map.isWater(landing.x, landing.z), doorAnimation });
+      if (filmExit(state)) {
+        raiseAlarm(state,bankSearchLevel(state,state.film.exitRoute==='service'),35);
+        reportIncident(state,state.film.juriDown?'Bankalarm':'Juri','Überfall auf die Stadtbank',Math.max(2,state.stars));
+      }
+    }
+  } else if (id === state.pizzaTarget) {
+    const firstDelivery = state.deliveries === 0;
+    state.pizzaTarget = null;
+    state.deliveries += 1;
+    state.money += firstDelivery ? 48 : 36;
+    localExchange(state,firstDelivery?'first-pizza':'tip',id,people);
+    announce(state, firstDelivery
+      ? 'Lu ist seit gestern verschwunden. Vor ihrer Tür lag ein Lieferschein vom Westkai. Gib Sofia Bescheid, ja? Die Pizza nehme ich an.'
+      : 'Genau richtig. Die Pizza ist noch warm!', firstDelivery ? 'Nachbarin' : 'Kundschaft');
+  } else if (id === state.courierTarget) {
+    state.courierTarget = null;
+    state.courierRuns += 1;
+    localExchange(state,'delivered',id,people);
+    state.money += 32;
+    announce(state, 'Danke, das Paket ist angekommen.', 'Empfang');
+  } else if (id === 'pizzeria') {
+    state.pizzaTarget = DELIVERY_ROUTE[state.deliveries % DELIVERY_ROUTE.length];
+    localExchange(state,'pizza',id,people);
+    if (state.deliveries === 0) {
+      announce(state, 'Die erste Pizza ist für Lu. Wir haben den Laden früher zusammen geführt. Sag ihr, dass ich wieder geöffnet habe.', 'Sofia');
+    } else {
+      announce(state, `Die nächste Pizza geht an ${placeName(state.pizzaTarget)}. Danke fürs Ausfahren.`, 'Sofia');
+    }
+  } else if (id === 'quay-office') {
+    state.luLead = 1;
+    localExchange(state,'quay',id,people);
+    announce(state, 'Lu hat heute Morgen Material für einen neuen Imbiss abgeholt. Wenn du sie suchst, schau beim Aussichtspunkt am Nordhang vorbei.', 'Mara');
+  } else if (id === 'time-trial') {
+    state.trialIndex = 0;
+    state.trialEnd = state.time + TRIAL_LIMIT;
+    state.trialRun=[];
+    recordTrial(state);
+    announce(state, 'Folge den drei Kontrollpunkten. Du hast ' + TRIAL_LIMIT + ' Sekunden.', 'Remy');
+  } else if (id === 'tea-kiosk') {
+    if (state.cameraJob === 0) {
+      state.cameraJob = 1;
+      localExchange(state,'camera-lost',id,people);
+      announce(state, 'Meine Kamera liegt wohl noch auf der Bank am Kanal. Bringst du sie mir zurück?', 'Imani');
+    } else {
+      state.cameraJob = 3;
+      localExchange(state,'negatives',id,people);
+      state.money += 28;
+      announce(state, 'Da bist du ja. Danke! Auf der Kamera sind alle Bilder vom letzten Sommer.', 'Imani');
+    }
+  } else if (id === 'lost-camera') {
+    state.cameraJob = 2;
+    cut(state,'camera-found',PLACE_BY_ID.get(id));
+    announce(state, 'Kamera gefunden. Bring sie zu Imanis Teestand.', '', 'notification');
+  } else if (id === 'photo-board') {
+    if (state.photoJob === 0) {
+      state.photoJob = 1;
+      localExchange(state,'commission',id,people);
+      announce(state, 'Für meine Fotowand fehlen Bilder von der Westpromenade, der Kanalbrücke und den Treppen am Nordhang.', 'Esra');
+    } else {
+      state.photoJob = 2;
+      localExchange(state,'exhibit',id,people);
+      state.money += 64;
+      announce(state, 'Genau diese Ecken wollte ich zeigen. Danke für die Fotos!', 'Esra');
+    }
+  } else if (PHOTO_ROUTE.includes(id)) {
+    state.photos.push(id);
+    cut(state,'bridge-photo');
+    announce(state, 'Foto aufgenommen · ' + state.photos.length + ' von ' + PHOTO_ROUTE.length, '', 'notification');
+  } else if (id === 'meet-lu') {
+    state.luLead = 2;
+    localExchange(state,'lu','lookout',people);
+    announce(state, 'Mein Handy ist ins Hafenbecken gefallen. Ich bin okay! Sag Sofia, ich komme zur Eröffnung. Den Platz für meinen Imbiss habe ich endlich gefunden.', 'Lu');
+  } else if (id === 'courier') {
+    state.courierTarget = COURIER_ROUTE[state.courierRuns % COURIER_ROUTE.length];
+    localExchange(state,'dispatch',id,people);
+    announce(state, `Kannst du dieses Paket abgeben? Auf dem Etikett steht ${placeName(state.courierTarget)}.`, 'Nico');
+  } else if (id === 'gym') {
+    state.workouts += 1;
+    cut(state,'workout');
+    state.health = Math.min(100, state.health + 35);
+    state.gymReadyAt = state.time + 40;
+    announce(state, state.workouts <= 8 ? 'Du sprintest schneller. Drinnen trainierst du Kraft und Koordination.' : 'Dein Sprint ist auf Höchststufe. Wie wär’s mit einer Runde am Gerät?', 'Jo');
+  } else if (id === 'lookout') {
+    cut(state,'lookout',null,{heading:Math.atan2(-state.x,-state.z)});
+    announce(state, 'Von hier oben sieht die Stadt fast aus wie früher.', 'Alex');
+  }
+  syncInventory(state);
+  stepStory(state);
+  refreshCast(state);
+  return action;
+}
+
+function stepStory(state) {
+  filmStep(state);
+  if(!state.refugeDispatch)return;
+  delete state.refugeDispatch;
+  raiseAlarm(state,3,52);
+  reportIncident(state,'Leitstelle','Kennzeichen erkannt',3);
+  state.saveDue=true;
+}
+
+export function getObjective(state) {
+  if (state.jail) return null;
+  if(state.downhill)return descentGoal(state);
+  if(state.crossing){
+    const {to,elapsed,duration}=state.crossing;
+    return {...to,label:'Ankunft in '+Math.ceil(duration-elapsed)+' s',riding:true};
+  }
+  if(['evade','hideout','shelter','stand','raid','home','inver','landing','profession','dealer'].includes(state.film.scene))return filmObjective(state);
+  if(state.voyage?.active)return voyageGoal(state);
+  if(state.parkRound)return parkGoal(state);
+  if(state.voyage?.slalom.selected)return flightGoal(state);
+  const contract=professionGoal(state);
+  if(contract)return contract;
+  const gates = journeyObjective(state);
+  if (gates) return gates;
+  const coast = coastObjective(state);
+  if (coast) return coast;
+  const career=careerObjective(state);
+  if (career) return career;
+  if (state.activities.active && state.trialIndex === null) return activityObjective(state);
+  const trial = state.trialIndex === null ? null : TRIAL_ROUTE[state.trialIndex];
+  const camera = state.cameraJob === 1 ? 'lost-camera' : state.cameraJob === 2 ? 'tea-kiosk' : null;
+  const photo = state.photoJob === 1 ? PHOTO_ROUTE.find(id => !state.photos.includes(id)) ?? 'photo-board' : null;
+  const taskId = trial ?? state.pizzaTarget ?? state.courierTarget ?? camera ?? photo;
+  if (!taskId && filmObjective(state)) return filmObjective(state);
+  if(!taskId && packageGoal(state))return packageGoal(state);
+  if (!taskId && state.city?.job) return cityGoal(state);
+  if (!taskId && state.walks?.active) return walkGoal(state);
+  if (!taskId && state.gardens?.festival?.follow && state.gardens.festival.done!==3) return festivalGoal(state);
+  if (!taskId && state.x< -440)return null;
+  const id = taskId ?? (state.deliveries || state.rating === 'brutal' ? null : 'pizzeria');
+  const place = PLACE_BY_ID.get(id);
+  if (!place) return null;
+  const task = trial ? 'Nordring ' + (state.trialIndex + 1) + '/' + TRIAL_ROUTE.length +
+    ' · ' + Math.max(0, Math.ceil(state.trialEnd - state.time)) + ' s'
+    : state.pizzaTarget ? 'Pizza abliefern'
+      : state.courierTarget ? 'Paket abgeben'
+        : camera ? state.cameraJob === 1 ? 'Imanis Kamera finden' : 'Kamera zu Imani bringen'
+          : photo ? photo === 'photo-board' ? 'Fotos zu Esra bringen' : 'Foto machen: ' + place.name
+            : 'Pizza bei Sofia abholen';
+  return { id, label: task, name: place.name, x: place.x, z: place.z };
+}
+
+export function getMissions(state) {
+  return [
+    {
+      title: 'Wieder geöffnet',
+      description: state.deliveries ? 'Lus Nachbarin hat die Pizza angenommen. Ein Lieferschein vom Westkai ist ihr einziger Hinweis auf Lu.' : (state.pizzaTarget
+        ? 'Bring die Pizza zu Lus Haus am Kanal.'
+        : 'Hol deine erste Pizza bei Sofia vor dem Laden oder drinnen an der Theke ab.'),
+      completed: state.deliveries > 0,
+    },
+    ...(state.deliveries ? [{
+      title: 'Der Lieferschein vom Westkai',
+      description: [
+        'Frag Mara im Hafenbüro am Westkai nach dem Lieferschein.',
+        'Mara hat Lu am Morgen gesehen. Schau beim Aussichtspunkt am Nordhang vorbei.',
+        'Du hast Lu am Nordhang getroffen. Sie plant einen neuen Imbiss und kommt zur Eröffnung.'
+      ][state.luLead],
+      completed: state.luLead === 2
+    }] : []),
+    {
+      title: 'Pizzaschicht',
+      description: state.deliveries && state.pizzaTarget ? `Liefere die Pizza hier ab: ${placeName(state.pizzaTarget)}.`
+        : 'Weitere Touren gibt es bei Sofia in der Pizzeria.',
+    },
+    {
+      title: 'Kurierfahrt',
+      description: state.courierTarget ? `Bring das Paket hierhin: ${placeName(state.courierTarget)}.`
+        : 'Nico vergibt am Kurierstand bezahlte Fahrten.',
+    },
+    {
+      title: 'Training',
+      description: 'Besuche das Fitnessstudio, um Gesundheit zu regenerieren und deinen Sprint zu verbessern.',
+    },
+    {
+      title: 'Nordring-Zeitfahrt',
+      description: state.trialIndex !== null
+        ? 'Fahre die drei Kontrollpunkte in Reihenfolge ab.'
+        : state.trialBest ? 'Bestzeit: ' + state.trialBest.toFixed(1) + ' s. Bei Remy am Nordring kannst du erneut starten.'
+          : 'Fahre zu Remy am Nordring. Starte im Lieferwagen und fahre drei Kontrollpunkte ab.',
+      completed: state.trialWins > 0,
+    },
+    {
+      title: 'Die vergessene Kamera',
+      description: [
+        'Sprich mit Imani an ihrem Teestand.',
+        'Suche die Kamera an der Bank am Kanal.',
+        'Bring die Kamera zu Imani zurück.',
+        'Imani hat ihre Kamera wieder.'
+      ][state.cameraJob],
+      completed: state.cameraJob === 3,
+    },
+    {
+      title: 'Bilder für Esras Fotowand',
+      description: state.photoJob === 0 ? 'Esra sucht Fotos für ihre Fotowand.'
+        : state.photoJob === 2 ? 'Esra hat ihre drei Fotos.'
+          : state.photos.length === PHOTO_ROUTE.length ? 'Bring Esra die Fotos.'
+            : 'Fotografiere die Westpromenade, die Kanalbrücke und die Treppen am Nordhang.',
+      completed: state.photoJob === 2,
+    },
+  ];
+}

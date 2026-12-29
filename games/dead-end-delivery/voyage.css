@@ -1,0 +1,85 @@
+/* Lichtbrueck travel card, transit line and pilot controls */
+#timing.komet-frequency i { background:#56dba2; }
+.komet-action svg { width:57%;height:57%; }
+#tether { color:#101a36;background:#ffc352;border-color:#ffeca4;box-shadow:0 3px #ad502f; }
+#tether.linked,#land { color:#85ffe2;background:#0b323d;border-color:#65dbcb; }
+#cable { background:#163555;color:#9eeeff;border-color:#79cddc; }
+#cable[aria-pressed="true"] { color:#0b2138;background:#6de7df; }
+#air-score { position:absolute;top:calc(var(--top) + 101px);left:50%;transform:translateX(-50%);pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums;
+  color:#b1ffe6;background:#0c233cf0;font-weight:850;border:1px solid #41d6b3;padding:9px 16px;border-radius:23px; }
+#air-score.miss { color:#ffd6bc;border-color:#ff936f; }
+@media(max-width:880px){#air-score { top:max(22%,calc(var(--top) + 96px));font-size:.77rem; }}
+@media(max-width:500px){#air-score { top:calc(var(--top) + 102px);left:auto;right:var(--right,12px);transform:none; }}
+#menu:is([data-kind="voyage"],[data-kind="railway"],[data-kind="gardens"],[data-kind="downhill"],[data-kind="waterbus"]) { width:min(615px,95vw);max-height:91dvh; }
+.harvest-stock { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:7px; }
+.harvest-stock > div { border:1px solid #ffffff24;border-radius:10px;background:#121d35;padding:9px; }
+.harvest-stock strong { display:block;font-size:.9rem;margin-bottom:9px; }
+.harvest-stock button { margin:2px 3px 0 0;font-size:.78rem;min-height:43px;padding:5px 8px; }
+.harvest-ready { box-shadow:inset 3px 0 #70f1c3;padding-left:12px; }
+.seed::before { content:'';display:inline-block;width:11px;height:13px;transform:rotate(28deg);border-radius:70% 8% 70% 16%;background:var(--swatch);margin-right:7px; }
+.voyage-banner { border-radius:16px;overflow:hidden;position:relative;isolation:isolate;
+  background:linear-gradient(110deg,#122947,#2e4a6c 50%,#e0967f);padding:19px 20px; }
+.voyage-banner::before { content:"";position:absolute;right:10%;top:12px;height:80px;aspect-ratio:1;border-radius:50%;
+  background:#ffe096;box-shadow:0 0 30px #ffba7260;z-index:-2; }
+.voyage-banner::after { content:"";position:absolute;right:0;bottom:0;width:50%;height:92%;z-index:-1;
+  background:repeating-linear-gradient(to bottom,#1d304b 0 5px,#ffd6993b 5px 7px),repeating-linear-gradient(90deg,#11213d 0 4px,#465168 4px 10px);
+  clip-path:polygon(0 100%,0 89%,13% 89%,13% 68%,24% 68%,24% 56%,31% 56%,31% 34%,39% 34%,39% 61%,48% 61%,48% 30%,52% 30%,55% 0,58% 30%,62% 30%,62% 65%,68% 65%,68% 48%,78% 48%,78% 82%,83% 82%,83% 28%,94% 28%,94% 75%,100% 75%,100% 100%);
+  mask-image:linear-gradient(to left,black 50%,transparent); }
+.voyage-banner strong,.voyage-banner small,.voyage-banner span,.voyage-ticket strong,
+.voyage-active span,.voyage-active small,.voyage-active strong,.station-row small { display:block; }
+.voyage-banner strong { font-size:clamp(1.7rem,4.6vw,2.3rem);font-weight:950;letter-spacing:-.04em;margin:.12em 0; }
+.voyage-banner small,.voyage-ticket small,.voyage-active small { font:bold .73rem/1.2 ui-monospace,monospace;letter-spacing:.09em;color:var(--mint); }
+.voyage-banner span { color:#e4edff;text-shadow:0 1px 3px #020922;font-size:.9rem; }
+.voyage-tabs,.voyage-group { display:flex;gap:8px;flex-wrap:wrap; }
+.voyage-tabs { margin:13px 0; }
+.voyage-tabs button { flex:1;justify-content:center; }
+.pilot-suits button::before { content:"";width:13px;height:13px;border-radius:50%;background:var(--swatch);border:1px solid #ffffff70; }
+.pilot-suits button[aria-pressed=true] { border-color:var(--swatch);box-shadow:inset 0 -2px 0 var(--swatch); }
+@media(max-width:550px){ .voyage-tabs button { flex:1 1 40%; } }
+.voyage-tabs button[aria-pressed=true] { background:#a5f5df;color:#091937;border-color:#86f2d2; }
+#park-cue { position:absolute;left:50%;top:calc(var(--top) + 103px);transform:translateX(-50%);min-width:192px;max-width:52vw;
+  border:1px solid #69d5c7;border-radius:14px;color:#f9faf0;background:#0a1b31ed;padding:8px 16px;text-align:center;pointer-events:none;
+  font-variant-numeric:tabular-nums;box-shadow:0 4px 13px #08122142; }
+#park-cue strong,#park-cue small,#park-cue span { display:block; }
+#park-cue small { font-size:.73rem;font-weight:750;letter-spacing:.035em;color:var(--mint); }
+#park-cue strong { font-size:clamp(.96rem,1.8vw,1.35rem);line-height:1.28;margin:.12em 0; }
+#park-cue span { font-size:.79rem;color:#ffd982;font-weight:750; }
+#park-cue.miss { border-color:#ff834d;background:#602c24e8; }
+@media(max-height:500px) { #park-cue { padding:5px 10px;top:calc(var(--top) + 4px);max-width:39vw;min-width:156px; } }
+@media(max-width:720px) { #park-cue { top:calc(var(--top) + 96px);max-width:55vw;left:64%;padding:5px 9px; } }
+.voyage-ticket,.voyage-active { padding:17px;border:1px solid #67809c63;border-radius:15px;margin:10px 0;background:#12203d; }
+.voyage-ticket strong,.voyage-active strong { font-size:1.15em;margin:6px 0; }
+.voyage-ticket p,.voyage-job p { color:#d7deec;font-size:.94rem;line-height:1.43;margin:7px 0 12px; }
+.voyage-active { background:#352c37;border-color:#f4b45574; }
+.voyage-active small { color:#ffcd87; }
+.voyage-active span { font-size:.9em;margin-bottom:12px;color:#ffebd7; }
+.voyage-job { border-bottom:1px solid #a1b6cb30; }
+.voyage-job summary { display:flex;align-items:center;cursor:pointer;padding:14px 8px;gap:12px; }
+.voyage-job summary span { font-weight:700;margin-right:auto; }
+.voyage-job summary::after { content:"+";font-size:1.2em;width:1em; }
+.voyage-job[open] summary::after { content:"−"; }
+.voyage-job[open] { background:#232b48;padding:4px 12px 14px;border-radius:11px; }
+.voyage-job[open] summary { padding-inline:0; }
+.voyage-job b,.station-goal small { color:var(--mint); }
+.station-row { position:relative;display:flex;align-items:center;gap:15px;min-height:65px; }
+.station-row b { border-radius:50%;color:#10213a;background:#ffb181;width:29px;height:29px;line-height:29px;text-align:center;z-index:1; }
+.station-row strong { display:block; }
+.station-row small { margin-top:3px; }
+.station-row button { margin-left:auto; }
+.station-row:not(:last-child)::after { content:"";background:#ff9f74;position:absolute;left:12px;width:5px;top:50%;height:100%; }
+.station-current b { background:#81ffdd;box-shadow:0 0 0 4px #9effed40; }
+@media(max-height:800px) {
+  .startup h1 { margin-bottom:2vh; }
+}
+@media(max-height:535px) and (orientation:landscape) {
+  .startup { padding:49px 4% 8px; }
+  .start-content { display:flex;align-items:center;width:100%;gap:3vw; }
+  .startup h1 { width:43%;max-width:74dvh; }
+  .options { margin-left:auto;width:49%;padding:10px;background:#0c102cd9;border-radius:12px; }
+}
+@media(max-width:530px) {
+  .voyage-tabs { gap:4px; }
+  .voyage-tabs button { font-size:.8rem;padding-inline:7px; }
+  .voyage-banner::after { width:38%; }
+  .voyage-banner span { max-width:75%; }
+}

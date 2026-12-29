@@ -1,0 +1,112 @@
+import { types, bodyDistance, applyVehicleHit } from './fleet.mjs';
+import { groundFits, worldHeight } from './habitat.mjs';
+import { terrainHeight } from './island.mjs';
+import { aimHeight } from './focus.mjs';
+
+const roadCars=new Set(['car','van','taxi','truck','bus','police','fire','ambulance']);
+const windowArms=['pistol','compact','mg'];
+const impactPower={pistol:23,compact:29,mg:21,sniper:61};
+export const roadVehicle=s=>!!s.inCar&&roadCars.has(s.rideType);
+export const windowWeapon=s=>windowArms.includes(s.life?.item)&&s.life[s.life.item]?s.life.item:windowArms.find(id=>s.life?.[id]);
+export function canLean(s){
+  return roadVehicle(s)&&s.rating==='brutal'&&s.life?.unlocked&&!!windowWeapon(s)&&!s.interior&&
+    !s.arrest&&!s.defeat&&!s.jail&&!s.police?.interview&&!s.rideView&&!(s.wheelUntil>s.time)&&!s.onTrain&&!s.busRide;
+}
+export const leaning=s=>!!s.leaning&&s.aiming&&canLean(s)&&windowArms.includes(s.life.item);
+export function leaveWindow(s) {
+  if(s.leaning)s.aiming=s.scoped=false;
+  s.leaning=false;s.windowYaw=0;
+}
+export function enterWindow(s,yaw=0){
+  if(!canLean(s))return false;
+  s.life.item=windowWeapon(s);
+  s.handItem=s.supplyUse=null;
+  s.aiming=s.leaning=true;
+  s.scoped=false;
+  s.windowYaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));
+  return true;
+}
+// Unlike a walking actor, the driver's look direction and the chassis direction
+// are independent. Use this same origin for the camera, tracers and hit tests.
+export function firingPoint(s) {
+  if(!leaning(s))return s;
+  const yaw=s.windowYaw||0;
+  const side=(types[s.rideType].radius+.025)*(Math.sin(yaw)<-.02?-1:1);
+  const x=s.x+Math.cos(s.heading)*side,z=s.z-Math.sin(s.heading)*side;
+  return {x,z,heading:s.heading+yaw};
+}
+export const vehicleRange=s=>({sniper:190,mg:68,compact:58})[s.life?.item]||28;
+export const vehicleIntegrity=v=>Math.max(0,100-Math.ceil(v?.damage||0));
+function roof(type){
+  return ['truck','bus','fire','ambulance'].includes(type)?3.05:type==='van'?2.15:
+    type==='skate'?.34:['bike','motorcycle'].includes(type)?1.3:1.78;
+}
+export function sightVehicles(s,traffic=[]){
+  const cars=[];
+  const seen=new Set();
+  function include(v){
+    if(!v||v.visible===false||!types[v.rideType]||!Number.isFinite(v.x)||!Number.isFinite(v.z))return;
+    const key=v.vehicleId||v.id||v;
+    if(s.inCar&&(v===s.parked||s.vehicleId&&key===s.vehicleId))return;
+    if(!seen.has(key)){cars.push(v);seen.add(key);}
+  }
+  include(s.parked);
+  for(const v of s.fleet||[])include(v);
+  for(const v of traffic)if(v.kind==='car'||!v.kind)include(v);
+  for(const v of s.responseVehicles||[])include(v);
+  if(s.police?.active)include(s.police);
+  for(const v of s.extraVehicles||[])include(v);
+  return cars;
+}
+// Cull by the swept capsule before walking the ray. In an empty street an
+// idle reticle never samples terrain at all. A protected pedestrian blocks it.
+export function traceStreet(s,people=[],traffic=[],includeScenery=false){
+  if(s.interior||s.inCar&&!leaning(s))return null;
+  const from=firingPoint(s),dx=Math.sin(from.heading),dz=Math.cos(from.heading);
+  const candidates=[],limit=vehicleRange(s);
+  let furthest=includeScenery?limit:0;
+  for(const v of sightVehicles(s,traffic)){
+    const x=v.x-from.x,z=v.z-from.z;
+    const along=x*dx+z*dz,body=types[v.rideType],half=body.axle+body.radius;
+    if(along+half<.2 || along-half>limit || Math.abs(x*dz-z*dx)>half)continue;
+    candidates.push({v,body:Number.isFinite(v.heading)?v:{...v,heading:0},radius:body.radius,min:along-half,max:along+half});
+    furthest=Math.max(furthest,Math.min(limit,along+half));
+  }
+  if(!furthest)return null;
+  const precise=Number.isFinite(s.aimPitch),base=worldHeight(s);
+  const blockers=[];
+  for(const actor of people){
+    if(!actor.visible||actor.interior||actor.pose==='down'||actor.id==='hero')continue;
+    const ax=actor.x-from.x,az=actor.z-from.z;
+    const d=ax*dx+az*dz;
+    if(d<.12||d>furthest||Math.abs(ax*dz-az*dx)>.55)continue;
+    const hitY=precise?aimHeight(s,d,base):base+1.15;
+    const foot=actor.y??terrainHeight(actor.x,actor.z);
+    if(hitY>=foot-.12&&hitY<=foot+2)blockers.push(d);
+  }
+  const stop=Math.min(furthest,...blockers);
+  for(let d=.18;d<=stop;d+=.28){
+    const x=from.x+dx*d,z=from.z+dz*d;
+    const elevation=precise?aimHeight(s,d,base)-terrainHeight(x,z):1.15;
+    if(elevation<.04||!groundFits(s,x,z,.08,elevation,true))
+      return includeScenery?{x,z,metal:false,elevation}:null;
+    for(const c of candidates){
+      if(d<c.min||d>c.max||bodyDistance(x,z,c.body)>c.radius)continue;
+      const lift=c.v.altitude||0;
+      if(elevation-lift<0||elevation-lift>roof(c.v.rideType))continue;
+      return {x,z,metal:true,elevation,vehicle:c.v};
+    }
+  }
+  return null;
+}
+export function hitCar(s,hit) {
+  const v=hit.vehicle;
+  const wrecked=applyVehicleHit(s,v,impactPower[s.life.item]||18,{x:hit.x,z:hit.z});
+  s.vehicleStrike={car:v,at:s.time,wrecked};
+  if(v===s.parked||s.fleet?.includes(v))s.saveDue=true;
+  if(wrecked){
+    s.events.push({type:'notification',text:types[v.rideType].name+' · Totalschaden'});
+    s.collision={kind:'blast',x:v.x,z:v.z,speed:21,wreck:true,at:s.time};
+  }
+  return wrecked;
+}

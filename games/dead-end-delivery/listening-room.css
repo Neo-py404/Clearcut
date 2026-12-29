@@ -1,0 +1,78 @@
+.wave-tabs .wave-tab { flex: 1 1 20%; font-size: .83rem; padding-inline: 4px; }
+.wave-app .record-header { display: grid; gap: 9px; }
+.wave-app .sleeve {
+  display: grid;
+  position: relative;
+  min-height: 103px;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 12px;
+  background: #181a32;
+  border: 1px solid #565a75;
+}
+.sleeve canvas { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; image-rendering: pixelated; }
+@container (min-width: 451px) {
+  .wave-app .sleeve { min-height: 136px; }
+}
+.sleeve div { padding: 16px; display: grid; align-content: center; gap: 2px; max-width: 79%; text-shadow: 0 2px 1px #0b0a17; }
+.sleeve span { color: #eeeafc; font-weight: 630; font-size: .87rem; }
+.sleeve span:first-child { color: var(--mint); font-weight: 850; letter-spacing: .09em; text-transform: uppercase; font-size: .7rem; }
+.sleeve strong { color: white; font-size: clamp(1.33rem,6.35cqi,2.1rem); line-height: 1.08; }
+.sleeve .groove { position: absolute; inset: auto 0 0; height: 3px; transform-origin: left; background: var(--mint); }
+.record-controls,.record-modes { display: grid; grid-template-columns: 48px minmax(0,1fr) 48px; gap: 7px; }
+.record-controls .game-button,.record-modes .game-button { min-height: 44px; padding: 6px; border-radius: 9px; box-shadow: none; font-size: .9rem; }
+.record-controls .record-play { color: #0c2231; background: var(--mint); font-weight: 860; border: 0; }
+.record-modes { grid-template-columns: 1.2fr 1fr .85fr; }
+.record-modes .game-button[aria-pressed="true"] { background: #335050; border-color: #57cfb2; color: #acffe3; }
+.wave-app .record-hint { color: #c6cade; line-height: 1.35; font-size: .86rem; margin: 12px 0; }
+.record-row { display: flex; align-items: center; border-top: 1px solid #45465e; padding: 4px 0; }
+.record-row[hidden] { display: none; }
+.record-row .game-button { background: transparent; color: #ebebff; border: 0; box-shadow: none; padding: 6px; min-height: 48px; }
+.record-row .record-heart { width: 46px; font-size: 1.3rem; color: #8c91ac; }
+.record-row .record-heart[aria-pressed="true"] { color: #ff8c90; }
+.record-row .record-pick { flex: 1; display: grid; grid-template-columns: 35px minmax(0,1fr) auto; gap: 9px; text-align: left; align-items: center; }
+.record-pick[aria-pressed="true"] { background: #68fee510; color: var(--mint); }
+.record-pick span { display: grid; gap: 2px; }
+.record-pick small { font-weight: 550; color: #babdd2; font-size: .78rem; }
+.record-pick strong { font-size: .96rem; line-height: 1.16; }
+.record-pick i {
+  display: block; width: 34px; height: 34px; border-radius: 100%;
+  background: radial-gradient(circle,#15182b 0 6%, var(--core) 7% 29%, transparent 30%),
+    repeating-radial-gradient(circle, transparent 0 2px, #fff3 3px 3.5px),
+    conic-gradient(#151830, var(--wax), #151830, var(--wax), #151830);
+  box-shadow: 0 0 0 1px #fff3;
+}
+.record-pick .cassette {
+  height: 23px; border-radius: 3px;
+  background:
+    radial-gradient(circle at 9px 12px,var(--core) 0 2px, #121530 2px 4px,transparent 4px),
+    radial-gradient(circle at 25px 12px,var(--core) 0 2px, #121530 2px 4px,transparent 4px),
+    linear-gradient(#16172c,#16172c) center bottom / 22px 4px no-repeat,
+    linear-gradient(transparent 8px,#191b3580 8px 16px,transparent 16px),
+    linear-gradient(var(--core) 0 6px,var(--wax) 6px);
+}
+.record-credits { color: #c5c7d4; padding: 10px; font-size: .85rem; line-height: 1.44; }
+.record-credits summary { min-height: 44px; font-size: .96rem; color: white; cursor: pointer; }
+.record-credits a { color: var(--mint); }
+@media (hover:hover) { .record-row .game-button:hover { background: #61efd91c; } }
+@container (max-width: 302px) {
+  .wave-tabs .wave-tab { flex-basis: 41%; min-width: 0; }
+  .record-pick i { display: none; }
+  .record-row .record-pick { grid-template-columns: minmax(0,1fr) auto; }
+}
+@media (max-height: 540px) and (min-width: 620px) {
+  #menu[data-kind=radio] #menu-body:has(.record-room) { padding: 8px 12px; }
+  .wave-app:has(.record-room) .wave-tabs { margin-bottom: 8px; }
+  .record-room { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .record-room .record-header { gap: 5px; }
+  .record-room .sleeve { min-height: 80px; }
+  .sleeve div { padding: 8px; max-width: 94%; }
+  .sleeve strong { font-size: 1.25rem; }
+  .record-shelf { max-height: max(180px,calc(100dvh - 203px)); overflow-y: auto; scrollbar-width: thin; }
+  .record-room .record-hint { font-size: .79rem; margin: 0 3px 5px; }
+  .record-controls { grid-template-columns: 44px minmax(0,1fr) 44px; }
+  .record-room .game-button { font-size: .81rem; }
+  .record-room .record-heart { font-size: 1.18rem; }
+  .record-room .record-pick { grid-template-columns: 34px minmax(0,1fr) auto; gap: 6px; }
+  .record-pick strong { font-size: .87rem; }
+}

@@ -1,0 +1,55 @@
+.start-audio {display:flex;justify-content:space-between;gap:5px;font-weight:700;font-size:clamp(.7rem,1.45vw,.95rem)}
+.start-audio label {display:flex;gap:6px;align-items:center;min-height:42px;cursor:pointer}
+.start-audio input {accent-color:#5fe6c9;width:18px;height:18px;margin:0}
+@media(max-height:600px){.start-audio label{min-height:30px}}
+.round-actions #ammo,.round-actions #quick-gear { min-height:46px; padding:7px 12px; font-weight:750; background:#141933ed; color:#fff7e8; }
+.round-actions #quick-gear { color:#ffcd72; }
+.round-actions #ammo .icon {color:#5ff6d0}
+.round-actions #ammo span {display:none}
+.round-actions #ammo {padding:10px; min-width:46px}
+.round-actions #quick-gear {font-size:.8rem;padding:6px 9px;min-width:46px}
+.round-actions #quick-gear .icon {display:none}
+.hud:has(#quick-gear:not([hidden])) .round-actions {max-width:min(30vw,265px)}
+.hud:has(#quick-gear:not([hidden])) .messages {width:min(37vw,500px)}
+#belt:not(:has(button:not([hidden]))) {display:none}
+.hud #belt {gap:4px;max-width:min(31vw,312px)}
+#belt .supply {min-width:44px;min-height:46px;background:#141933ed;padding:5px;gap:3px;font-size:.8rem}
+#quick-meal .icon {color:#ffcd72}
+#quick-water .icon {color:#5bcaff}
+#quick-kit b {color:#ff857c;font-size:1.1rem}
+@media(max-width:975px),(max-height:620px) {#belt .supply {display:none}.hud #belt {max-width:55vw}}
+#city-action {background:var(--mint);color:#0a2430}
+#job-strip {position:absolute;top:var(--top);left:50%;transform:translateX(-50%);max-width:39%;background:#10182de8;color:#ffcf79;border:1px solid #faca7370;border-radius:10px;margin:0;padding:9px 14px;font-weight:750;text-align:center}
+#incoming {pointer-events:auto;touch-action:manipulation;position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);background:linear-gradient(130deg,#152d40,#162136);color:#fff;border:5px solid #0e1326;border-radius:26px 26px 0 0;min-width:min(265px,37vw);padding:15px 17px 20px;text-align:left;box-shadow:0 0 0 1px #87a0bc}
+#incoming:not([hidden]) {display:grid;grid-template-columns:42px auto;gap:2px 12px;align-items:center}
+#incoming span {grid-row:span 2;border-radius:50%;background:var(--mint);font-size:23px;line-height:42px;text-align:center;color:#10282a}
+#incoming strong {font-size:1rem}
+#incoming small {color:#d3e5f2}
+.hud:has(#incoming:not([hidden])) .messages {bottom:100px}
+@media(max-width:900px){
+  #job-strip {top:120px;max-width:44%;font-size:.78rem}
+  .hud:has(#quick-gear:not([hidden])) .round-actions {max-width:35vw;gap:4px}
+  .hud:has(#quick-gear:not([hidden])) .messages {bottom:26%;width:46vw}
+}
+@media(max-width:600px) {
+  .hud:has(#quick-gear:not([hidden])) .round-actions {max-width:49vw}
+  #incoming {min-width:150px;padding:9px 9px 18px}
+  #incoming:not([hidden]) {display:block}
+  #incoming span {display:none}
+  #incoming small {display:block}
+  .hud:has(#quick-gear:not([hidden])) .messages {width:85vw;bottom:37%}
+}
+.cinema-film {width:100%;max-height:55dvh;background:black;object-fit:contain;aspect-ratio:16/9}
+.venue-credit {color:#a0ffe6;padding:8px}
+.half-court {position:relative;background:linear-gradient(#323852 74%,#bd6e43 74%);height:min(35vh,290px);overflow:hidden;border-radius:16px}
+.half-court::before {content:'';position:absolute;bottom:14%;left:81%;width:2%;height:48%;background:#17233a}
+.half-court b {position:absolute;bottom:54%;left:72%;width:12%;height:7px;background:#ff6d4d;border-radius:4px;box-shadow:0 7px #ffecca}
+.half-court b::after {content:'';position:absolute;bottom:0;right:0;width:6px;height:52px;background:white}
+.half-court i {position:absolute;bottom:7%;left:13%;width:26px;height:26px;background:radial-gradient(circle at 35% 25%,#ffc269,#df5626);border:2px solid #381719;border-radius:50%;transform:translateX(-50%)}
+.half-court i::before {content:'';position:absolute;inset:0 5px;border-inline:2px solid #712d1f;border-radius:50%}
+.shot-bar {width:90%;height:14px;margin:16px auto;position:relative;background:linear-gradient(90deg,#626981 40%,#53e2a7 40% 60%,#626981 60%);border-radius:8px}
+.shot-needle {position:absolute;width:5px;height:24px;top:-5px;background:white;border-radius:4px;box-shadow:0 2px 4px #101125}
+@media(max-width:900px) {
+  .round-actions #ammo span,.round-actions #quick-gear .icon { display:none }
+  .round-actions #quick-gear {font-size:12px; padding:6px}
+}

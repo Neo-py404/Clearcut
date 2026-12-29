@@ -1,0 +1,556 @@
+import {renderSpeech} from './speech-text.mjs';
+import {workIcon} from './shift-art.mjs';
+import {contactPicture} from './city-symbols.mjs';
+import { canTalkTo, beginConversation, canRob, conversationFor, robPerson, roleAction, streetChallenge, takeStreetTurn } from './street.mjs';
+import { advanceCanal, atSchool, crewWary, remembersRobbery, shopKeeper, witnessReply, officer, occupationQuestion, personalityOf, walkAway } from './neighbours.mjs';
+import { beginStreetDuel, disengageStreetDuel } from './street-duels.mjs';
+import { inmateTalk, inmateAnswer, assistInmate } from './custody.mjs';
+import { friendAdvice, friendStory, gatheringChoices, giveAdvice, homeVisitor, joinGathering, meetNeighbour,
+  rememberChoice, serveTea, socialOptions, socialAction } from './district-life.mjs';
+import { answerOfficer, challengeOfficer, recordRobbery, caseDetails } from './patrol.mjs';
+import { canConfront, confront, fireWeapon, strikeBack } from './equipment.mjs';
+import { clamp } from './habitat.mjs';
+import { doActivity } from './activities.mjs';
+import { jobForPerson, teachContact, foodFor } from './phone.mjs';
+
+const get=id=>document.getElementById(id);
+const smallTalk=new Map([
+  ['Wie läuft es bei dir?',['Wie geht’s?','talk']],
+  ['Wie geht es dir?',['Wie geht’s?','talk']],
+  ['Was gibt es hier zu tun?',['Tipps vor Ort','board']],
+  ['Welchen Ort magst du?',['Lieblingsort?','map']],
+  ['Wohin bist du unterwegs?',['Wohin?','run']]
+]);
+const story = {
+  doctor:[['Ist heute ein Konzert?','Mara singt im Hof. Die Nachtschicht hat sich einen Walzer gewünscht.'],['Wo kann ich helfen?','Schau bei den Aufträgen nach der Luftrettung. Bei uns zählt jede Minute.']],
+  guide:[['Was gibt es zu sehen?','Berühre alle fünf Sockel. Dann ist der nächste Eintritt gratis.'],['Woher sind die Kristalle?','Aus den Bergen im Süden. Die richtige Tonfolge weckt die Höhle.']]
+};
+function linesFor(s,a) {
+  const room = inmateTalk(s,a);
+  if (room) return room;
+  if (a.storyActor && Object.hasOwn(story,a.id)) return {name:a.name,replies:story[a.id].map(([choice,text])=>({choice,text}))};
+  return conversationFor(a,s);
+}
+
+export function createDialogue({state:s,world,phone,say,done,save,running,fire,stopVoice}) {
+  const cloud=get('speech'), talk=get('talk'), actions=get('speech-actions'), more=get('speech-body');
+  const reply=get('speech-line'), name=get('speech-name'), job=get('speech-role');
+  const local=get('local-use');
+  talk.prepend(workIcon('talk'));
+  const touchAreas=[get('interact')?.closest?.('.interaction-group'),get('sidegames')?.closest?.('.extra-actions'),
+    get('belt'),get('jump')?.closest?.('.round-actions'),get('sprint'),get('joystick')].filter(Boolean);
+  let partner=null, status='', key='', ending=0, first=true;
+  let framed, framedRight;
+  let origin=null, chosen=false, suppressed='', dismissedAt=-Infinity;
+  const end = document.createElement('button');
+  end.type='button';
+  end.className='speech-button end-talk';
+  end.textContent='Gespräch beenden';
+  end.prepend(workIcon('back'));
+  end.addEventListener('click',dismiss);
+  const footer=document.createElement('div');
+  footer.className='speech-footer';
+  const pageChoices=document.createElement('button');
+  pageChoices.type='button';
+  pageChoices.className='speech-button page-choices';
+  pageChoices.hidden=true;
+  pageChoices.setAttribute('aria-controls',more.id);
+  pageChoices.append(workIcon('back'));
+  footer.append(end,pageChoices);
+  cloud.append(footer);
+  // Keep the exit reachable and reveal a paging control only for long menus.
+  // A person can have a job offer below their usual conversation choices.
+  function choiceOverflow(){
+    const last=more.scrollHeight-more.clientHeight;
+    pageChoices.hidden=end.hidden||!more.clientHeight||last<2;
+    if(pageChoices.hidden)return;
+    const up=more.scrollTop>=last-2;
+    pageChoices.classList.toggle('to-start',up);
+    pageChoices.setAttribute('aria-label',up?'Erste Antworten':'Weitere Antworten');
+  }
+  pageChoices.addEventListener('click',()=>{
+    more.scrollTop=pageChoices.classList.contains('to-start')?0:more.scrollTop+Math.max(44,more.clientHeight-44);
+    choiceOverflow();
+  });
+  more.addEventListener('scroll',choiceOverflow,{passive:true});
+  new ResizeObserver(choiceOverflow).observe(more);
+  new MutationObserver(choiceOverflow).observe(more,{childList:true,subtree:true});
+  function dismiss(){
+    if(status!=='speaking' && status!=='reply')return false;
+    disengageStreetDuel(s,partner);
+    suppressed=partner?.id;
+    dismissedAt=s.time;
+    if(partner)partner.talkUntil=s.time;
+    clear();
+    return true;
+  }
+  let blockedUntil=0;
+  cloud.addEventListener('pointerdown',()=>{blockedUntil=performance.now()+900;},{capture:true});
+  cloud.addEventListener('keydown',event=>{
+    if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
+    const list=[...cloud.querySelectorAll('button:not([disabled])')].filter(b=>b.getClientRects().length);
+    if(!list.length)return;
+    event.preventDefault();
+    event.stopPropagation();
+    const i=list.indexOf(document.activeElement),n=list.length;
+    const target=event.key==='Home'?0:event.key==='End'?n-1:(i+(event.key==='ArrowDown'?1:-1)+n)%n;
+    list[target].focus();
+  });
+  for (const type of ['pointerup','pointercancel']) window.addEventListener(type,()=>{blockedUntil=0;},{capture:true});
+  function choice(text,run,kind='',picture=contactPicture(text)) {
+    const item = document.createElement('button');
+    item.className = 'speech-button ' + kind;
+    item.type = 'button';
+    item.textContent=text;
+    if(picture)item.prepend(workIcon(picture));
+    item.addEventListener('click',()=>{
+      if (!running() || !partner || !item.isConnected || item.disabled) return;
+      // The world keeps moving between pointerdown and click.
+      if (!canContinue(partner) || signature(partner)!==key) return clear();
+      run();
+    });
+    return item;
+  }
+  const pistol=()=>s.rating==='brutal' && s.life?.item==='pistol' && s.life.unlocked;
+  const canContinue = a => a && (!a.homeGuest || homeVisitor(s)?.id===a.id) &&
+    canTalkTo(s,a) && (!s.aiming || pistol()) && !s.climb;
+  const unsettled = a => a.fleeUntil > s.time || a.resistUntil > s.time;
+  const distant = a => s.districtLife?.friends.some(f => f.id===a.id && f.hurt);
+  const signature = a => [a.id,a.role,canRob(s,a),a.intruder,!!a.animal,unsettled(a),!!a.meeting,
+    witnessReply(a,s)?.choice,remembersRobbery(s,a),distant(a),a.choreName,s.day,pistol(),s.aiming].join('|');
+  function clear() {
+    if(partner)stopVoice?.();
+    s.streetDuet=null;
+    s.talkTarget=null;
+    status=key='';
+    chosen=false;
+    origin=null;
+    partner=null;
+    cloud.hidden=true;
+    first=true;
+  }
+  function switchPartner(a, expand=false) {
+    if(partner && (partner!==a||expand))stopVoice?.();
+    s.streetDuet=null;
+    if (!canContinue(a)) { clear(); return; }
+    partner=a;
+    const data=linesFor(s,a);
+    const rob=canRob(s,a), vendor=shopKeeper(a);
+    status=expand?'speaking':'near';
+    origin=expand ? {x:s.x,z:s.z} : null;
+    chosen=false;
+    end.hidden=!expand;
+    s.talkTarget=expand?a:null;
+    key=signature(a);
+    name.textContent=data.name;
+    job.textContent=a.role || a.venue || (a.animal?'Tier':'Westkai');
+    talk.lastElementChild.textContent=pistol() && rob ? 'Wie geht es dir?' : data.name + (a.animal?' · Ansehen':' · Reden');
+    talk.hidden=false;
+    actions.replaceChildren();
+    reply.hidden=true;
+    more.replaceChildren();
+    cloud.dataset.phase=status;
+    cloud.hidden=false;
+    first=true;
+    if (!expand) {
+      if(a.meeting && gatheringChoices(s,a).length){
+        actions.append(choice('Treffen',()=>switchPartner(a,true),'highlight'));
+        return;
+      }
+      if (rob) actions.append(choice(vendor?'Laden ausrauben':'Berauben',()=>robbery(),'risk'));
+      if(officer(a) && s.rating==='brutal' && !a.storyActor && !a.protected && !s.jail && !atSchool(s)) {
+        actions.append(choice('Streife bedrohen',()=>{
+          if(challengeOfficer(s,a)){clear();done();}
+        },'risk'));
+      }
+      const option=roleAction(a,s);
+      if (a.stall && !unsettled(a) && !remembersRobbery(s,a)) {
+        actions.append(choice(a.stall+' · $2',()=>{
+          if(s.money<2) { showText('Dir fehlen noch $'+(2-s.money)+'.'); return; }
+          const need=a.stall==='Apfelsaft'?'drink':'food';
+          if(s.life[need]>=100) {showText(need==='drink'?'Du hast keinen Durst.':'Du bist satt.');return;}
+          s.money-=2;
+          s.life[need]=Math.min(100,s.life[need]+38);
+          showText(need==='drink'?'Frisch gepresst!':'Noch warm. Viel Spass auf der Kirmes!');
+          done();
+        },'',a.stall==='Apfelsaft'?'bottle':'bread'));
+      } else if(a.lichtHost?.service==='games' && !unsettled(a) && !distant(a) && !remembersRobbery(s,a))
+        actions.append(choice('Minispiele',()=>phone.open('sidegames',talk,'local')));
+      else if (a.id==='dealer' && s.life.unlocked && s.film.scene!=='dealer') actions.append(choice('Schwarzmarkt',()=>phone.open('market',talk)));
+      else if (vendor && !unsettled(a) && !distant(a) && !remembersRobbery(s,a) &&
+          (a.retail || s.life.unlocked && ['shop','shopping','station','cafe','restaurant','pizzeria'].includes(a.roomKind)))
+        actions.append(choice('Einkaufen',()=>phone.open(a.retail || (foodFor(s)?'food':'market'),talk)));
+      else if (option && !a.storyActor) actions.append(choice(option.choice,()=>answer(option),'',contactPicture(option.choice)||'talk'));
+      else if (a.animal && data.replies.length) actions.append(choice(data.replies[0].choice,()=>answer(data.replies[0]),'','paw'));
+      return;
+    }
+    beginConversation(s,a);
+    const available=!unsettled(a) && !remembersRobbery(s,a) && !(a.crew && crewWary(s) && !distant(a));
+    if (available && !a.animal && a.kind!=='child' && !a.storyActor) teachContact(s,a,data.name);
+    if (available) meetNeighbour(s,a);
+    const choices=document.createElement('div');
+    choices.className='dialogue-choices';
+    if(a.meeting && gatheringChoices(s,a).length){
+      more.append(choices);
+      meetingOptions(a,choices);
+      return;
+    }
+    if(available && a.homeGuest && s.districtLife.visit && !s.districtLife.visit.served)
+      choices.append(choice('Tee servieren',()=>{
+        const text=serveTea(s,a);
+        if(!text)return clear();
+        answer({text,emotion:'love'});
+      },'highlight'));
+    if(available && !distant(a) && ['games','coach'].includes(a.lichtHost?.service))
+      choices.append(choice('Minispiele vor Ort',()=>phone.open('sidegames',talk,'local'),'highlight'));
+    if(available && a.lichtHost?.service==='desk')
+      choices.append(choice('Meldungen ansehen',()=>phone.open('police',talk)));
+    const memory=available && friendStory(s,a);
+    if(memory)choices.append(choice(memory.title,()=>tellStory(a,memory),'highlight'));
+    const request=available && friendAdvice(s,a);
+    if(request)choices.append(choice(request.title,()=>tellStory(a,request,giveAdvice)));
+    if (rob && vendor && ['pizzeria','cafe','restaurant'].includes(a.roomKind)) {
+      choices.append(choice(a.roomKind==='pizzeria'?'Pizza stehlen':'Essen stehlen',()=>robbery(true),'risk'));
+    }
+    const occupation=occupationQuestion(a);
+    for(const option of data.replies){
+      const prompt=smallTalk.get(option.choice);
+      const picture=prompt?.[1]||(option.choice===occupation?.choice&&contactPicture(roleAction(a,s)?.choice))||contactPicture(option.choice);
+      const item=choice(prompt?.[0]||option.choice,()=>answer(option),'',picture);
+      if(prompt){
+        item.title=option.choice;
+        item.setAttribute('aria-description',option.choice);
+      }
+      choices.append(item);
+    }
+    if(canConfront(s,a))choices.append(choice('Konflikt',()=>conflict(a),'risk'));
+    more.append(choices);
+    const game=streetChallenge(s,a);
+    if (game) more.append(choice('Spielen',()=>{clear();phone.open('challenge',talk,a);},'highlight'));
+    const offer=jobForPerson(s,a);
+    if (offer && available && !distant(a) && !a.intruder && !s.jail && !a.storyActor && a.kind!=='child' && !s.careers?.active) {
+      const title = document.createElement('span');
+      title.className='offer-title';
+      title.textContent=offer.title+' · '+offer.detail;
+      more.append(title,choice('Annehmen',()=>{
+        if (!canContinue(a) || !doActivity(s,offer.action)) return;
+        s.journal.waypoint=null;
+        clear();done();
+      },'highlight'));
+    }
+    if (a.id==='cinema') more.append(choice('Zur Filmgeschichte',()=>phone.open('missions',talk,'Geschichte')));
+    for (const item of available ? socialOptions(s,a) : []) {
+      const b=choice(item.label,()=>{
+        if (!canContinue(a))return clear();
+        const result=socialAction(s,item.id,a);
+        if (!result) return;
+        if (result.ok) b.disabled=true;
+        if (result.ok && item.id.startsWith('repair#')) switchPartner(a,true);
+        showText(result.text);
+      });
+      b.disabled=!!item.disabled;
+      b.title=item.detail;
+      more.append(b);
+    }
+    const others=world.people.filter(other=>other.id!==a.id && canContinue(other)).slice(0,4);
+    if (others.length) {
+      const list=document.createElement('div');
+      list.className='nearby-contacts';
+      for (const other of others)list.append(choice(linesFor(s,other).name,()=>switchPartner(other,true)));
+      more.append(list);
+    }
+    save();
+    position();
+  }
+  function meetingOptions(a,choices,line){
+    const offers=gatheringChoices(s,a);
+    choices.replaceChildren();
+    for(const o of offers)choices.append(choice(o.label,()=>{
+      const text=joinGathering(s,a,o.id);
+      if(!text)return clear();
+      meetingOptions(a,choices,text);
+    },'highlight'));
+    if(!offers.length)choices.append(choice('Weiterreden',()=>switchPartner(a,true)));
+    showText(line||offers[0]?.prompt||'Schön, dass du da bist. Wollen wir anfangen?');
+  }
+  function tellStory(a,memory,respond=rememberChoice) {
+    const buttons=document.createElement('div');
+    buttons.className='dialogue-choices';
+    memory.choices.forEach((label,index)=>buttons.append(choice(label,()=>{
+      const line=respond(s,a,index);
+      if(!line)return clear();
+      answer({text:line,emotion:'love'});
+    })));
+    buttons.append(choice('Später',()=>switchPartner(a,true)));
+    more.replaceChildren(buttons);
+    showText(memory.prompt);
+  }
+  function conflict(a) {
+    if(!canConfront(s,a))return clear();
+    const buttons=document.createElement('div');
+    buttons.className='dialogue-choices';
+    for(const [pose,label] of [['shove','Schubsen'],['punch','Schlagen'],['kick','Treten']]) {
+      buttons.append(choice(label,()=>{
+        if(!confront(s,a,pose,world.people,world.ambient)){
+          renderSpeech(reply,'Komm näher. Lass etwas Platz.');
+          reply.hidden=false;
+          position();
+          return;
+        }
+        suppressed=a.id;
+        dismissedAt=s.time;
+        clear();
+        done();
+      },'risk'));
+    }
+    buttons.append(choice('Zurück',()=>switchPartner(a,true)));
+    renderSpeech(reply,'Die Polizei kann eingreifen. Du kannst noch gehen.');
+    reply.hidden=false;
+    more.replaceChildren(buttons);
+    more.scrollTop=0;
+    position();
+  }
+  function streetTurn(a,action){
+    const result=takeStreetTurn(s,a,action);
+    if(!result)return clear();
+    if(!result.options)return answer(result);
+    const buttons=document.createElement('div');
+    buttons.className='dialogue-choices';
+    const focused=more.contains(document.activeElement);
+    for(const [id,label] of result.options)
+      buttons.append(choice(label,()=>streetTurn(a,id),'highlight'));
+    buttons.append(choice('Zurück',()=>switchPartner(a,true)));
+    more.replaceChildren(buttons);
+    if(focused)buttons.firstElementChild.focus({preventScroll:true});
+    // A tap updates the music pattern visually and plays one note. Do not
+    // queue a new spoken transcript or write a save on each note.
+    if(s.streetDuet && s.streetDuet.step){
+      reply.hidden=false;
+      renderSpeech(reply,result.text);
+      position();
+    }else showText(result.text);
+  }
+  function answer(option) {
+    const a=partner;
+    if(chosen)return;
+    if (!canContinue(a)) return clear();
+    beginConversation(s,a,option);
+    if (status==='near') switchPartner(a,true);
+    if(option.street)return streetTurn(a,option.street);
+    inmateAnswer(s,a,option);
+    if(option.request && !assistInmate(s,a,option.request))return switchPartner(a,true);
+    if (option.canalStep !== undefined) {
+      if (!advanceCanal(s,a,option.canalStep)) return;
+      switchPartner(a,true);
+    }
+    a.emotion=option.emotion || (personalityOf(a)==='mürrisch'?'angry':'neutral');
+    a.emotionAge=0;
+    a.reactionUntil=s.time+2.8;
+    s.emotion={name:a.animal?'love':['afraid','angry'].includes(a.emotion)?'confused':'neutral',since:s.time};
+    chosen=true;
+    more.replaceChildren(choice('Weiterfragen',()=>switchPartner(a,true),'highlight'));
+    showText(option.text);
+  }
+  function showText(text) {
+    reply.hidden=false;
+    renderSpeech(reply,text);
+    say({type:'subtitle',speaker:name.textContent,text,person:partner.id,local:true});
+    more.scrollTop=0;
+    save();
+    position();
+  }
+  function robbery(food=false) {
+    if (!partner || !canRob(s,partner)) return;
+    const outcome=robPerson(s,partner,food);
+    if (!outcome) return;
+    if (outcome.reports) recordRobbery(s,outcome,food);
+    s.talkTarget=partner;
+    if(pistol() && !food && !outcome.duel) {
+      s.aiming=true;
+      s.heading=Math.atan2(partner.x-s.x,partner.z-s.z);
+    }
+    actions.replaceChildren();
+    more.replaceChildren();
+    talk.hidden=local.hidden=true;
+    status='reply';
+    origin={x:s.x,z:s.z};
+    end.hidden=false;
+    cloud.dataset.phase=status;
+    key=signature(partner);
+    ending=s.time+(outcome.duel?7:outcome.resisting?5:3);
+    if(outcome.duel) {
+      const actor=partner;
+      end.hidden=true;
+      more.append(choice('Zurückweichen',()=>{
+        if (!disengageStreetDuel(s,actor)) return;
+        clear();
+        done();
+      }),choice('Kämpfen',()=>{
+        const challenge=beginStreetDuel(s,actor);
+        if (!challenge) {showText('Geh näher heran oder weich zurück.');return;}
+        s.streetDuelRequest=challenge;
+        clear();
+        done();
+      },'risk'));
+    } else if(outcome.resisting) {
+      const a=partner;
+      more.append(choice('Zurückweichen',()=>{
+        a.counter=null; a.resistUntil=s.time+1;
+        s.aiming=false;clear();done();
+      }));
+      more.append(choice('Schlagen',()=>{
+        if (!strikeBack(s,a)) {showText('Zu weit entfernt. Du kannst auch zurückweichen.');return;}
+        clear();done();
+      },'risk'));
+      if(pistol()) more.append(choice('Schiessen',()=>{
+        s.heading=Math.atan2(a.x-s.x,a.z-s.z);
+        if(fire){fire();return;}
+        if(fireWeapon(s,world.people,world.ambient)) clear();
+        done();
+      },'risk'));
+    }
+    showText(outcome.text+(outcome.amount?'  +$'+outcome.amount:food?'  +1 Mahlzeit':''));
+    done();
+  }
+  function interview(a) {
+    if(status==='interview' && partner===a && signature(a)===key) {position();return;}
+    partner=s.talkTarget=a;
+    key=signature(a);
+    status='interview';
+    end.hidden=true;
+    cloud.dataset.phase='speaking';
+    name.textContent=a.name;
+    job.textContent='Polizeikontrolle';
+    talk.hidden=local.hidden=true;
+    actions.replaceChildren();
+    more.replaceChildren();
+    const report=caseDetails(s);
+    for(const [id,label] of [['cooperate',report.preview],['explain','Ich war das nicht.'],['threat','Streife bedrohen · Haft']]) {
+      more.append(choice(label,()=>{
+        if(answerOfficer(s,id)) { clear(); done(); }
+      },id==='threat'?'risk':''));
+    }
+    cloud.hidden=false;
+    showText((report.claim?.who || 'Jemand')+' meldet einen Raub. Lügen oder Flucht können zur Haft führen.');
+  }
+  function position() {
+    if (!partner || cloud.hidden || performance.now()<blockedUntil) return;
+    const p=world.projectSpot(partner,partner.animal?.64:1.53);
+    const w=cloud.offsetWidth,h=cloud.offsetHeight;
+    const left=clamp(p.x*innerWidth,0,innerWidth), high=p.y*innerHeight;
+    // Keep the character's face clear without covering the nearby speaker.
+    const close=s.talkTarget && Math.hypot(s.x-partner.x,s.z-partner.z)<1.8;
+    const gap=s.talkTarget && innerWidth>=740?(close && innerWidth>=900?108:85):35;
+    // In portrait the gap between the two heads often cannot fit the
+    // buttons. Keep the bubble outside the pair instead of over Milo.
+    const protectHero=status==='near'&&innerWidth<innerHeight&&w<innerWidth*.49;
+    const forSide=isRight=>{
+      const anchor=!protectHero?left:isRight?Math.max(left,innerWidth*.5):Math.min(left,innerWidth*.5);
+      return clamp(isRight ? anchor+gap : anchor-w-gap,8,innerWidth-w-8);
+    };
+    const controls=touchAreas.map(el=>el.getBoundingClientRect());
+    const clearBottom=x=>controls.reduce((edge,rect)=>x+w+9>rect.left && x-9<rect.right && rect.height?
+      Math.min(edge,rect.top-10):edge,innerHeight-12);
+    const penalty=isRight=>{
+      const u=forSide(isRight), center=innerWidth*.5;
+      const overlap=(a,b)=>Math.max(0,Math.min(u+w,b)-Math.max(u,a));
+      return overlap(left-32,left+32)*4 + overlap(center-innerWidth*.082,center+innerWidth*.082)
+        + Math.max(0,h+(innerHeight<520?65:115)-clearBottom(u))*3
+        + (isRight === (left<innerWidth*.52) ? 0 : 12);
+    };
+    // A two-shot needs room for both faces. Pick the quieter edge once
+    // per move so the buttons do not slide away from an incoming touch.
+    const edge=world.insertActive&&s.moment||partner.animal&&s.talkTarget;
+    if(edge&&framed!==edge){
+      const hero=world.projectSpot(s,1.56).x*innerWidth;
+      const space=Math.min(left,hero)-(innerWidth-Math.max(left,hero));
+      framedRight=partner.animal?hero<innerWidth*.5:space<0;
+    }
+    framed=edge;
+    const right=edge?framedRight:s.talkTarget && left>w+72 ? false : penalty(true)<=penalty(false);
+    const x=edge?(right?innerWidth-w-14:14):forSide(right);
+    const inReach=x+w>innerWidth*.67;
+    const bottom=Math.min(clearBottom(x),innerHeight-(innerHeight<520?65:inReach?192:118));
+    const top=innerHeight<520?60:115;
+    let ceiling=top;
+    if(protectHero&&x<innerWidth*.4){
+      const receipt=get('work-receipt');
+      if(!receipt.hidden)ceiling=Math.max(top,receipt.getBoundingClientRect().bottom+5);
+    }
+    const y=clamp(edge?top:high-h*.46,Math.min(ceiling,Math.max(12,bottom-h)),Math.max(12,bottom-h));
+    const id=Math.round(x)+','+Math.round(y);
+    if (first || cloud.dataset.xy!==id || cloud.classList.contains('left')===right) {
+      cloud.dataset.xy=id;
+      cloud.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0)';
+      cloud.style.setProperty('--point',clamp(high-y,19,h-19)+'px');
+      cloud.classList.toggle('left',!right);
+      first=false;
+    }
+  }
+  function update(nearest,next) {
+    if (s.film.talking || s.film.keypad || s.defeat || s.knockedAt != null || s.arrest ||
+        s.streetDuelRequest || s.streetDuelCall?.detain || s.police.surrender?.defeated) {
+      if(partner)clear();
+      return;
+    }
+    if(s.police.interview && canContinue(s.police.officer)) { interview(s.police.officer); return; }
+    if(status==='interview') clear();
+    if(origin && Math.hypot(s.x-origin.x,s.z-origin.z)>.85 && partner) {
+      const person=partner;
+      dismiss();
+      if(!person.storyActor && !person.animal)walkAway(s,person);
+      return;
+    }
+    if(!partner && nearest?.id===suppressed && s.time-dismissedAt<1.35)return;
+    if(status==='speaking' && partner && !canContinue(partner)) {
+      if(Math.hypot(partner.x-s.x,partner.z-s.z)>=4) walkAway(s,partner);
+      clear();
+    }
+    if (partner && performance.now()<blockedUntil && canContinue(partner)) return;
+    if (!nearest && status!=='reply' || s.aiming && !pistol() || s.inCar || s.onTrain || s.busRide) { if (partner) clear(); return; }
+    if (status==='reply' && s.time<ending && canContinue(partner) && signature(partner)===key) {position();return;}
+    if (status==='speaking' && canContinue(partner) && signature(partner)===key) {
+      if (!partner.animal && !(partner.fleeUntil>s.time)) partner.talkUntil=s.time+.8;
+      if (!partner.storyActor && !partner.animal) partner.heading=Math.atan2(s.x-partner.x,s.z-partner.z);
+      position();
+      return;
+    }
+    if (!nearest) {clear();return;}
+    if (signature(nearest)!==key || status!=='near') switchPartner(nearest);
+    else partner=nearest;
+    // Only attach a job to the speaker it belongs to. Don't let a bystander
+    // claim a nearby vehicle, front door or cash register as their own.
+    const relevant=next && !(pistol() && canRob(s,partner)) && (next.id===partner?.id || (next.id==='pizzeria' && partner?.roomKind==='pizzeria') ||
+      (next.id==='film:dealer' && partner?.id==='dealer') ||
+      (next.id.startsWith('career:') && partner?.careerActor));
+    local.hidden=!relevant;
+    if (relevant) {
+      if (local.textContent!==next.label||local.dataset.action!==next.id) {
+        const id=next.id==='pizzeria'?'food':next.id==='film:dealer'?'dispatch':next.id.startsWith('career:')?'radio':'flag';
+        local.replaceChildren(workIcon(id),document.createTextNode(next.label));
+      }
+      local.dataset.action=next.id;
+      local.disabled=!!next.disabled;
+    }
+    position();
+  }
+  function start(actor=partner) {
+    if (!actor || !canContinue(actor) || status==='interview') return;
+    const greeting=status==='near' && actor===partner && pistol() && canRob(s,actor);
+    if(status==='speaking' && actor.id===partner.id) switchPartner(actor);
+    else switchPartner(actor,true);
+    if(greeting) {
+      const response={
+        mutig:'Nimm die Waffe runter. Dann reden wir.',
+        'mürrisch':'Wie soll es mir gehen, wenn du so vor mir stehst?',
+        herzlich:'Ich hab einen Schreck bekommen. Ist alles in Ordnung?',
+        trocken:'Bis vor einer Sekunde war mein Tag ziemlich gut.',
+        eilig:'Ich habe es eilig. Bitte lass mich vorbei.'
+      }[personalityOf(actor)];
+      showText(response||'Ich bin nervös. Steck das bitte weg.');
+    }
+    position();
+  }
+  return {start,update,clear,position,get active(){return status==='speaking'||status==='interview';},
+    dismiss};
+}
