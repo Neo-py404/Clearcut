@@ -147,7 +147,8 @@ function homeFittings(room, added) {
   }
   if (room.id === HOME_ID) {
     place('shower',1.84,1.57,2.55,0x276974,[[2.54,5.08],[-2.53,5.08],[5.94,.77],[-5.97,.21],[2.81,-4.99]]);
-    place('equipment',1.84,.98,.45,0x385779,[[-2.62,5.1],[2.32,2.1],[-5.98,.68],[4.21,-5.24],[-2.97,.37]]);
+    // Keep the first walk and its existing checkpoints clear of the bench.
+    place('equipment',1.84,.98,.45,0x385779,[[-2.62,5.28],[2.32,2.1],[-5.98,.68],[4.21,-5.24],[-2.97,.37]]);
     place('gym-mat',1.31,1.74,.064,0x227b79,[[-5.8,1.37],[-2.65,2.68],[5.8,.84],[3.77,.51],[-2.51,.78]]);
   }
   // Scale the wardrobe positions to narrow flats as well as detached homes.
