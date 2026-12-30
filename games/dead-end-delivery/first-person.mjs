@@ -297,7 +297,14 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
     const weight=detail?Math.sin(Math.PI*detail.t**(detail.act==='brace-ears'?.52:.86))**1.35:0;
     for(const sign of sides) {
       const arm=sign>0?right:left, swing=Math.sin(t)*a*sign;
-      if(s.swimming&&!grip){
+      if(s.climb && !s.climb.aligning){
+        const c=s.climb;
+        const reach=sign*Math.sin(c.beat)*(s.stillCuts?.24:1);
+        const lift=c.grip;
+        arm.setLocalPosition(sign*span*(.253+.026*lift),-.355+(.238+.125*reach)*lift,
+          -.48-(.043+.035*reach)*lift);
+        arm.setLocalEulerAngles(-7+(22+16*reach)*lift,sign*(22-11*lift),sign*(19+16*lift));
+      }else if(s.swimming&&!grip){
         // The recovering hand reaches out before the opposite hand sweeps
         // past the camera. The small alternating scull is the idle pose.
         const strength=s.stillCuts?.12:.2+.8*a;

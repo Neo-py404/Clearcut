@@ -539,6 +539,37 @@ function paintEmblem(key, draw) {
   });
 }
 
+// Work on the faces of the existing plant room. A runner still has the
+// whole deck around it, and far blocks retain their single-box silhouette.
+function roofVent(g,{x,z,w,d,h,palette}) {
+  const cx=x+1.1, cz=z+1.4, face=cz+d*.185;
+  const width=w*.45, depth=d*.37;
+  const line=[0x5fadb2,0xc77751,0x699c7b][palette%3];
+  const lid=h+1.99;
+  g.floor(cx,lid,cz,width,depth,0x455169);
+  for(const side of [-1,1]){
+    const u=cx+side*width*.238;
+    g.floor(u,lid+.021,cz,width*.431,depth*.88,0x253146);
+    // Vent grilles alternate with blue collector panels across the district.
+    if(palette%2){
+      for(let i=-1;i<=1;i++)g.floor(u,lid+.045,cz+i*depth*.283,width*.398,depth*.255,i===0?0x446f91:0x527ea0);
+      g.floor(u,lid+.066,cz,.055,depth*.845,0xb7d1c7);
+    }else{
+      for(let i=-2;i<=2;i++)g.floor(u,lid+.043,cz+i*depth*.16,width*.38,depth*.09,steel);
+    }
+  }
+  const x0=cx-width*.086;
+  panel(g,cx,h+.3,face+.018,width,1.66,0x3b4558,0x51627a);
+  panel(g,cx,h+1.81,face+.047,width,.118,line);
+  panel(g,x0,h+.52,face+.042,width*.734,1.12,ink);
+  for(let i=0;i<5;i++)panel(g,x0,h+.61+i*.203,face+.066,width*.68,.114,0x596875,0xaac0c0);
+  const u=cx+width*.39;
+  panel(g,u,h+.55,face+.046,width*.139,1.05,0x758895,0xb8c9c3);
+  panel(g,u,h+1.11,face+.066,width*.104,.28,ink);
+  panel(g.lights||g,u-width*.022,h+1.18,face+.087,width*.026,.112,mint);
+  panel(g,u,h+.7,face+.073,width*.077,.123,ink);
+}
+
 function venueArt(g, b, detail) {
   const { x, z, w, d, h, kind } = b;
   if (!emblems[kind]) return;
@@ -944,6 +975,7 @@ export function drawArchitecture(g, b, detail) {
       g.box(x + s * (w / 2 - 0.42), 0, front - 0.12, 0.68, h, 0.26, accent);
     }
   } else if (kind === 'apartments') {
+    if(detail && h>7 && b.roof!=='gable')roofVent(g,b);
     for (let level = 3.2; level < h - 1; level += 3.2) {
       const wing = (palette + Math.round(level/3.2)) % 2 ? -1 : 1;
       const center = x + wing * w * .21;
@@ -1255,10 +1287,19 @@ export function drawCityProp(g, p, detail) {
         g.floor(x, 2.735, z, 1.26, 2.56, cream);
         break;
       }
-      for (let i = -3; i <= 3; i++) {
-        box(i * 0.59, 2.4, 0, 0.6, 0.32, 2.56, i % 2 ? cream : z % 2 ? teal : rust);
-        if (detail) box(i * 0.42, 0.89, 0, 0.35, i % 2 ? 0.3 : 0.5, 0.72, accents[i + 3] ?? gold);
+      // Adjacent stripes share edges. Close the two ends and the underside
+      // once, without the coplanar overlaps and hidden internal partitions.
+      for(let i=-3;i<=3;i++){
+        const u=x+i*.59, color=i%2?cream:z%2?teal:rust;
+        g.floor(u,2.72,z,.59,2.56,color);
+        for(const side of [-1,1])panel(g,u,2.4,z+side*1.28,.59,.32,color);
+        box(i*.42,.89,0,.35,i%2?.3:.5,.72,accents[i+3]??gold);
       }
+      for(const side of [-1,1]){
+        const u=x+side*2.065;
+        g.quad([u,2.4,z-1.28],[u,2.4,z+1.28],[u,2.72,z+1.28],[u,2.72,z-1.28],cream);
+      }
+      g.floor(x,2.4,z,4.13,2.56,0xdbbc93);
       break;
     case 'hoop': {
       const s = x < 150 ? 1 : -1;

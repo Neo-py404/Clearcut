@@ -285,6 +285,12 @@ import {hut,frame as hutFrame} from './ridge-hut.mjs';
 import {outerFits} from './outer-islands.mjs';
 
 const fallenSeal={x:-702.33,z:-105.78,w:5.3,d:2.82};
+// Some houses, fences and props extend beyond the tile storing their centre.
+// Keep the collision query and the subsequent contact response in sync.
+export function groundReach(x,z,radius) {
+  return radius + (x > 475 || x < -265 || z > 475 || z < -415 ? 11 : 6);
+}
+
 export function groundFits(state, x, z, radius, clearance = 0, swim = false, ignoreId = null, walkBlocks = null) {
   if(!outerFits(state,x,z,radius,clearance))return false;
   if(x>535&&x<646&&z>285&&z<431&&!cabinFits(x,z,radius,clearance,boxHit))return false;
@@ -303,8 +309,7 @@ export function groundFits(state, x, z, radius, clearance = 0, swim = false, ign
   }
   if (!swim && clearance < 0.01 && (!isLand(x, z) || !isLand(x - radius, z) || !isLand(x + radius, z)
       || !isLand(x, z - radius) || !isLand(x, z + radius))) return false;
-  // Placed props and the occasional fence may straddle a block boundary.
-  const reach = radius + (x > 475 || x < -265 || z > 475 || z < -415 ? 11 : 6);
+  const reach = groundReach(x,z,radius);
   for (let cx = Math.floor((x - reach) / BLOCK); cx <= Math.floor((x + reach) / BLOCK); cx++) {
     for (let cz = Math.floor((z - reach) / BLOCK); cz <= Math.floor((z + reach) / BLOCK); cz++) {
       for (const b of buildingsFor(cx, cz)) {
@@ -426,6 +431,40 @@ export function objectAction(state) {
   return null;
 }
 
+// The first rung is also reachable from either side of the fire escape.
+// If a direct approach would cross a rail, walk around its outer corner.
+function ladderApproach(s, anchor, clear) {
+  const from={x:s.x,z:s.z};
+  const free=(a,b)=>{
+    const steps=Math.ceil(distance(a,b)/.1);
+    for(let i=1;i<=steps;i++){
+      if(!clear(a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps))return false;
+    }
+    return true;
+  };
+  let bend=anchor;
+  if(!free(from,anchor)){
+    bend=[{x:s.x,z:anchor.z},{x:anchor.x,z:s.z}].find(p=>free(from,p)&&free(p,anchor));
+    if(!bend)return null;
+  }
+  const first=distance(from,bend), length=first+distance(bend,anchor);
+  const yaw=s.heading, delta=Math.atan2(Math.sin(Math.PI-yaw),Math.cos(Math.PI-yaw));
+  const duration=Math.max(.12,length/4.6,Math.abs(delta)/5.6);
+  return {from,bend,first,length,yaw,delta,duration};
+}
+
+const smoothStep=t=>t*t*(3-2*t);
+function alignLadder(s,c,elapsed) {
+  const a=c.approach, t=smoothStep(clamp(elapsed/a.duration,0,1));
+  const walk=t*a.length, first=walk<=a.first;
+  const start=first?a.from:a.bend;
+  const end=first?a.bend:c.up?c.foot:c.roof;
+  const u=first?walk/(a.first||1):(walk-a.first)/(a.length-a.first);
+  s.x=start.x+(end.x-start.x)*u;
+  s.z=start.z+(end.z-start.z)*u;
+  s.heading=a.yaw+t*a.delta;
+}
+
 export function useObject(state, action, fits) {
   const { id, prop } = action;
   if (id === 'stand') {
@@ -438,10 +477,17 @@ export function useObject(state, action, fits) {
     const foot = { x: b.x, z: b.z + b.d / 2 + 1.24 };
     const roof = { x: b.x, z: b.z + b.d / 2 - 1 };
     if (!fits(foot.x, foot.z) || !rooftopFits(b, roof.x, roof.z)) return false;
-    state.climb = { up, foot, roof, fits, height: b.h + 0.28, building: b.id, start: state.time,
-      duration: clamp(b.h / 3.2, 1.1, 4.5), y: up ? 0 : b.h + 0.28 };
+    const approach=ladderApproach(state,up?foot:roof,up?fits:(x,z)=>rooftopFits(b,x,z));
+    if(!approach)return false;
+    const height=b.h+.28, ground=terrainHeight(foot.x,foot.z)+.13;
+    // Crossing the last 1.67 m of the parapet takes the same time even on a low roof.
+    const rise=clamp(b.h/3.65,1,4.08), travel=rise+.42;
+    // Limit the cadence on tall towers to avoid a strobe in the covered shaft.
+    const steps=Math.min(Math.round((height-ground)/.43),Math.round(rise*4));
+    state.climb = { up, foot, roof, fits, height, ground, building:b.id, start:state.time,
+      approach, rise, travel, duration:approach.duration+travel, y:worldHeight(state),
+      aligning:true, rung:-1, beat:0, grip:0, steps };
     state.speed = 0;
-    state.heading = Math.PI;
     return true;
   }
   if (['chair', 'sofa', 'bench'].includes(prop?.kind)) {
@@ -488,11 +534,26 @@ export function crushProp(state, prop) {
 
 export function climbStep(state) {
   const c = state.climb;
-  const t = clamp((state.time - c.start) / c.duration, 0, 1);
-  const progress = c.up ? t : 1 - t;
-  state.x = c.roof.x;
-  c.y = Math.min(1, progress * 1.17) * c.height;
-  state.z = c.foot.z - 0.57 * Math.min(1, progress * 8) - 1.67 * clamp((progress - 0.86) / 0.14, 0, 1);
+  const elapsed=state.time-c.start;
+  if(elapsed<c.approach.duration){
+    alignLadder(state,c,elapsed);
+    return;
+  }
+  const t=elapsed>=c.duration-1e-8 ? 1 : clamp((elapsed-c.approach.duration)/c.travel,0,1);
+  const progress=(c.up?t:1-t)*c.travel;
+  const lift=clamp(progress/c.rise,0,1);
+  const reach=smoothStep(clamp(progress/.22,0,1));
+  const over=smoothStep(clamp((progress-c.rise)/(c.travel-c.rise),0,1));
+  const pace=(c.up?lift:1-lift)*c.steps;
+  c.aligning=false;
+  c.rung=Math.floor(pace);
+  c.beat=pace*Math.PI;
+  c.grip=reach*(1-over);
+  state.heading=Math.PI;
+  state.x=c.roof.x;
+  c.y=c.ground+lift*(c.height-c.ground);
+  // The last hand-over-hand step clears the parapet before stepping forward.
+  state.z=c.foot.z-.57*reach-1.67*over;
   if (t < 1) return;
   // Traffic can move into the landing during the descent. Leave the ladder available for a retry.
   const roof = c.up || !c.fits(c.foot.x, c.foot.z);

@@ -14,7 +14,7 @@ import { cut, cycle, loadRotations } from './moments.mjs';
 import { recordDispatch } from './story-player.mjs';
 import { alpineSites } from './alpen.mjs';
 import {stepCrosswalk} from './crosswalk.mjs';
-import { climbStep, distance, groundFits, loadHabitat, objectAction, passingDistance, roomFor, rooftopFits, saveHabitat, updateClock, useObject } from './habitat.mjs';
+import { boxHit, climbStep, distance, groundFits, groundReach, loadHabitat, objectAction, passingDistance, roomFor, rooftopFits, saveHabitat, updateClock, useObject } from './habitat.mjs';
 import {tickShore,SEA_LIMIT} from './strand.mjs';
 import {isSubmerged,waterDepth,tickDive,salvageAction,recoverCargo} from './dive.mjs';
 import { board, isVessel, bodyDistance, depots, drive, findParkingSpace, isAir, isRider, parkAction, restoreFleet, saveFleet, starter, types, vacantAt, validId } from './fleet.mjs';
@@ -102,11 +102,6 @@ function headingAngle(value) {
   return (value % PLANAR_TURN + PLANAR_TURN) % PLANAR_TURN;
 }
 
-function intersectsBox(x, z, radius, box) {
-  const dx = Math.max(0, Math.abs(x - box.x) - box.w / 2);
-  const dz = Math.max(0, Math.abs(z - box.z) - box.d / 2);
-  return dx * dx + dz * dz < radius * radius;
-}
 function footFits(state, x, z, jumpY = 0, traffic = []) {
   if (state.onRoof) return rooftopFits(map.buildingFor(state.onRoof), x, z);
   if(touchesBridgeRail(x,z,WALK_RADIUS,jumpY))return false;
@@ -207,7 +202,7 @@ export function rideBus(state, stopId, traffic = []) {
 
 function interiorFits(x, z, interior) {
   return Math.abs(x) <= interior.w / 2 - WALK_RADIUS && Math.abs(z) <= interior.d / 2 - WALK_RADIUS &&
-    !interior.fixtures.some(item => intersectsBox(x, z, WALK_RADIUS, item));
+    !interior.fixtures.some(item => boxHit(x, z, WALK_RADIUS, item));
 }
 function position(saved, fallback) {
   return {
@@ -601,6 +596,43 @@ function clearPeople(state, people, x, z) {
   return true;
 }
 
+// Both axial moves can fail on a rounded corner even when most
+// of the stride runs along its tangent. Remove only the inward component.
+// The caller rechecks people, parked cars and solid geometry at the result.
+function grazeCorner(state, x, z, room) {
+  if(room)return slideAlongBox(state,x,z,room.fixtures);
+  const reach=groundReach(x,z,WALK_RADIUS);
+  const endX=Math.floor((x+reach)/map.BLOCK), endZ=Math.floor((z+reach)/map.BLOCK);
+  for(let cx=Math.floor((x-reach)/map.BLOCK);cx<=endX;cx++) {
+    for(let cz=Math.floor((z-reach)/map.BLOCK);cz<=endZ;cz++) {
+      const slide=slideAlongBox(state,x,z,map.buildingsFor(cx,cz));
+      if(slide)return slide;
+    }
+  }
+  return null;
+}
+
+function slideAlongBox(state,x,z,boxes) {
+  const vx=x-state.x, vz=z-state.z;
+  for(const b of boxes) {
+    if(!boxHit(x,z,WALK_RADIUS,b))continue;
+    const dx=state.x-b.x, dz=state.z-b.z;
+    const ax=Math.abs(dx)-b.w/2, az=Math.abs(dz)-b.d/2;
+    if(ax<=0 || az<=0)continue;
+    const nx=Math.sign(dx)*ax, nz=Math.sign(dz)*az;
+    const squared=nx*nx+nz*nz;
+    if(squared<WALK_RADIUS*WALK_RADIUS)continue;
+    const inward=(vx*nx+vz*nz)/squared;
+    if(inward>=0)continue;
+    const tx=vx-inward*nx, tz=vz-inward*nz;
+    // Keep a direct impact at rest, including tiny analogue stick offsets.
+    if(tx*tx+tz*tz < .25*(vx*vx+vz*vz))continue;
+    return {x:state.x+tx, z:state.z+tz};
+  }
+  return null;
+}
+
+
 function moveOnFoot(state, turn, stride, strafe, sprint, dt, traffic, people) {
   if(state.carrying || legInjury(state)){
     const difficulty=state.carrying?.49:.67;
@@ -651,7 +683,12 @@ function moveOnFoot(state, turn, stride, strafe, sprint, dt, traffic, people) {
     state.speed = Math.sign(state.speed) * Math.abs(z - state.z) / dt;
     state.z = z;
   } else {
-    state.speed = 0;
+    const slide = !state.onRoof && !state.swimming && !state.jumpAge && grazeCorner(state, x, z, room);
+    if (slide && fits(slide.x, slide.z)) {
+      state.speed = Math.sign(state.speed) * Math.hypot(slide.x-state.x, slide.z-state.z) / dt;
+      state.x = slide.x;
+      state.z = slide.z;
+    } else state.speed = 0;
   }
 }
 

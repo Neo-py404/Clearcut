@@ -1560,7 +1560,7 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   const startle = panic && !bike && !jump && !resting && !down && !low && !walk ?
     max(0, min(1, age / .14, (.79 - age) / .58)) : 0;
   const locomotion = gait && gait.weight>.013 && (mobile || pose === 'idle' || pose === 'walk' || pose === 'run') ? gait : null;
-  const beat = locomotion ? 2*PI * locomotion.phase : t * (run ? 12 : bike ? 10 : climb ? 5 : swim ? 4.64 : 7.5);
+  const beat = actor.climbBeat ?? (locomotion ? 2*PI * locomotion.phase : t * (run ? 12 : bike ? 10 : climb ? 5 : swim ? 4.64 : 7.5));
   const swing = sin(beat), breath = sin(3 * t);
   const { hips, chest, head } = b;
   // Let the shoulder absorb the first jolt. After the weight leaves the

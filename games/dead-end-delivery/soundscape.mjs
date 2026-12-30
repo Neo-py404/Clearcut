@@ -364,6 +364,11 @@ export function createSoundscape(stage,records){
         }
       }
     }
+    if(s.climb?.rung>=0 && s.climb.rung!==last?.rung && !change){
+      const i=s.climb.rung, pan=i%2?.18:-.18;
+      at('metal'+(i%4),.17,pan,i%2?1.04:.94);
+      if(i%3===0)at('cloth1',.054,-pan,.88,.047);
+    }
     if(last&&!type&&!last.type&&!change&&!s.onTrain&&!s.busRide&&!s.ferry&&!s.crossing&&!s.swing&&
       !s.downhill&&!s.climb&&!s.plunge&&!s.defeat&&!s.arrest&&s.knockedAt==null&&!s.seat&&!s.jumpAge){
       const d=gap(last,s);
@@ -702,7 +707,7 @@ export function createSoundscape(stage,records){
     drama(s,bearing,now);
     last={x:s.x,z:s.z,time:now,interior:s.interior,unit:s.unit,submerged,transit:!!s.metro?.ride,fin:s.fin?.phase,pace:Math.abs(s.speed||0),
       type:s.inCar?s.rideType:null,gear:s.inCar?motorAt(s.rideType,s.speed||0)?.gear:0,
-      plant:s.footwork?.plant,tripAt:s.footwork?.tripAt,airborne:!!s.jumpAge,landing:s.rideImpact?.landed?s.rideImpact.at:null};
+      rung:s.climb?.rung,plant:s.footwork?.plant,tripAt:s.footwork?.tripAt,airborne:!!s.jumpAge,landing:s.rideImpact?.landed?s.rideImpact.at:null};
   }
   return {play,update,reset};
 }

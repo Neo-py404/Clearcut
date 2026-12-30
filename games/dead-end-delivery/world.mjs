@@ -2314,7 +2314,11 @@ export function createWorld(pc, app) {
     } else if (first) {
       camera.camera.fov = state.scoped && state.aiming ?
         (state.life.item==='sniper'?12.55+2.48*portrait:36.6+6.9*portrait) : 67 + 10 * portrait;
-      const front = inCar ? 0 : 0.11;
+      // Lean back between the rails, easing into the existing first-person
+      // view at both landings without changing pitch, heading or camera mode.
+      const grip=state.climb?.grip||0;
+      const front=inCar?0:.11-grip*(.54+.43*portrait);
+      const lean=grip&&!state.stillCuts?grip*(state.climb.up?4.7:-3.4):0;
       const eyeY = height + (inCar ? wide ? 1.94 : 1.45 : state.swimming ? Math.max(.55,-.61-height) : seat ? 1.28 :
         1.61-(state.aiming?0:.46*(state.coverMix||0))) + state.jumpY;
       const weight=!inCar && !state.stillCuts && !state.jumpAge && !seat && !state.aiming && !state.swimming ? footWeight : 0;
@@ -2323,7 +2327,7 @@ export function createWorld(pc, app) {
       const motion = inCar && !craft ? (state.rideLift || 0) + (state.stillCuts ? 0 :
         ((state.rideBounce || 0) - (state.rideLift || 0))*.56) : 0;
       placeEye(px + dx * front, eyeY + step + motion, pz + dz * front, false);
-      camera.lookAt(px + dx * 14, eyeY + motion - 0.48 - elevation * 9 - sightDrop(state)*13.89, pz + dz * 14);
+      camera.lookAt(px + dx * 14, eyeY + motion + lean - 0.48 - elevation * 9 - sightDrop(state)*13.89, pz + dz * 14);
       if(weight>.01)camera.translateLocal(sway,0,0);
       if(frameView?.eyeLevel) {
         const dip=Math.sin(Math.PI*frameView.t)**2;

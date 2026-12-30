@@ -193,7 +193,8 @@ export function playerFigure(state) {
     : inCar ? rideType === 'skate' ? 'skate' : rideType === 'boat' ? 'helm'
     : rideType==='jetski'||rideType === 'motorcycle' || Math.abs(speed) < 0.35 ? 'motor' : 'ride'
     : state.handsetOpen || call || hangup ? 'phone'
-    : seat ? 'sit' : state.climb ? 'climb' : state.swimming ? 'swim' : state.jumpAge ? 'jump'
+    : seat ? 'sit' : state.climb?.aligning ? (state.climb.approach.length>.08?'walk':'idle')
+    : state.climb ? 'climb' : state.swimming ? 'swim' : state.jumpAge ? 'jump'
       : time-state.punchAt<.32 ? 'punch'
       : armed ? time - state.lastShot < 0.32 ? 'shoot' : 'aim'
         : Math.abs(speed) > 5 ? 'run' : Math.abs(speed) > 0.1 ? 'walk' : 'idle');
@@ -224,6 +225,7 @@ export function playerFigure(state) {
     landingAge: time - (state.landedAt ?? -Infinity), seated: !!seat,
     x: seat?.x ?? state.x, z: seat?.z ?? state.z, y: worldHeight(state) - waterline + (state.jail?.climbY||state.shaftMove?.climbY||0) + state.jumpY + (inCar ? rideType === 'skate' ? 0.247 : 0.117 : 0),
     emotion: emotion && time - emotion.since < 1.9 ? emotion.name : 'neutral', emotionAge: time - (emotion?.since ?? 0) };
+  if(pose==='climb' && state.climb)figure.climbBeat=state.climb.beat;
   if(pose==='dig')figure.digPhase=digBeat(state.jail);
   if(state.rating==='brutal'&&!state.pizzaTarget&&!state.outfit?.accessory&&state.life?.outfitName!=='custom')figure.outfit={...state.outfit,accessory:1};
   if(masked(state))figure.outfit={...state.outfit,top:state.police.disguise.top,accessory:2};

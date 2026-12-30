@@ -2322,6 +2322,9 @@ async function initialise() {
         copy=screen.getContext('2d',{alpha:false});
         if(!copy)return;
         canvas.after(screen);
+        // Let WebKit composite just the copy. Opacity keeps the original
+        // pointer target and GL drawing buffer active for camera drags.
+        canvas.style.opacity='0';
       }
       if(copy.canvas.width!==canvas.width)copy.canvas.width=canvas.width;
       if(copy.canvas.height!==canvas.height)copy.canvas.height=canvas.height;

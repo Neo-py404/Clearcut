@@ -12,7 +12,23 @@ function tint(rgb,amount) {
   return v(16)<<16|v(8)<<8|v(0);
 }
 
-export function lathe(g,x,y,z,h,width,turn,sides,levels,palette,bend,noise) {
+// A pointed end has one real triangle per sector. Pair adjacent sectors
+// around their shared tip using the same diagonal as Geometry.quad.
+// Leave the final odd sector as one triangle and one zero-area half.
+function crownCap(g,tip,ring,lower,turn,tipInk,edgeInk) {
+  const n=ring.length, sector=2*Math.PI/n;
+  for(let k=0;k<n;k+=2){
+    const end=Math.min(n,k+2);
+    const a=ring[k],b=ring[(k+1)%n],c=ring[end%n];
+    const light=.939+.104*Math.cos(turn+sector*(k+end)*.5-2);
+    const edge=tint(edgeInk,light);
+    g.quad(tip,lower?c:a,b,lower?a:c,tint(tipInk,light),edge);
+    // Geometry groups colours 2+2. Just the apex needs the tip shade.
+    if(g.colors)g.colors.copyWithin(-12,-8,-4);
+  }
+}
+
+export function lathe(g,x,y,z,h,width,turn,sides,levels,palette,bend,noise,pairCaps=false) {
   const sector=2*Math.PI/sides;
   let previous;
   for(const [level,radius,color] of levels){
@@ -23,12 +39,16 @@ export function lathe(g,x,y,z,h,width,turn,sides,levels,palette,bend,noise) {
       row.push([x+Math.cos(a)*r+level*bend,
         y+h*(level+noise*wave*radius*.13),z+Math.sin(a)*r*.94]);
     }
-    if(previous) for(let k=0;k<sides;k++){
+    if(previous && pairCaps && (!radius || !previous.radius)){
+      const lower=!previous.radius;
+      crownCap(g,lower?previous.row[0]:row[0],lower?row:previous.row,lower,turn,
+        palette[lower?previous.color:color],palette[lower?color:previous.color]);
+    }else if(previous) for(let k=0;k<sides;k++){
       const j=(k+1)%sides, light=.939+.104*Math.cos(turn+sector*(k+.5)-2);
       g.quad(previous.row[k],previous.row[j],row[j],row[k],
         tint(palette[previous.color],light),tint(palette[color],light));
     }
-    previous={row,color};
+    previous={row,color,radius};
   }
 }
 const trunk=[[0,1,0],[1,.5,1]];
@@ -87,10 +107,10 @@ export function canopy(g,{x,y=0,z,h,kind,w},theme='',detail=false,park=false) {
   lathe(g,x,y-.58,z,Math.max(h*.61,start+.12)+.58,Math.min(.37,w*.5),turn,park?4:5,trunk,wood,lean,.035);
   const sides=park?(detail?(pine?5:6):4):detail?7:theme==='stand'?4:5;
   lathe(g,x+lean,y+start,z,h-start,width,turn,sides,park&&!detail?bare:shape,
-    species?.[3]??(pine?(turn>0?sea:spruce):palette),lean,.084);
+    species?.[3]??(pine?(turn>0?sea:spruce):palette),lean,.084,true);
   if(detail&&!pine&&!park) for(const side of [-1,1]) {
     const a=turn+side*1.78;
     lathe(g,x+Math.cos(a)*width*.77,y+start+.08*h,z+Math.sin(a)*width*.77,
-      h*(side===1?.32:.39),width*.55,turn+side,5,bare,palette,side*.16,.12);
+      h*(side===1?.32:.39),width*.55,turn+side,5,bare,palette,side*.16,.12,true);
   }
 }
