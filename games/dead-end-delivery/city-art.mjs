@@ -1,6 +1,7 @@
 import { APARTMENT_IDS, BLOCK, HOME_ID, berths, buildingFor, civicSites, cityRoadWidth, districtFor, gardenWalk, greenJunction, greenLink, isCityFringe, propsFor, publicSpaceFor, shopTrade as tradeFor, waterways } from './map.mjs';
 import { highStreet } from './high-street.mjs';
 import { SURFACE, tagSurface } from './surface-detail.mjs';
+import { gateWidth, gateHeight } from './warehouse.mjs';
 import { portals, bookShelf } from './premises.mjs';
 import { curbInlet } from './underworks.mjs';
 import { canopy, lathe } from './canopy.mjs';
@@ -1509,15 +1510,15 @@ function canalDepot(g, { w, d, fixtures }) {
     }
   };
   panel(g, 0, 0, back, width, 5.5, 0x273f53, 0x316579);
-  panel(g, 0, 2.26, front, width, 3.24, 0x365568, 0x1e354b);
+  panel(g, 0, gateHeight, front, width,5.5-gateHeight, 0x365568, 0x1e354b);
   for (const side of [-1, 1]) {
     const x = side * (w / 2 - .16);
     g.quad([x,0,front], [x,0,back], [x,5.5,back], [x,5.5,front], 0x27394b, 0x397080);
-    const span = (width - 1.7) / 2, centre = side * (.85 + span / 2);
-    panel(g, centre, 0, front, span, 2.26, 0x1e2a40, 0x3c6171);
+    const span = (width-gateWidth)/2, centre=side*(gateWidth+span)/2;
+    panel(g, centre, 0, front, span,gateHeight,0x1e2a40,0x3c6171);
     for (let i = 1; i <= 9; i++) {
       const at = side * (.67 * i + .56);
-      panel(g, at, .06, front + .014, .047, 5.32, 0x21314a, 0x245066);
+      if(i>1)panel(g, at, .06, front + .014, .047, 5.32, 0x21314a, 0x245066);
       panel(g, at, .06, back - .014, .047, 5.32, 0x1e3349, 0x2d485d);
     }
     for (const z of [front, back]) {
@@ -1533,10 +1534,11 @@ function canalDepot(g, { w, d, fixtures }) {
       }
     }
     g.box(side * 2.18, 0, back - .13, .22, 3.71, .14, 0x122133);
-    g.box(side * 1.11, 0, front + .12, .32, 2.75, .19, 0x243246);
-    stripe(side * 1.11, front + .23, side);
-    g.box(side * 1.64, 2.3, front + .16, .27, .55, .16, navy);
-    panel(g, side * 1.64, 2.37, front + .25, .17, .41, 0xffe7af, 0xfffce2);
+    const jamb=side*(gateWidth/2+.18);
+    g.box(jamb,0,front+.15,.32,gateHeight,.27,0x243246);
+    stripe(jamb,front+.29,side);
+    g.box(side*1.93,2.98,front+.16,.27,.55,.16,navy);
+    panel(g,side*1.93,3.05,front+.25,.17,.41,0xffe7af,0xfffce2);
     g.floor(side * 2.94, .016, 0, .112, d - .4, gold);
     for (let i = -2; i <= 2; i++) {
       const z = i * 2.32;
@@ -1554,8 +1556,8 @@ function canalDepot(g, { w, d, fixtures }) {
     i === 4 ? 0xd08030 : 0x1c4f70, i === 4 ? 0xffc54b : 0x326d8b);
   panel(g, 0, 3.11, back - .21, 4.61, .84, navy);
   sign(g, 0, 3.26, back - .24, 'KANALHOF', .108, gold);
-  panel(g, 0, 2.25, front + .18, 2.52, .61, navy);
-  sign(g, 0, 2.38, front + .21, 'TOR 10', .072, gold, 1);
+  panel(g,0,2.99,front+.18,3.12,.732,navy);
+  sign(g,0,3.116,front+.21,'TOR 10',.094,gold,1);
   for (const f of fixtures) {
     const { x, z, h } = f;
     g.floor(x, .015, z, f.w + .35, f.d + .23, 0x313247);

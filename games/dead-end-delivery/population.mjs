@@ -687,8 +687,47 @@ function followItinerary(a, state, dt, people, parent) {
   a.pose = walk(state, null, a, next, pace * dt, people, 0.13) ? 'walk' : 'idle';
 }
 
+// A small pet is below the shoulder camera. Give it a physical escape
+// step to the side before a pedestrian would collide with it. Guard dogs,
+// quest animals and pets that are being greeted keep their scripted poses.
+function giveWay(a,state,dt,people,near){
+  if(near>2.3||state.interior||state.inCar||state.onRoof||state.swimming||state.talkTarget||
+      a.guard||a.searchPet||a.follow||a.stray||a.talkUntil>state.time||
+      (a.kind!=='cat'&&a.kind!=='dog'))return false;
+  return sideStep(a,state,dt,people,near,false);
+}
+
+function sideStep(a,state,dt,people,near,pedestrian){
+  const pace=pedestrian?2.35:4.2;
+  if(a.yieldGoal&&a.yieldUntil>state.time){
+    if(walk(state,null,a,a.yieldGoal,dt*pace,people,.1)){a.pose=pedestrian?'step':'run';return true;}
+    a.yieldGoal=null;
+  }
+  if(!pedestrian&&state.speed<1.3&&near>.68)return false;
+  const angle=pedestrian?Math.atan2(a.x-state.x,a.z-state.z):state.heading;
+  const fx=Math.sin(angle),fz=Math.cos(angle);
+  const x=a.x-state.x,z=a.z-state.z,lateral=x*fz-z*fx;
+  if(x*fx+z*fz<0||Math.abs(lateral)>.68)return false;
+  const sign=lateral<0?-1:1;
+  for(const side of [sign,-sign]){
+    const goal={x:a.x+fz*side*1.05,z:a.z-fx*side*1.05};
+    if(!clear(state,null,a,goal.x,goal.z)||isRoad(goal.x,goal.z))continue;
+    a.detour=null;
+    a.retryAt=0;
+    if(!walk(state,null,a,goal,dt*pace,people,.1))continue;
+    a.yieldGoal=goal;
+    a.yieldUntil=state.time+.55;
+    a.pose=pedestrian?'step':'run';
+    a.prey=null;
+    a.huntAt=state.time+2;
+    return true;
+  }
+  return false;
+}
+
 function animalRoutine(a, state, dt, people, near) {
   const t = state.time;
+  if(giveWay(a,state,dt,people,near))return true;
   if (a.kind === 'cat' && !a.searchPet && !a.shelter) {
     if (a.chaseUntil > t && a.prey && people.includes(a.prey)) {
       if (distance(a, a.prey) < 2.3 && !(a.prey.fleeUntil > t)) {
@@ -847,6 +886,11 @@ function routine(a, state, dt, room, people, parent) {
     workShift(a,state,dt,people,walk);
     return;
   }
+  // Street walkers still react on contact. While saying their line they
+  // can step to a vacant side of the pavement instead of blocking both lanes.
+  if(!room&&!scared&&a.axis!=null&&!a.seat&&!a.family&&near<1.85&&a.bumpAgainAt>t+5.95&&
+      !(a.talkUntil>t||a.resistUntil>t||a.impact)&&
+      (a.yieldUntil>t||near<.92)&&sideStep(a,state,dt,people,near,true))return;
   if (a.resistUntil > t || !scared && (a.talkUntil > t || a.bumpUntil > t)) {
     if(a.seatId&&!a.leftSeat&&!(a.resistUntil>t))return cinemaTurn(a,surface,dt,state);
     a.heading = face(a, state);

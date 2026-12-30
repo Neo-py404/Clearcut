@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de-CH">
+<html lang="de-CH" data-hosting="static">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -12,8 +12,8 @@
   <link rel="icon" type="image/svg+xml" href="./assets/sieben-dollar.svg">
   <link rel="modulepreload" href="./vendor/playcanvas-2.24.3/playcanvas.min.mjs">
   <link rel="stylesheet" href="../shared/game-shell.css">
-  <link rel="stylesheet" href="./westkai.bundle.css?v=430a89314d94017d">
-  <script type="module" src="./westkai.bundle.mjs?v=c973c6f9345dc785"></script>
+  <link rel="stylesheet" href="./westkai.bundle.css?v=1d412b0819585c41">
+  <script type="module" src="./westkai.bundle.mjs?v=7f12680d6f7c31d4"></script>
 </head>
 <body>
   <main class="game" id="game">
@@ -47,6 +47,13 @@
       <video playsinline preload="none" disablepictureinpicture tabindex="-1"></video>
       <h2></h2>
       <p aria-live="polite" aria-atomic="true"></p>
+      <aside id="film-title" aria-hidden="true"></aside>
+      <aside id="film-address" data-icon="pin" aria-hidden="true"><b>Marktgasse 17</b><span>Wohnung 101</span></aside>
+      <progress id="film-journey" max="1" value="0" aria-label="Anflug auf Westkai" hidden></progress>
+      <aside id="film-medal" hidden>
+        <svg viewBox="0 0 28 28" aria-hidden="true"><path fill="#c48439" d="M3 5h22v7h-2v2H5v-2H3zm2 2v4h18V7z" fill-rule="evenodd"/><path fill="#ffc956" d="M7 3h14v10h-2v3h-3v5h4v3H8v-3h4v-5H9v-3H7z"/><path fill="#fff7b8" d="M9 5h2v6H9zM8 21h4v2H8z"/></svg>
+        <small>Erfolg freigeschaltet</small><b>Genügend Geld gesammelt</b>
+      </aside>
       <aside id="film-buffer" hidden>
         <span role="status"></span>
         <button type="button" class="game-button" id="film-retry" hidden>Nochmal laden</button>
@@ -119,6 +126,7 @@
           <button type="button" id="work-trail" data-panel="profession" hidden><span aria-hidden="true"></span><strong></strong></button>
           <button type="button" id="work-receipt" hidden aria-live="polite" aria-atomic="true"></button>
           <p class="direction" id="direction" hidden></p>
+          <button type="button" id="crew-target" data-icon="contacts" class="game-button" hidden><span></span></button>
           <p id="travel" hidden>
             <span id="travel-name"></span>
             <span class="travel-speed"><b id="travel-speed"></b> km/h</span>
@@ -202,6 +210,10 @@
                 <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M12 2V6M5 6H19Q21 6 21 8L22 13Q22 16 19 16H5Q2 16 2 13L3 8Q3 6 5 6Z M6 12L10 9 M10 13L14 10"/></svg>
                 <span>Spiegel</span>
               </button>
+              <button type="button" class="game-button" aria-keyshortcuts="G" id="window-side" aria-label="Autofenster wechseln" hidden>
+                <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M7 4 1 10 7 16M1 10H23M17 4 23 10 17 16"/></svg>
+                <span>Seite</span>
+              </button>
               <button type="button" class="game-button" aria-keyshortcuts="Q" aria-pressed="false" id="lean-toggle" hidden>Hinauslehnen</button>
             </div>
             <div class="interaction-group">
@@ -232,7 +244,8 @@
             <button class="game-button round" id="up" data-icon="up" aria-label="Steigen" hidden></button>
             <button class="game-button round" id="down" data-icon="down" aria-label="Sinken" hidden></button>
             <button class="game-button round" id="lights" data-icon="lights" aria-label="Licht" aria-pressed="false" hidden></button>
-            <button class="game-button round" id="horn" data-icon="horn" aria-label="Hupen" hidden></button>
+            <button class="game-button round" id="car-radio" data-icon="radio" aria-label="Autoradio" title="Autoradio · 5" aria-keyshortcuts="5" aria-pressed="false" hidden></button>
+            <button class="game-button round" id="horn" data-icon="horn" aria-label="Hupen" aria-keyshortcuts="H" title="Hupen · H" hidden></button>
             <button class="game-button round" id="equip" data-icon="aim" aria-label="Zielen" aria-pressed="false"></button>
             <button class="game-button round" id="scope" aria-label="Visier" aria-keyshortcuts="G" aria-pressed="false" hidden>6×</button>
             <button class="game-button danger" id="shoot" data-icon="fire" type="button" aria-label="Schiessen" aria-keyshortcuts="R" hidden><span>Schiessen</span></button>
@@ -242,6 +255,15 @@
         </div>
       </div>
     </div>
+    <dialog id="rent-choice" aria-labelledby="rent-question">
+      <small>MARKTGASSE 17 &nbsp; / &nbsp; WOHNUNG 101</small>
+      <h2 id="rent-question">Noch 173 $ bis morgen.</h2>
+      <div class="rent-options">
+        <button type="button" data-path="bank"><strong>Bank überfallen</strong><span>Kira kauft die Beute</span></button>
+        <button type="button" data-path="courier"><strong>Pizza ausliefern</strong><span>Sofia bezahlt pro Lieferung</span></button>
+      </div>
+      <a id="rent-return" href="../../index.html?resume=1" data-icon="back">Zurück zu Studyflow</a>
+    </dialog>
     <dialog class="game-menu" id="menu" aria-labelledby="menu-heading">
       <div class="status-strip" aria-hidden="true"><span id="phone-time"></span><i></i><span>▴▴▴ ▰</span></div>
       <div class="phone-bar">

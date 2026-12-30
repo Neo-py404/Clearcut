@@ -235,6 +235,7 @@ const namedLooks = new Map(Object.entries({
   pizzeria: 'pizza', baker: 'chef', doctor: 'doctor', patient: 'patient', banker: 'bank',
   'kira-garage':'kira', 'tobi-garage':'tobi', 'tob-garage':'tobi', 'canal-driver':'mara',
   concierge: 'bank', dealer: 'night', guide: 'host', construction: 'site',
+  'market-brass':'fox', 'market-fog':'relay', 'market-fox':'biker', 'market-mole':'patchwork', 'market-seal':'agent',
   rika: 'fox', jaro: 'fox', zora: 'fox', k7:'relay',
   toni: 'chess', rosa: 'patchwork', 'cell-liv': 'guard', 'cell-rosi': 'inmate', 'cell-kenan': 'inmate', 'cell-dario': 'inmate'
 }));
@@ -611,6 +612,22 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     patch(.095,.368,.219,.084,.063,gold,-.8727);
     box(.033,.195,-.441,.159,.078,.031,white);
     for(const x of [-.044,0,.039])box(.033+x,.198,-.464,.015,.044,.024,ink);
+  } else if (hero && masked) {
+    // Match the dark pack on the bedroom floor and in the bank entry shot.
+    // This mesh shares the chest bone, so the straps follow the run cycle.
+    const navy=0x192339,flap=0x334970;
+    bevel(0,.222,-.286,.504,.495,.308,navy);
+    bevel(0,.437,-.292,.514,.102,.335,flap);
+    bevel(0,.17,-.441,.376,.21,.063,flap);
+    patch(0,.291,-.478,.351,.022,gold);
+    patch(-.134,.263,-.483,.029,.058,gold);
+    box(0,.504,-.301,.203,.044,.069,ink);
+    for(const side of [-1,1]){
+      box(.16*side,.494,-.056,.061,.059,.418,flap);
+      box(.16*side,.311,.171,.061,.352,.044,navy);
+      box(.16*side,.223,.201,.054,.046,.028,gold);
+      box(.213*side,.096,-.021,.05,.057,.405,ink);
+    }
   } else if (hero && (extra === 0 || extra >= 5)) {
     const [ocean, jade, trim] = extra === 5 ? [0x292539, 0x473756, 0xffc569] :
       extra === 6 ? [0x832d5b, 0xe65b76, 0xffdfad] : [0x10485a, 0x198081, 0xffbd43];
@@ -1873,6 +1890,15 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
         thigh.pitch-=.34*tread;
         shin.pitch+=(.43-.33*stride)*tread;
       }
+    } else if (jump&&actor.wallSide) {
+      const plant=s===actor.wallSide;
+      const stride=s*sin(actor.wallBeat);
+      thigh.pitch=-.43+stride*.86;
+      thigh.roll=s*(plant?.43:.17);
+      shin.pitch=.66+.63*max(0,-s*cos(actor.wallBeat));
+      upper.pitch=plant?-.88+.26*stride:-.47-stride*.78;
+      upper.roll=s*(plant?.86:.32);
+      lower.pitch=plant?-.31:-1.04;
     } else if (jump&&actor.dive) {
       const knee=s===actor.dive;
       thigh.roll=s*.39*gather;
@@ -2351,7 +2377,7 @@ function build(Geometry, actor, v, detailed, emotion, armed, prop, look) {
     }
     const shadow = r.joints.shadow;
     const airborne = a.pose === 'jump' && a.jumpY > 0;
-    if (shadow) shadow.y = airborne ? -a.jumpY / scale : 0;
+    if (shadow) shadow.y = airborne && !a.contactShadow ? -a.jumpY / scale : 0;
     transform();
     if(a.pose==='down'&&a.adult===true&&!animalKind){
       // Soft ground contact for extremities and accessories. Moving the
@@ -2374,6 +2400,20 @@ function build(Geometry, actor, v, detailed, emotion, armed, prop, look) {
       // The encounter draws the contact shadow on the ground independently
       // of the actor. A fan parented to a somersault would circle the feet.
       r.g.positions.fill(0,shadow.start,shadow.end);
+    } else if (shadow && a.contactShadow) {
+      // Undo the rig's pitch and bank on the shadow only. The fan stays
+      // beneath the hips even when the actor is upside down in a roll.
+      const pitch=(a.tilt||0)*PI/180,bank=(a.bank||0)*PI/180;
+      const cp=cos(pitch),sp=sin(pitch),cb=cos(bank),sb=sin(bank);
+      const {lift,offset}=a.contactShadow;
+      const size=1/(1+.45*(a.jumpY||0)),p=r.g.positions;
+      for(let i=shadow.start;i<shadow.end;i+=3){
+        const x=p[i]*size,y=p[i+1]-lift/scale,z=p[i+2]*size+offset/scale;
+        const h=cb*y-sb*x;
+        p[i]=cb*x+sb*y;
+        p[i+1]=cp*h+sp*z;
+        p[i+2]=cp*z-sp*h;
+      }
     } else if (airborne && shadow) {
       const size = 1 / (1 + .45 * a.jumpY);
       for (let i = 0; i < shadow.end; i += 3) {

@@ -1,6 +1,10 @@
 // Screen text only. The German source owns the edit points and voice keys.
 // Keep city names recognisable on signs and in the player's navigation.
 const english={
+  skyline:['00  /  Westkai','[The city wakes up]','[17 Marktgasse]'],
+  checkpoint:['04  /  A7 checkpoint','That’s him. Milo!','Police! Step out of the car. You’re under arrest!'],
+  draw:['02  /  Counter two','[A zip opens]','Hands up, Juri.'],
+  witness:['02  /  Silent alarm','[Dial tone]','Police? A man with a gun is in the bank!'],
   ward:['01  /  Marktgasse 17 · Flat 101','Seven dollars, that’s all I’ve got.','$180 by tomorrow morning or I’m out.'],
   notice:['01  /  Final notice','Sofia wants the rent.','She changes the locks tomorrow.'],
   decision:['01  /  The decision','I asked for a loan three times.','Fine. I’m done asking.'],

@@ -23,7 +23,7 @@ import {islandPort,haven,lot} from './outer-islands.mjs';
 import { WORLD_LIMIT } from './island.mjs';
 import { renderDistrictLife, favourRoute, bookGoal, byShelf } from './district-life.mjs';
 import { nearestDispute } from './street-peace.mjs';
-import { trustBenefit, trustScore, standing } from './social-credit.mjs';
+import { trustBenefit, trustScore, standing, shopPrice, savingLabel } from './social-credit.mjs';
 import { getMissions, getObjective, packSave, unpackSave, saveFileLimit, localStop, busRestriction, rideBus } from './simulation.mjs';
 import { activitiesOnHold, activityList, activitySummary, activityTitle, doActivity, postProgress } from './activities.mjs';
 import { streetGames, streetChallenge, finishChallenge } from './street.mjs';
@@ -41,6 +41,9 @@ import { types, paints, garageAction, recoverVehicle, returnTrafficCar, usesFuel
 import { getHomeCar, refuel, court, fuelPrice, openPump, closestPump } from './city-live.mjs';
 import { drivingWaypoint } from './road-view.mjs';
 import { jumpApproaches } from './handling.mjs';
+import {garageTransfer} from './transit.mjs';
+import {refuge} from './warehouse.mjs';
+import { closeFeeds } from './caller-feed.mjs';
 import { mountCalls,mountHoops } from './city-ui.mjs';
 import { mountSignal } from './bank-broadcast.mjs';
 import { icon } from './ui-art.mjs';
@@ -73,7 +76,7 @@ import { towerFloors, rideLift, streetExit } from './premises.mjs';
 import { myRoom } from './premises.mjs';
 import { eat } from './living.mjs';
 import { legInjury } from './injuries.mjs';
-import { filmCue, filmPoint, inOpening, coveredRide, initialTake } from './campaign.mjs';
+import { briefingLocked, filmCue, filmPoint, inOpening, coveredRide, initialTake } from './campaign.mjs';
 import { availableFilms } from './story-player.mjs';
 import { worldName } from './world-slots.mjs';
 import { mixDefaults } from './sound-stage.mjs';
@@ -144,6 +147,12 @@ function destination(raw, label = raw.name) {
   return { id: raw.id || 'pin', x: raw.x, z: raw.z, name: label, label };
 }
 function formatDistance(origin, target) { return Math.round(distance(origin, target)) + ' m'; }
+// Calculate the actual path only for the active destination or selection.
+// A catalogue with hundreds of nearby places still sorts by proximity.
+function routeDistance(here,target) {
+  const route=here.downhill?null:navigationRoute(here,target);
+  return Math.round(route?.distance??distance(here,target))+' m';
+}
 
 // Use the planner's real doorstep, never a teleport to a mission marker.
 // Keep the final destination separate so the walking leg still leads there.
@@ -229,9 +238,10 @@ export const kitchenOpen=(kind,hour)=>!!kind && (kind==='pizzeria'||hour>=6 && h
 export function foodMenu(s){
   const kind=foodFor(s);
   if(!kitchenOpen(kind,s.hour))return [];
-  return [...(menus[kind]||menus.other),['Mineralwasser',2,4,true]].map(([title,price,life,drink=false],index)=>{
+  return [...(menus[kind]||menus.other),['Mineralwasser',2,4,true]].map(([title,base,life,drink=false],index)=>{
+    const price=shopPrice(s,base);
     const full=s.health>=100 && (drink?s.life.drink:s.life.food)>=99&&!legInjury(s);
-    return {title,price,life,drink,index,favourite:s.districtLife?.favourites?.[kind]===index,
+    return {title,price,base,life,drink,index,favourite:s.districtLife?.favourites?.[kind]===index,
       points:drink?65:42+life,full,available:!full && s.money>=price};
   });
 }
@@ -248,7 +258,7 @@ export function orderFood(s,title){
 
 const apps = [
   ['map','Karte'], ['missions','Missionen'], ['messages','Nachrichten'], ['arcade','Handyspiele'], ['inventory','Inventar'],
-  ['calls','Anrufe'], ['contacts','Kontakte'], ['friends','Freunde'], ['radio','Wellenfunk'], ['sidegames','Minispiele'],
+  ['calls','Anrufe'], ['contacts','Kontakte'], ['friends','Freunde'], ['coop','Zusammenspielen'], ['radio','Wellenfunk'], ['sidegames','Minispiele'],
   ['locations','Orte'], ['neighbourhood','Quartiere'], ['voyage','Lichtbrück'], ['discover','Inselbahn'], ['taxi','Taxi'],
   ['walks','Streifzüge'], ['journeys','Fahrschule'], ['police','Polizei'], ['coast','Küstenwache'], ['careers','Karriere'],
   ['home','Wohnung'], ['wardrobe','Kleidung'], ['garage','Garage'], ['guide','Spielhilfe'], ['settings','Einstellungen'],
@@ -259,14 +269,14 @@ const apps = [
 export const phonePages=[
   ['Start',['map','missions','messages','taxi','inventory','police','calls','radio']],
   ['Stadt',['locations','neighbourhood','discover','voyage','journeys','coast','walks','careers']],
-  ['Freizeit',['arcade','sidegames','friends','contacts','photos','passport']],
+  ['Freizeit',['coop','arcade','sidegames','friends','contacts','photos','passport']],
   ['Ich',['home','garage','wardrobe','guide','settings','save']]
 ];
 const titles = { phone: 'Handy', metro:'Fahrziel wählen', railway:'Hochbahn L', profession:'Beruf', trip:'Anfahrt', hoops:'Basketball', food: 'Speisekarte', 'high-street':'Laden', venue: 'Freizeit', passport: 'Stadtpass', photos: 'Fotoalbum', bus: 'Stadtbus',
   signal:'Kassenpult',gardens:'Gartenbuch', standing:'Dein Ruf',market: 'Markt', stash:'Versteck',sideplay:'Inselspiele',lift:'Aufzug', kitchen:'Meine Küche',books:'Buchladen Fina',
   ...Object.fromEntries(apps.map(([id, title]) => [id, title])) };
 
-const handsetPanels=new Set(['phone','arcade','contacts','messages','police','discover','save','calls','profession','radio','missions','careers','trip','standing']);
+const handsetPanels=new Set(['phone','arcade','coop','contacts','messages','police','discover','save','calls','profession','radio','missions','careers','trip','standing']);
 export function isPhonePanel(kind){return handsetPanels.has(kind);}
 export function createPhone(ctx) {
   const { state, world, prefs, save, done, say, refresh, applySettings, pause, restore, manualSave, backupInfo } = ctx;
@@ -464,7 +474,13 @@ export function createPhone(ctx) {
         const tile=button('',()=>panel(id),null,'app-button');
         tile.dataset.app=id;
         const name=id==='photos'?'Fotoalbum':id==='passport'?'Stadtpass':titles[id];
-        tile.append(pocketLogo(id),node('span',name));
+        tile.append(pocketLogo(id),node('span',id==='coop'?'Team':name));
+        if(id==='coop'){
+          const locked=!ctx.coop?.available();
+          tile.classList.toggle('is-locked',locked);
+          tile.title=locked?'Zusammenspielen · Noch gesperrt':name;
+          tile.setAttribute('aria-label','Team · '+tile.title);
+        }
         if(id==='missions'&&state.activities.offer&&!activitiesOnHold(state)||id==='passport'&&rewards)tile.classList.add('pending');
         if(id==='passport'&&rewards)tile.title=rewards+' Prämien verfügbar';
         grid.append(tile);
@@ -493,7 +509,7 @@ export function createPhone(ctx) {
     body.append(strip,grid);
     showGroup(homePage);
     const goal = getObjective(state);
-    if (goal) body.append(line(goal.label, (goal.name || 'Ziel') + ' · ' + formatDistance(position(state), goal), button('Zeigen', () => panel('map', goal))));
+    if (goal) body.append(line(goal.label, (goal.name || 'Ziel') + ' · ' + routeDistance(position(state), goal), button('Zeigen', () => panel('map', goal))));
   }
 
   function passport() {
@@ -571,7 +587,9 @@ export function createPhone(ctx) {
     canvas.width = 820;
     canvas.height = 690;
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', 'Stadtkarte mit Standort, Fahrzeug und aktiven Zielen');
+    const mapName='Stadtkarte mit Standort, Fahrzeug und aktiven Zielen';
+    canvas.setAttribute('aria-label',mapName);
+    let crew=ctx.coop?.positions?.();
     // The parked car has an action label rather than a building name.
     const objective=getObjective(state);
     const goal=objective&&!objective.name?{...objective,name:objective.id==='inver-car'?'Dein Wagen':objective.label||'Ziel'}:objective;
@@ -593,7 +611,9 @@ export function createPhone(ctx) {
     function draw() {
       scaleLabel.textContent = Number(zoom.toFixed(1)) + '×';
       const markers = nearbyPins() || (layer==='coast' ? coastPins : busLayer ? busStops : zoom >= 2.5 ? [...marks, ...busStops] : marks);
-      plotted = drawDistrictMap(canvas, here, chosen || goal, { zoom, center: focus, route: goal, markers,layer });
+      plotted = drawDistrictMap(canvas, here, chosen || goal, { zoom, center: focus, route: goal, markers,layer,crew });
+      const people=!layer&&crew?.length?' · Team · '+crew.map(p=>p.name).join(', '):'';
+      canvas.setAttribute('aria-label',mapName+people);
       lastMap = { zoom, center: focus };
     }
     const adjust = delta => {
@@ -632,7 +652,7 @@ export function createPhone(ctx) {
       const scene=layer==='scenes'&&scenes.find(s=>s.id===point.id);
       if(scene)point=scene;
       chosen = goal&&point.id===goal.id&&distance(point,goal)<.1 ? goal : destination(point);
-      pick.replaceChildren(node('strong', chosen.name + ' · ' + formatDistance(here, chosen)));
+      pick.replaceChildren(node('strong', chosen.name + ' · ' + routeDistance(here, chosen)));
       if(scene){
         // Only replay clips that the regular film archive already offers.
         const clip=scene.movie&&availableFilms(state).find(c=>c.id===scene.movie);
@@ -723,7 +743,7 @@ export function createPhone(ctx) {
     canvas.addEventListener('wheel', e => { e.preventDefault(); adjust(e.deltaY < 0 ? 0.5 : -0.5); }, { passive: false });
     const legend=node('small',null,'travel-legend');
     surface.append(canvas, tools,legend);
-    if (goal) directory.append(line(goal.label, goal.name + ' · ' + formatDistance(here, goal),
+    if (goal) directory.append(line(goal.label, goal.name + ' · ' + routeDistance(here, goal),
       button('Ziel', () => { focus = { x: goal.x, z: goal.z }; zoom = 3; select(goal); })));
     if (state.fuelStop) directory.append(button('Tankstopp beenden',()=>{
       state.fuelStop=null;changed();close();
@@ -749,7 +769,7 @@ export function createPhone(ctx) {
     const aliases={
       cinema:'kino cinema film lichtspielhaus', museum:'ausstellung galerie museum kunst', bank:'tresor bank',
       hospital:'spital klinik krankenhaus arzt hospital', clinic:'spital klinik krankenhaus arzt hospital',
-      nightMarket:'schwarzmarkt nachtmarkt nela laden waffen munition', fair:'freizeitpark vergnugungspark riesenrad',
+      nightMarket:'schwarzmarkt nachtmarkt nela laden waffen munition bahnbrücke brücke gleise messing nebel', fair:'freizeitpark vergnügungspark riesenrad achterbahn looping möwenflug feuerfuchs nachtsturz amusement park rollercoaster erlebnispark abenteuerpark',
       restaurant:'essen trinken wasser proviant', pizzeria:'pizza essen trinken wasser proviant',cafe:'cafe essen trinken wasser',
       station:'bahnhof zug schiene bahn',mall:'einkaufszentrum shopping laden',police:'polizei revier wache',
       justice:'gericht gefangnis haft zelle polizei knast', airport:'flughafen flugzeug startbahn',gym:'fitness training sport',
@@ -868,6 +888,20 @@ export function createPhone(ctx) {
       observer.observe(canvas);
       dispose=()=>observer.disconnect();
     }
+    if(crew){
+      // The local simulation pauses on the map. Only redraw on peer motion.
+      const detach=dispose;
+      const refresh=setInterval(()=>{
+        const next=ctx.coop.positions();
+        if(!next)clearInterval(refresh);
+        if(!layer&&(!next||next.length!==crew.length||next.some((p,i)=>
+            p.id!==crew[i].id||distance(p,crew[i])>.5))){
+          crew=next;
+          draw();
+        }else if(layer)crew=next;
+      },500);
+      dispose=()=>{clearInterval(refresh);detach?.();};
+    }
     if(showPlaces&&center){
       focus={x:center.x,z:center.z};zoom=3;
       select(center);
@@ -948,7 +982,7 @@ export function createPhone(ctx) {
     const hubs=node('div',null,'mission-grid');
     hubs.append(missionTile(tools,'bridge','Lichtbrück',progress.done+'/'+progress.total,()=>panel('voyage','jobs')));
     if(state.life.unlocked&&!state.jail){
-      const task=contractMail(state)||assignment(state.desk.cleared,state.rating==='brutal');
+      const task=contractMail(state)||assignment(state.desk.cleared,state.rating==='brutal'&&!state.film?.peaceful);
       const home=places.find(p=>p.id==='home');
       const pc=missionTile(tools,'signal','Computer','Zum PC',()=>target(home));
       pc.title=task.title+' · Zum PC in Wohnung 101. Auch im Büro spielbar.';
@@ -1181,11 +1215,12 @@ export function createPhone(ctx) {
   }
   function taxi() {
     const lock = taxiRestriction(state);
-    const routes=taxiSuggestions(state);
+    const limited=garageTransfer(state);
+    const routes=limited?[]:taxiSuggestions(state);
     const destinationIds = new Set([coveredRide(state),...state.apartments,
       civicSites.hospital, civicSites.nightMarket, civicSites.museum, civicSites.bank, 'b:1:-1:landmark']);
     body.append(section('Westkai Taxi · $' + state.money), caption(lock ||
-      'Sofort zum Eingang. Nur die Uhr der Stadt springt vor. Dein Fahrzeug bleibt hier.'));
+      (limited?'Nur zum Kanalhof. Kira wartet am grünen Tisch.':'Sofort zum Eingang. Nur die Uhr der Stadt springt vor. Dein Fahrzeug bleibt hier.')));
     function stop(id,plan) {
       const fare = taxiQuote(state, id);
       if (!fare) return;
@@ -1206,6 +1241,11 @@ export function createPhone(ctx) {
         row.firstChild.prepend(tag);
       }
       body.append(row);
+    }
+    if(limited){
+      if(taxiQuote(state,refuge))stop(refuge);
+      else body.append(caption('Das Tor ist gleich hier. Folge der Spur zu Fuss.'));
+      return;
     }
     for(const route of routes){
       stop(route.door.id,route);
@@ -1360,7 +1400,7 @@ export function createPhone(ctx) {
     const counter=state.interior==='b:0:0:store' && current==='books';
     body.append(line('Westkai liest','Drei vollständige Klassiker · Kostenlos',button('Bücherregal',()=>panel('library'),'book')));
     body.append(section(counter?'Finas Empfehlungen · $'+state.money:'Im Bücherfach'));
-    for(const [id,title,price,place,detail] of [
+    for(const [id,title,base,place,detail] of [
       ['pass','Die Häuser über den Wolken',9,'b:land:grat:1','Die Villa Morgenrot trägt die Nummer eins. Alva hat die Haustür nach Süden gelegt, damit die Sonne im Winter den Schnee schmilzt.'],
       ['fox','Kanalhof bei Nacht',6,'quarter:kanal','Ein orangefarbener Fuchs an einer Lagerwand. Früher hielten ihn alle für Werbung. Dann hat Rika angefangen, Briefe darunter zu verstecken.'],
       ['tide','Wo das Meer anfängt',7,'b:land:licht:1','Der letzte Bus fährt nur bis zum Hafen. Nimm die Strasse am Leuchtturm. Hinter der Kurve liegen die Ferienhäuser der alten Fährleute.']
@@ -1369,15 +1409,17 @@ export function createPhone(ctx) {
         const b=buildingFor(place);
         body.append(line(title,detail,routeButton(b ? {id:place,...b.door,name:b.name} : quarterPins[0])));
       } else if(counter) {
+        const price=shopPrice(state,base);
         const buy=button('Kaufen · $'+price,()=>{
-          if(state.money<price || state.life.books.includes(id) || state.interior!=='b:0:0:store') return;
+          if(!buy.isConnected || state.money<price || state.life.books.includes(id) || state.interior!=='b:0:0:store') return;
+          if(shopPrice(state,base)!==price)return panel('books');
           state.money-=price;
           state.life.books.push(id);
           panel('books');
           changed('Gekauft · '+title);
         },'book');
         buy.disabled=state.money<price;
-        body.append(line(title,'Mit Route zum Schauplatz',buy));
+        body.append(line(title,'Mit Route zum Schauplatz'+savingLabel(base,price),buy));
       }
     }
   }
@@ -1409,6 +1451,10 @@ export function createPhone(ctx) {
   function home() {
     const room = roomFor(state);
     const own = room && myRoom(state);
+    if (own && state.crewFlat?.id === room.id) {
+      body.append(caption('Gemeinsame Wohnung · Die Einrichtung wählt die Person, die den Raum eröffnet hat.'));
+      return;
+    }
     if (own) {
       const flat = homes.find(h => h.id === room.id);
       body.append(line(flat.name, 'Schlaf bis 07:30 am Bett. Am Kleiderschrank ziehst du gekaufte Kleidung an.'));
@@ -1589,9 +1635,11 @@ export function createPhone(ctx) {
       }) : null;
       body.append(line('Das Tagesmenü', restaurantStatus(state), accept));
     }
-    for (const {title,price,life,drink,points,available,full,favourite} of foodMenu(state)) {
+    for (const {title,price,base,life,drink,points,available,full,favourite} of foodMenu(state)) {
       const buy = button('Kaufen · $' + price, () => {
-        if (!buy.isConnected || !orderFood(state,title)) return;
+        if (!buy.isConnected) return;
+        if (shopPrice(state,base)!==price) return panel('food');
+        if (!orderFood(state,title)) return;
         if (kind === 'restaurant' && !drink) cut(state, 'restaurant-meal');
         panel('food');
         changed('Guten Appetit!');
@@ -1600,7 +1648,7 @@ export function createPhone(ctx) {
       buy.setAttribute('aria-description',title);
       const effect=drink?'Durst −'+points:'Essen +'+points+' · Wasser +'+Math.round(.12*points);
       const why=full?' · Schon versorgt':!available?' · Es fehlen $'+(price-state.money):'';
-      body.append(line(title+(favourite?' · Wie zuletzt':''),effect+' · +'+life+' Leben'+why,buy));
+      body.append(line(title+(favourite?' · Wie zuletzt':''),effect+' · +'+life+' Leben'+savingLabel(base,price)+why,buy));
     }
     if (kind !== 'cart' && state.life.unlocked) body.append(button('Vorräte mitnehmen',()=>panel('market'),'bag'));
   }
@@ -1924,6 +1972,16 @@ export function createPhone(ctx) {
       if(!menu.open)say({type:'notification',text:'Dein Handy liegt beim Sofa.'});
       return;
     }
+    if(briefingLocked(state)&&!['standing','phone','map','inventory','settings','guide','save'].includes(kind)){
+      if(menu.open)message('Erst Tobis Einführung abschliessen.');
+      return;
+    }
+    if(!(kind==='taxi'&&garageTransfer(state))&&(state.film.scene==='approach'||state.film.directed&&!state.film.arrived&&
+        ['evade','hideout'].includes(state.film.scene)&&!state.film.lostBag)&&
+        ['taxi','bus','trip','garage','home','metro','voyage','journeys','discover','lift'].includes(kind)){
+      if(menu.open)message('Strassen gesperrt · Folge der goldenen Spur.');
+      return;
+    }
     if(kind==='phone'&&!menu.open)homePage=0;
     if(state.jail&&['taxi','bus','trip','careers','coast','journeys','profession','walks','voyage'].includes(kind)){
       payload={notice:titles[kind]+' · Erst nach der Haft verfügbar'};
@@ -1965,6 +2023,7 @@ export function createPhone(ctx) {
     body.scrollTop = 0;
     if(kind==='standing')reputation();
     else if(kind==='friends'&&payload==='project')renderDistrictLife(state,tools,'project');
+    else if(kind==='coop')dispose=ctx.coop.panel(body,close);
     else if(kind==='entry')dispose=renderDoor(tools,ctx);
     else if(kind==='signal')dispose=mountSignal(tools,ctx);
     else if(kind==='metro')metroPanel(tools);
@@ -2011,7 +2070,7 @@ export function createPhone(ctx) {
     else if (kind === 'sideplay') dispose = extras.sideplay(payload);
     else if(kind==='calls') {
       mountCalls(ctx,tools,payload);
-      dispose=()=>ctx.stopVoice?.();
+      dispose=()=>{closeFeeds(body);ctx.stopVoice?.();};
     }
     else if(kind==='hoops') dispose=mountHoops(ctx,tools);
     else if (kind === 'venue') {

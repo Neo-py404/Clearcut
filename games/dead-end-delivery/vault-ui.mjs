@@ -2,6 +2,7 @@ import {renderSpeech} from './speech-text.mjs';
 import {gearArt} from './gear-art.mjs';
 import { workIcon } from './shift-art.mjs';
 import { icon } from './ui-art.mjs';
+import {showFeed} from './caller-feed.mjs';
 import {portrait} from './voice-stage.mjs';
 import {enterVaultCode,tellerReply,tellerCode,startFuse,canLeaveCharge,leaveCharge,useKeycard,packingTime} from './campaign.mjs';
 
@@ -43,7 +44,7 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
   dismiss.className='teller-dismiss';
   dismiss.dataset.reply='dismiss';
   dismiss.append(icon('close'));
-  let drawFace,portraitTime=-1;
+  let drawFace,portraitTime=-1,caller;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   speaker.id='teller-name';
   const answer=node('div',talk);
@@ -72,6 +73,7 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
     const garage=f.scene==='hideout',ward=f.scene==='ward',told=f.scene==='till',packing=f.scene==='promise';
     face.hidden=!ward;
     if(ward&&!drawFace)drawFace=portrait(face,2,'vera');
+    if((ward||packing)&&!caller)caller=showFeed(header,ward?'Vera':'Kira');
     speaker.textContent=ward?'Vera · Hausverwaltung':packing?'Kira · Nachricht':garage?'Kira · '+(f.arrived?'Kanalhof':'Werkstatt'):'Juri · Schalter 2';
     renderSpeech(answer,f.reply || (packing?'Milo, für eins ist noch Platz. Wir sehen uns am Kanalhof.':
       ward?'Milo? Na endlich. Es geht um deine Wohnung.':garage?f.lostBag?
@@ -85,6 +87,7 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
     }
     const tobi=garage&&f.reply?.startsWith('Handy');
     if(greeting||f.reply){
+      caller?.play();
       const playback=speak?.(f.reply||answer.textContent,ward?'Vera':packing||garage?tobi?'Tobi':'Kira':'Juri',
         ward?'landlord':packing||garage?tobi?'tobi-garage':'kira-garage':'banker');
       if(f.answerUntil)waitForDigits(playback,f.answerUntil,v=>{f.answerUntil=v;},()=>f.answerUntil);
@@ -274,7 +277,7 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
         portraitTime=s.time;
       }
     }
-    else if(talkSignature){talkSignature='';stopVoice?.();}
+    else if(talkSignature){caller?.dispose();caller=null;talkSignature='';stopVoice?.();}
     const opening=f.keypad && pad.hidden;
     const closing=!f.keypad && !pad.hidden;
     if(opening) {

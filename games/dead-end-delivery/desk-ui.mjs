@@ -1,4 +1,4 @@
-import {analyzeBoard, assignment, chapterCount, makeBoard} from './desk.mjs';
+import {analyzeBoard, assignment, chapterCount, makeBoard, signalPurpose} from './desk.mjs';
 import {completedMail,contractMail,playDeskTile} from './profession.mjs';
 import {places} from './map.mjs';
 import {timeLabel} from './habitat.mjs';
@@ -133,12 +133,19 @@ export function mountDesktop(tools,ctx){
   const text=str=>element('p','',str);
   const button=(str,fn)=>action(str,fn,'pc-key primary');
   function mail(){
-    const job=contractMail(s)||assignment(desk.cleared,s.rating==='brutal');
+    const contract=contractMail(s);
+    const job=contract||assignment(desk.cleared,s.rating==='brutal'&&!s.film?.peaceful);
+    const purpose=signalPurpose(s,contract);
     ctx.speak?.(job.subject,job.author);
     const board=makeBoard(desk.cleared);
     title.textContent='Posteingang · 1 neu';
+    const why=element('div','pc-purpose');
+    why.append(element('b','',purpose.label),element('span','',purpose.reason));
+    const {par}=analyzeBoard(board);
+    const pay=element('div','pc-reward');
+    pay.append(element('strong','','+$'+board.base),element('span','',desk.hints?'Tipp genutzt':desk.turns>par?'Bonus verpasst':'+$8 ohne Tipp in max. '+par+' Zügen'));
     main.append(small('VON  '+job.author.toUpperCase()+'   /   '+String(desk.cleared+1).padStart(2,'0')),
-      element('h3','',job.title),text(job.subject),element('div','pc-reward','Auftrag  $'+board.base+'     +$8 ohne Umwege'),
+      element('h3','',job.title),why,text(job.subject),pay,
       button(desk.turns?'Weiterhacken':'Hacken starten',()=>{ctx.effect('zip'); select('grid');}));
   }
   function files(){
@@ -146,7 +153,7 @@ export function mountDesktop(tools,ctx){
     main.append(small('BORDJOURNAL · '+desk.perfect+' PERFEKT'));
     if(!desk.cleared)main.append(text('Netz offline. Löse den ersten Auftrag im Posteingang, um die Meldung zu lesen.'),button('Zur Post',()=>select('mail')));
     for(let i=desk.cleared-1;i>=Math.max(0,desk.cleared-chapterCount);i--){
-      const job=completedMail(s,i)||assignment(i,s.rating==='brutal');
+      const job=completedMail(s,i)||assignment(i,s.rating==='brutal'&&!s.film?.peaceful);
       const place=places.find(p=>p.id===job.place);
       const entry=element('article');
       entry.append(element('b','',job.title),text(job.answer));
@@ -156,7 +163,7 @@ export function mountDesktop(tools,ctx){
   }
   function game(){
     const b=makeBoard(desk.cleared),n=b.n;
-    const order=contractMail(s)||assignment(b.index,s.rating==='brutal');
+    const order=contractMail(s)||assignment(b.index,s.rating==='brutal'&&!s.film?.peaceful);
     const puzzle=element('div','pc-puzzle'),grid=element('div','pc-grid');
     const info=element('div','pc-info'),live=small('');
     live.setAttribute('role','status');
@@ -217,8 +224,11 @@ export function mountDesktop(tools,ctx){
       desk.rotations='';desk.turns=0;hint=-1;
       refresh();changed();
     }));
-    info.append(small('HACKEN  /  $'+b.base),element('h3','','Signal leiten'),
-      text('Tippe zum Drehen. Verbinde links über die Raute mit rechts.'),live,controls);
+    const route=element('div','pc-route');
+    route.setAttribute('aria-label','Von links über die Raute nach rechts');
+    for(const node of ['Start','→','◆','→','Ziel'])route.append(element('span','',node));
+    info.append(small(signalPurpose(s,contractMail(s)).label.toUpperCase()+'  /  $'+b.base),element('h3','','Signal leiten'),
+      route,text('Tippe die Leitungen an, um sie zu drehen.'),live,controls);
     puzzle.append(grid,info);main.append(puzzle);refresh();
     nodes[b.start].focus({preventScroll:true});
   }

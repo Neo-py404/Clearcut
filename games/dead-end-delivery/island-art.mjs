@@ -1,4 +1,6 @@
 import { looseStones } from './on-foot.mjs';
+import { createLunaPark } from './park-art.mjs';
+import { onRide } from './park-rides.mjs';
 import { countryRoads, groundLevel, basinHeight, bridges, roadSection as section, railOffset, liftFor, onCountryRoute, railLine, SEA_LEVEL, STEP, terrainHeight,
   parkways, trails, trainAt, trainStops, waterways, WORLD_LIMIT, sandPatch, growsGrass } from './island.mjs';
 import { createRailEffects, trainCars } from './rail-incident.mjs';
@@ -747,7 +749,7 @@ export function summitBackdrop(Geometry) {
 // A spawn or transfer loads only its immediate surroundings synchronously.
 export function createIsland(pc,app,root,material,Geometry,lights=material) {
   const forest=createForest(pc,app,root,material,lights,Geometry);
-  let wheel,peak;
+  let wheel,peak,luna;
   const railEffects=createRailEffects(pc,app,root,Geometry,material);
   const cars = trainCars.map((offset,i) => ({
     offset, node: carriage(Geometry,!i).render(pc,app,root,'Inselbahn '+i,material)
@@ -762,8 +764,12 @@ export function createIsland(pc,app,root,material,Geometry,lights=material) {
     const { x,z,time } = state;
     forest(state,radius);
     const dist=Math.hypot(x-260,z-340);
-    const riding=state.wheelUntil>time;
-    state.rideView=riding?wheelEye(state.wheelUntil-time):null;
+    const coaster=onRide(state);
+    const riding=state.wheelUntil>time&&!coaster;
+    if(!coaster)state.rideView=riding?wheelEye(state.wheelUntil-time):null;
+    const nearby=dist<Math.min(radius+95,215);
+    if(nearby && !luna)luna=createLunaPark(pc,app,root,material,lights,Geometry);
+    if(luna)luna(state,nearby);
     if(dist<radius+26 && !wheel) wheel=buildWheel(pc,app,root,material,Geometry);
     if(wheel) wheel(dist<radius+26,riding?rideDuration+time-state.wheelUntil:time,dist<110,riding);
     const trees = state.construction?.trees, revision = state.construction?.revision;

@@ -1,6 +1,6 @@
 // All details are opaque vertex colours in the existing street mesh. No
 // decals, texture downloads or updates as the player moves.
-import { BLOCK, gardenWalk, greenLink, publicSpaceFor } from './map.mjs';
+import { BLOCK, gardenWalk, greenLink, publicSpaceFor, propsFor } from './map.mjs';
 import { terrainHeight } from './island.mjs';
 
 function tint(c, scale) {
@@ -239,7 +239,7 @@ export function addLichtDetail(g, cell, colors, detail, edgeFrame) {
 // Only streamed exteriors use these tags. Their opaque material takes RGB
 // vertex paint as before and the unused fourth byte selects one texture
 // channel. Stamp only the newly emitted faces, never rescan the whole block.
-export const SURFACE = {asphalt: 16, turf: 80, paving: 144, bond: 208};
+export const SURFACE = {asphalt: 16, turf: 80, paving: 144, bond: 208, line: 232, glass: 248};
 
 export function tagSurface(g, start, channel, vertices = Infinity) {
   const data = g.colors;
@@ -289,25 +289,130 @@ export function surfacePixels() {
 const surfaceShader = `
 uniform sampler2D uSurfaceTile;
 uniform vec2 uSurfaceMix;
+uniform vec4 uStreetDay;
+uniform vec4 uStreetLights[2];
+uniform vec4 uHeadlamps;
+
+// Project the road-facing light of a lamp into a broad pool. Rain adds a
+// narrower, broken streak in the direction of the viewer on the same plane.
+float westLamp(vec2 pos, vec2 eye, vec2 bulb, float broken) {
+  vec2 d = bulb - pos;
+  float pool = max(.0, 1. - dot(d,d) * .019);
+  float along = -dot(d,eye);
+  float crossRoad = abs(d.x*eye.y - d.y*eye.x);
+  float streak = max(.0,1. - abs(along-4.)*.11) * max(.0,1.-crossRoad*.78);
+  return .25 * pool * pool + streak * streak * broken;
+}
+
 void getEmission() {
   getPaint();
   float tag = vVertexColor.a;
-  if (tag < .95 && uSurfaceMix.x > .0) {
+  float chips = .5;
+  if (tag < .88 && uSurfaceMix.x > .0) {
     bool wall = tag > .72;
     vec2 uv = wall ? vec2((vPositionW.x + vPositionW.z) / 5.44, vPositionW.y / 4.32)
                    : vPositionW.xz / 12.8;
     vec4 tile = texture2D(uSurfaceTile, uv);
+    chips = tile.r;
     float grit = wall ? tile.a : tag > .44 ? tile.b : tag > .20 ? tile.g : tile.r;
     float contrast = tag < .20 ? 1.38 : .98;
     dEmission *= 1.0 + (grit - .50) * contrast * uSurfaceMix.x;
     if (tag < .20)
       dEmission *= mix(vec3(1.0), vec3(.81,.89,1.02), uSurfaceMix.y * uSurfaceMix.x);
   }
+  if (uStreetDay.x > .0) {
+    // The original meshes are flat painted quads. Derive their normals
+    // directly without storing or rebuilding vertex normals for every block.
+    vec3 facet = cross(dFdx(vPositionW), dFdy(vPositionW));
+    facet *= inversesqrt(max(1.e-16, dot(facet,facet)));
+    float day = uStreetDay.y, sunset = uStreetDay.z, night = uStreetDay.w;
+    float rain = uSurfaceMix.y;
+    vec3 eye = normalize(view_position - vPositionW);
+    float edge = 1.0 - clamp(dot(facet,eye),.0,1.);
+    vec3 sun = vec3(.534,.717,-.448);
+    float facing = max(.0,dot(facet,sun));
+    vec3 lit = dEmission * mix(vec3(.74,.81,.98),vec3(1.22,1.09,.96),facing);
+    lit += dEmission * vec3(.55,.16,.03) * sunset * facing;
+    if (tag > .89 && tag < .94) {
+      // Attenuate the long edges of road stripes as their projected
+      // width approaches a pixel, leaving coarse voxel silhouettes sharp.
+      vec2 local = abs(mod(vPositionW.xz+30.,60.)-30.);
+      float dist = min(local.x,local.y);
+      float pixel = max(.002,fwidth(dist));
+      float coverage = clamp((.09-dist)/pixel+.5,.0,1.) * min(1.,.18/pixel);
+      lit = mix(vec3(.037,.044,.074),dEmission,coverage);
+    } else if (tag > .96 && tag < .99) {
+      // A stepped sky gradient on the unlit panes. Lit rooms remain on
+      // the emissive window batch and keep their original interior colours.
+      float band = floor(clamp(.38 - eye.y*.88,.0,1.) * 6.) / 6.;
+      vec3 sky = mix(vec3(.08,.30,.46),vec3(.44,.52,.72),band);
+      sky += vec3(.55,.17,.01) * sunset * (1.-band);
+      lit += sky * (.08+.38*day) * (.34+edge*edge+band*.42);
+    } else if (tag < .2 || (tag > .44 && tag < .72)) {
+      float road = 1.-step(.2,tag);
+      float wet = rain * (.48 + road*.52);
+      float gleam = edge * edge;
+      float puddle = smoothstep(.37,.66,chips);
+      lit *= 1.0-wet*.26;
+      lit += (vec3(.08,.22,.36) + vec3(.51,.16,.06)*sunset) *
+             gleam * (.055*day + wet*(.12+.5*puddle));
+      if(night > .0) {
+        vec2 axis = eye.xz * inversesqrt(max(.001,dot(eye.xz,eye.xz)));
+        float sparkle = wet * (.11+puddle*puddle);
+        float pool = westLamp(vPositionW.xz,axis,uStreetLights[0].xy,sparkle)
+                   + westLamp(vPositionW.xz,axis,uStreetLights[0].zw,sparkle)
+                   + westLamp(vPositionW.xz,axis,uStreetLights[1].xy,sparkle)
+                   + westLamp(vPositionW.xz,axis,uStreetLights[1].zw,sparkle);
+        lit += vec3(1.,.49,.165) * night * pool;
+      }
+      if(dot(uHeadlamps.zw,uHeadlamps.zw) > .5) {
+        vec2 delta = vPositionW.xz-uHeadlamps.xy;
+        float ahead = dot(delta,uHeadlamps.zw);
+        float side = abs(delta.x*uHeadlamps.w-delta.y*uHeadlamps.z);
+        float lengthwise = smoothstep(1.5,3.6,ahead)*(1.-smoothstep(5.,16.,ahead));
+        float width = .43+max(0.,ahead)*.22;
+        float beam = 1.-smoothstep(.13*width,width,abs(side-.73));
+        float bounce = max(.0,1.-abs(ahead+2.9)*.36)*max(.0,1.-abs(side-.69)*1.28);
+        lit += (vec3(.26,.204,.123)*beam*lengthwise + vec3(.38,.023,.013)*bounce*bounce*wet)
+               * (.35+night*.65)*(.62+.67*puddle);
+      }
+    } else {
+      float base = smoothstep(.1,3.8,vPositionW.y);
+      lit *= .78+.22*base;
+      lit += vec3(.13,.18,.28)*night*edge*edge*.24;
+    }
+    dEmission = mix(dEmission,lit,uStreetDay.x);
+  }
 }
 `;
 
+// Refresh on crossing a neighbourhood cell, not on each rendered frame.
+// Four streetlights bound the fragment work even in crowded districts.
+export function lampPositions(cellX,cellZ,out){
+  const lamps=[];
+  const x=cellX*12,z=cellZ*12;
+  for(let i=Math.floor((x-48)/BLOCK);i<=Math.floor((x+48)/BLOCK);i++){
+    for(let j=Math.floor((z-48)/BLOCK);j<=Math.floor((z+48)/BLOCK);j++){
+      for(const p of propsFor(i,j)){
+        if(p.kind!=='lamp')continue;
+        const bulb=p.x+(p.x%60>30||p.x<0&&p.x%60>-30?2:-2);
+        lamps.push({x:bulb,z:p.z,d:(x-bulb)**2+(z-p.z)**2});
+      }
+    }
+  }
+  lamps.sort((a,b)=>a.d-b.d);
+  for(let n=0;n<4;n++){
+    out[n*2]=lamps[n]?.x??8192;
+    out[n*2+1]=lamps[n]?.z??8192;
+  }
+  return out;
+}
+
 export function streetMaterial(pc, device, material) {
   const mix = new Float32Array([1, 0]);
+  const day = new Float32Array(4), lamps = new Float32Array(8);
+  const headlights = new Float32Array(4);
+  let cellX,cellZ;
   let texture;
   if (!device.isWebGPU && material.getShaderChunks && pc.ShaderChunks?.get) {
     const lang = pc.SHADERLANGUAGE_GLSL;
@@ -329,18 +434,41 @@ export function streetMaterial(pc, device, material) {
       material.getShaderChunks(lang).set('emissivePS', code);
       material.setParameter('uSurfaceTile', texture);
       material.setParameter('uSurfaceMix', mix);
+      material.setParameter('uStreetDay', day);
+      material.setParameter('uStreetLights[0]', lamps);
+      material.setParameter('uHeadlamps', headlights);
       material.update();
     }
   }
   return {
     material,
-    setQuality(value) {
+    setQuality(value,compact=false) {
       // Lowest tablet tier bypasses sampling. Adaptive changes use the same
       // linked program, ramping detail in without recompiling or popping.
       mix[0] = Math.min(1, Math.max(0, (value - .62) * 4.2));
+      day[0] = !texture||compact||value<1 ? 0 : value>1 ? 1 : .79;
     },
-    light(paint, weather) {
+    move(state) {
+      if(!day[0])return;
+      const {x,z,heading}=state;
+      if(state.inCar&&(state.lights||state.night)&&state.parked?.damage<100&&
+          !state.altitude&&headlightTypes.has(state.rideType)){
+        headlights[0]=x;
+        headlights[1]=z;
+        headlights[2]=Math.sin(heading);
+        headlights[3]=Math.cos(heading);
+      }else headlights[2]=headlights[3]=0;
+      if(!day[3])return;
+      const i=Math.round(x/12),j=Math.round(z/12);
+      if(i===cellX&&j===cellZ)return;
+      cellX=i;cellZ=j;
+      lampPositions(i,j,lamps);
+    },
+    light(paint, weather, intensity=1, sunset=0, night=0) {
       mix[1] = weather === 'rain' ? 1 : 0;
+      day[1]=intensity;
+      day[2]=sunset;
+      day[3]=night;
       material.emissive.copy(paint.emissive);
       material.update();
     },
@@ -350,3 +478,5 @@ export function streetMaterial(pc, device, material) {
     }
   };
 }
+
+const headlightTypes=new Set(['car','van','truck','taxi','bus','police','fire','ambulance','motorcycle']);

@@ -380,7 +380,7 @@ export function operationCamera(pc,camera){
   function update(r,frame){
     frame.aspect=camera.camera.aspectRatio||1.6;
     const {eye,look,fov,roll,first}=viewShot(r,frame);
-    // Preserve depth precision for signs and road markings almost 2 km
+    // Preserve depth precision for signs and road markings up to 4 km
     // from origin. Restore the close-up plane for first-person combat.
     const near=r.drive?(first?.26:.72):.071;
     if(camera.camera.nearClip!==near)camera.camera.nearClip=near;

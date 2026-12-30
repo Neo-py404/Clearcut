@@ -1,4 +1,5 @@
 import {metroStop,metroRoom,metroExit} from './metro.mjs';
+import { marketFixtures } from './underpass.mjs';
 import { branchAt } from './bank-branches.mjs';
 import { buildingFor, interiorFor, APARTMENT_IDS, HOME_ID } from './map.mjs';
 import { drainMouths, drainWidth, drainDepth, fitDrains } from './underworks.mjs';
@@ -98,7 +99,7 @@ function setRoom(id, unit, kind, data) {
   const [name, w, d, wallColor, floorColor] = data;
   const b = buildingFor(id);
   const room = { id, unit, version: unit, name, kind, district: b?.district ?? 'caves', w, d, wallColor, floorColor,
-    noDoor: ['cell','tunnel','cave','mine','sewer','outfall','bank','vault'].includes(kind),
+    noDoor: ['cell','tunnel','cave','mine','sewer','outfall','bank','vault','night'].includes(kind),
     fixtures: [], seats: [], spawn: { x: 0, z: -d / 2 + 2.15, heading: 0 }, exit: { x: 0, z: -d / 2 + 0.8 } };
   function item(kind, x, z, w, d, h, color, tag) {
     const obj = { id: id + '/' + unit + '/' + room.fixtures.length, kind, x, z, w, d, h, color, tag };
@@ -138,13 +139,7 @@ function setRoom(id, unit, kind, data) {
       item('box',side*3.87,4.92,1.25,1.48,.98,0x987952);
     }
   } else if (kind === 'night') {
-    item('desk', 0, 2.9, 7.7, 1.28, 1.08, 0x804360, 'nightshop');
-    for (const side of [-1, 1]) {
-      item('shelf', side * 7.35, 1.3, 0.85, 7.9, 2.1, 0x413451);
-      item('box', side * 4.86, -2.7, 1.44, 1.7, 1.06, 0xad7149);
-      item('screen',side*4.34,-1.49,5.6,.28,2.77,0x272239,'velvet');
-    }
-    item('table', -1.7, -3.54, 1.34, 0.83, 0.78, 0x994464);
+    marketFixtures(item);
   } else if (kind === 'museum') {
     for (const [n, x, z] of [[1,-5,-3],[2,5,-3],[3,-5,3],[4,5,3],[5,0,5.6]]) {
       item('plinth', x, z, 2.42, 1.74, 0.9, 0xe7c39c, 'exhibit' + n);

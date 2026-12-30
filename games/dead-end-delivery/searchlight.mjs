@@ -5,6 +5,7 @@ import { damageVehicles } from './fleet.mjs';
 
 export function advanceAircraft(s,dt,traffic) {
   const v=s.police, air=v.air;
+  if(v.airWreck && Math.hypot(v.airWreck.x-s.x,v.airWreck.z-s.z)>195)v.airWreck=null;
   if (!air) return;
   if (!air.crash) {
     if (v.light) return;
@@ -14,12 +15,17 @@ export function advanceAircraft(s,dt,traffic) {
     air.z+=Math.cos(air.heading)*dt*26;
     air.altitude=air.y-surfaceHeight(air.x,air.z);
     air.departing=(air.departing||0)+dt;
-    if (air.departing>6) v.air=null;
+    if (air.departing>6 && Math.hypot(air.x-s.x,air.z-s.z,air.altitude)>208) v.air=null;
     return;
   }
   const fall=air.crash;
   if (fall.impact!=null) {
-    if(s.time-fall.impact>13) v.air=null;
+    if(s.time-fall.impact>13){
+      // A new patrol may spawn later. Keep the old wreck visible until
+      // it has actually left even the long-range sight.
+      v.airWreck={...air,id:'police-wreck',lights:false,emergency:false};
+      v.air=null;
+    }
     return;
   }
   const t=s.time-fall.at;
@@ -27,8 +33,8 @@ export function advanceAircraft(s,dt,traffic) {
   air.z=fall.z+fall.dz*t+1.4*(Math.cos(t*2.55)-1);
   air.y=fall.y+1.3*t-4.9*t*t;
   air.heading+=dt*(1.35+t*2.8);
-  air.bank=Math.min(91,12+36*t)+Math.sin(t*7)*9;
-  air.tilt=8+Math.min(44,t*21);
+  air.bank=Math.min(91,12+36*t)+Math.sin(t*7)*9+(fall.bank-12)*Math.exp(-9*t);
+  air.tilt=8+Math.min(44,t*21)+(fall.tilt-8)*Math.exp(-9*t);
   air.speed=Math.max(0,14-t*5);
   const hit=flightFloor(s,air.x,air.z,0);
   air.groundY=surfaceHeight(air.x,air.z);
@@ -73,21 +79,33 @@ export function aircraftRay(s,from,dx,dz,limit,height,dy) {
   const d=(-b-Math.sqrt(disc))/k;
   if (d<.11 || d>limit) return null;
   const px=from.x+d*dx, pz=from.z+d*dz;
-  return {air:true,vehicle:a,distance:d,x:px,z:pz,metal:true,elevation:height+d*dy-terrainHeight(px,pz)};
+  // Rotate the cockpit with the banking helicopter. Project only the
+  // visible seat onto the shot. Centre and rear hits damage the hull.
+  const forward=q*dx+c*dz;
+  const tilt=(a.tilt||0)*Math.PI/180,bank=(a.bank||0)*Math.PI/180;
+  const high=1.75*Math.cos(tilt)-2.55*Math.sin(tilt);
+  const side=.49*Math.cos(bank)-high*Math.sin(bank),up=.49*Math.sin(bank)+high*Math.cos(bank);
+  const nose=1.75*Math.sin(tilt)+2.55*Math.cos(tilt);
+  const ax=c*side+q*nose-x,az=c*nose-q*side-z,along=ax*dx+az*dz;
+  const pilot=!!a.driver&&forward<-.32&&along>0&&along<limit&&
+    ((ax*dz-az*dx)/.32)**2+((height+dy*along-a.y-up)/.42)**2<=1;
+  return {air:true,vehicle:a,pilot,distance:d,x:px,z:pz,metal:true,elevation:height+d*dy-terrainHeight(px,pz)};
 }
 
-export function strikeAircraft(s,air,amount) {
+export function strikeAircraft(s,air,amount,pilot=false) {
   const v=s.police;
   if (!air || air!==v.air || air.crash || air.departing) return false;
-  air.damage=Math.min(100,air.damage+amount);
+  if(pilot)air.driver=false;
+  air.damage=pilot?100:Math.min(100,air.damage+amount);
   air.lastVehicleHit={amount,at:s.time,side:2};
   const wrecked=air.damage===100;
-  s.vehicleStrike={car:air,at:s.time,wrecked};
+  s.vehicleStrike={car:air,at:s.time,wrecked,pilot};
   if (!wrecked) return false;
-  air.crash={x:air.x,y:air.y,z:air.z,at:s.time,dx:6*Math.sin(air.heading),dz:6*Math.cos(air.heading)};
+  air.crash={x:air.x,y:air.y,z:air.z,at:s.time,bank:air.bank||0,tilt:air.tilt||0,
+    dx:6*Math.sin(air.heading),dz:6*Math.cos(air.heading)};
   v.light=null;
   v.groundedUntil=s.time+75;
-  s.events.push({type:'notification',text:'Rotor ausgefallen · Luftsuche unterbrochen'});
+  s.events.push({type:'notification',text:pilot?'Pilot getroffen · Luftsuche unterbrochen':'Rotor ausgefallen · Luftsuche unterbrochen'});
   s.saveDue=true;
   return true;
 }

@@ -581,7 +581,10 @@ function marker(ctx, point, type, color, radius) {
   ctx.translate(x, y);
   ctx.scale(radius / 9, radius / 9);
   ctx.fillStyle = ink;
-  if(type==='wreck'){
+  if(type==='crew'){
+    dot(ctx,0,-2.9,2.45,ink);
+    path(ctx,[[-4.8,4.4],[-4.8,2],[-2.6,.8],[2.6,.8],[4.8,2],[4.8,4.4]],ink);
+  } else if(type==='wreck'){
     ctx.fillRect(-4,-5,1.6,11);
     path(ctx,[[-2.4,-5],[5,-5],[5,1],[-2.4,1]],ink);
     path(ctx,[[-2.4,-5],[-.48,-5],[5,-.7],[5,1],[3,1],[-2.4,-3.4]],color);
@@ -690,7 +693,7 @@ export function drawTripPreview(canvas,start,goal,via=[],mode='walk'){
 }
 
 export function drawDistrictMap(canvas, state, target, {
-  zoom = 1, route = null, center = null, markers = [], compact = false, layer = ''
+  zoom = 1, route = null, center = null, markers = [], compact = false, layer = '', crew = null
 } = {}) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -829,10 +832,12 @@ export function drawDistrictMap(canvas, state, target, {
     const p=toPixel(a.x,a.z);
     if(!visible(p,radius))return;
     let badge=p;
-    if(Math.hypot(p.x-player.x,p.y-player.y)<radius+15){
+    if(Math.hypot(p.x-player.x,p.y-player.y)<radius+15 ||
+        kind==='crew'&&!free({x:p.x-radius,y:p.y-radius,w:2*radius,h:2*radius})){
       const angle=Math.atan2(p.y-player.y,p.x-player.x);
-      for(const turn of [0,1,-1,2,-2]){
-        const x=player.x+Math.cos(angle+turn)*(radius+21),y=player.y+Math.sin(angle+turn)*(radius+21);
+      const base=Math.hypot(p.x-player.x,p.y-player.y)<radius+15?player:p;
+      for(const turn of [0,1,-1,2,-2,3]){
+        const x=base.x+Math.cos(angle+turn)*(radius+21),y=base.y+Math.sin(angle+turn)*(radius+21);
         if(!free({x:x-radius,y:y-radius,w:2*radius,h:2*radius}))continue;
         badge={x,y};
         path(ctx,[[p.x,p.y],[x,y]],color,2);
@@ -849,6 +854,9 @@ export function drawDistrictMap(canvas, state, target, {
       responsePin(unit.armour,'car','#ff946c','Kettenpanzer',compact?9:12);
     if(unit.rapid?.active&&unit.rapid.emergency)
       responsePin(unit.rapid.officer||unit.rapid,'police','#e1a0ff',unit.rapid.officer?'Agentin Mira':'Einsatzwagen',compact?8:10);
+  }
+  if(crew&&!layer)for(const member of crew){
+    responsePin(member,'crew',member.color,member.name,compact?8:10);
   }
   if(layer==='metro')for(const p of metroStops){
     const {x,y}=toPixel(p.x,p.z);

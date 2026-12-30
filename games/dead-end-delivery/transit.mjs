@@ -1,5 +1,6 @@
 import { busStops, busTrip, buildingDirectory, buildingFor, isRoad, isWater, nearestStop } from './map.mjs';
 import {coveredRide} from './campaign.mjs';
+import {refuge} from './warehouse.mjs';
 import { cut } from './moments.mjs';
 import { clamp, distance, groundFits } from './habitat.mjs';
 import { trainAt, trainPeriod, trainStops, WORLD_LIMIT } from './island.mjs';
@@ -34,7 +35,17 @@ export function taxiRestriction(state) {
   return busRestriction(state);
 }
 
+// During the escape there's no cross-town shortcut. Once the pursuit
+// actually ends a meter may take Milo to Kira, nowhere else.
+export function garageTransfer(s){
+  const f=s.film;
+  return f?.directed&&!f.arrived&&!f.lostBag&&f.scene==='hideout';
+}
+
 export function taxiQuote(state,id){
+  const f=state.film;
+  if(f?.scene==='approach'||f?.directed&&!f.arrived&&!f.lostBag&&f.scene==='evade'||
+      garageTransfer(state)&&id!==refuge)return null;
   const door=buildingFor(id)?.door;
   if(!door)return null;
   const metres=distance(state,door);

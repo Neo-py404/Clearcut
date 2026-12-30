@@ -109,4 +109,5 @@ export function decorate() {
   logo.append(lettering('SIEBEN DOLLAR', 7, 64, 1, '#fff0ce', '#d24b40'),
     lettering('FLUCHT AUS WESTKAI', 84, 25, 2, '#ffbf42', '#c86336'));
   document.getElementById('title').replaceChildren(logo);
+  document.getElementById('film-title')?.replaceChildren(logo.cloneNode(true));
 }

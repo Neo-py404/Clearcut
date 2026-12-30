@@ -194,14 +194,14 @@ export function createGameVoice(host=globalThis){
       job.timer=setTimeout(()=>{if(current===job){synthesis.cancel();finish(job,'caption');}},Math.max(11000,job.text.length*175));
     }catch{finish(job,'caption');}
   }
-  function html(job,index=0){
+  function html(job,index=0,fresh=false){
     if(job!==current)return;
     const [bank,at,duration]=job.plan[index];
     const a=media??=new host.Audio();
     job.media=true;
     let start=at/1000,end=(at+duration)/1000;
     let positioned=false,loaded=false,retries=0;
-    const active=()=>job===current&&job.index===index;
+    const active=()=>job===current&&job.index===index&&media===a;
     const failed=()=>{
       if(!active())return;
       release(job,true);
@@ -230,7 +230,14 @@ export function createGameVoice(host=globalThis){
     const ready=()=>{
       if(!active()||!loaded||a.seeking||positioned)return;
       if(Math.abs(a.currentTime-start)>.075){
-        if(++retries>2)return failed();
+        if(++retries>2){
+          // Some WebKit backends carry a zero seek from the previous bank
+          // even after loadedmetadata. Never make the wrong line audible.
+          if(fresh)return failed();
+          release(job,true);
+          media=null;
+          return html(job,index,true);
+        }
         seek();
         return;
       }

@@ -17,6 +17,7 @@ export function drivingWaypoint(s) {
         !s.siteDamage?.closed?.[stop.station.id] && !openPump(s.parked,s)) return stop.station;
     s.fuelStop=null;
   }
+  if(!pin&&s.crewGuide&&!s.jail&&!s.arrest&&!s.defeat&&s.film?.scene!=='dealer')return s.crewGuide;
   return pin;
 }
 export function fuelGuide(s,english=false) {

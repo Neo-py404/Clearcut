@@ -217,7 +217,7 @@ function passage(s,c,findLanding) {
     s.life.finds.sewerPlan=1;
     if(c.file && s.life.file>0)s.life.file--;
     c.file=c.equipped=false;
-    say(s,'Skizze im Inventar. Such eine gelbe Leiter!','Kenan');
+    say(s,'Rot bist du. Such auf der Skizze eine gelbe Leiter!','Kenan');
     s.saveDue=true;
   }
 }

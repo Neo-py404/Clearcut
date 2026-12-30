@@ -343,7 +343,7 @@ function worldPoint(v, side, forward) {
   return { x: v.x + side * c + forward * s, z: v.z - side * s + forward * c };
 }
 
-function driverExit(state, car, traffic, side) {
+export function driverExit(state, car, traffic, side) {
   const { radius, axle } = types[car.rideType] ?? types.car;
   const seat = driverSeat(car);
   for (const dir of [side, -side]) for (const forward of [seat.z, 0, -axle]) {
@@ -757,6 +757,87 @@ export function strikeTraffic(state, hit, speed = Math.max(7, Math.abs(hit.speed
 
 const moveToward = (a, b, n) => a + clamp(b - a, -n, n);
 
+// The player chooses the side with the handlebars. Check the whole path
+// before releasing the bike, including the landing across the kerb.
+function bailOut(s,traffic,turn) {
+  if (s.downhill || !['bike','motorcycle'].includes(s.rideType) || s.health<=0 ||
+      s.arrest || s.emergency || s.defeat || s.rideLift>.45 || s.towId) return false;
+  const speed=Math.abs(s.speed);
+  if(speed<1.3) return false;
+  const ahead=Math.sign(s.speed)*clamp(speed*.46,2.1,6.4);
+  const preferred=turn>0?-1:1;
+  for(const length of [ahead,ahead*.6]) for(const side of [preferred,-preferred]){
+    const end=worldPoint(s,side*1.52,length);
+    let clear=true;
+    const steps=Math.ceil(Math.hypot(length,1.52)/.29);
+    for(let i=1;i<=steps;i++){
+      const x=s.x+(end.x-s.x)*i/steps,z=s.z+(end.z-s.z)*i/steps;
+      if(!groundFits(s,x,z,.46)||isWater(x,z)||!vacantAt(s,x,z,.46,traffic)){
+        clear=false;
+        break;
+      }
+    }
+    if(!clear)continue;
+    const riderSpill={bail:true,end,x:s.x,z:s.z,side,at:s.time,lift:s.rideLift||0,
+      vehicle:s.parked,heading:Math.atan2(end.x-s.x,end.z-s.z)};
+    Object.assign(s,{riderSpill,inCar:false,speed:0,riseAt:s.time+.35,lastTrafficHit:s.time,
+      aiming:false,scoped:false,mirror:false,braking:false,steering:0,tilt:0,bank:0,slip:0,drift:0,
+      jumpY:0,jumpAge:0,rideLift:0,rideBounce:0,rideImpact:null,saveDue:true});
+    return true;
+  }
+  return false;
+}
+
+export function advanceBail(s) {
+  const p=s.riderSpill;
+  const t=clamp(s.time-p.at,0,1);
+  const mix=1-(1-t)**1.6;
+  s.x=p.x+(p.end.x-p.x)*mix;
+  s.z=p.z+(p.end.z-p.z)*mix;
+  if(t>=1-1e-8) {
+    p.bail=false;
+    s.landedAt=s.time;
+    s.saveDue=true;
+  }
+}
+
+export function riderBailPose(s,figure) {
+  const p=s.riderSpill;
+  if(!p?.bail||s.inCar||s.defeat||s.arrest||s.knockedAt!=null)return;
+  const t=clamp(s.time-p.at,0,1);
+  const arc=Math.min(1,t/.43);
+  const roll=clamp((t-.35)/.54,0,1);
+  const spin=s.stillCuts?0:Math.PI*2*roll*roll*(3-2*roll);
+  const jumpY=(1-arc)*(p.lift+.23)+.6*Math.sin(arc*Math.PI);
+  // The rig pivots at its feet. Rotate around the tucked hips instead.
+  const offset=.69*Math.sin(spin);
+  figure.x-=offset*Math.sin(p.heading);
+  figure.z-=offset*Math.cos(p.heading);
+  const lift=jumpY+.69*(1-Math.cos(spin));
+  figure.y+=lift;
+  figure.contactShadow={lift,offset};
+  Object.assign(figure,{pose:'jump',jumpY,jumpAge:.4*Math.min(1,.5+t*3,(1-t)*7),
+    tilt:spin*180/Math.PI,bank:s.stillCuts?0:12*p.side*Math.sin(Math.PI*roll),
+    heading:p.heading+Math.atan2(Math.sin(s.heading-p.heading),Math.cos(s.heading-p.heading))*t**6});
+}
+
+// showPatients supplies fresh render figures, separate from rescue and
+// collision coordinates. Keep the visible fall local to this first impact.
+export function reactToShot(s,actor) {
+  if(actor.pose!=='down'||s.stillCuts)return;
+  const e=s.down?.[actor.id],p=e?.reaction;
+  if(!p||s.time-p.at>=.55)return;
+  const t=clamp((s.time-p.at)/.55,0,1);
+  const recoil=Math.sin(Math.PI*Math.sqrt(t))*(1-t);
+  actor.x+=(p.x-e.x)*(1-t)**2+.22*recoil*Math.sin(p.heading);
+  actor.z+=(p.z-e.z)*(1-t)**2+.22*recoil*Math.cos(p.heading);
+  const lift=p.rider?.37*Math.sin(Math.PI*t):.055*recoil;
+  actor.y+=lift;
+  actor.contactShadow={lift,offset:0};
+  actor.bank=p.side*(p.rider?36:17)*recoil;
+  actor.tilt=-15*recoil*Math.cos(actor.heading-p.heading);
+}
+
 // A hard hit should unseat a rider, never teleport them through a shop
 // window. Test the fall arc as well as the patch they will stand up on.
 export function spillRider(s,speed,traffic=[]) {
@@ -837,6 +918,7 @@ export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
     state.mountFrom = null;
   }
   const ride = state.rideType, specs = types[ride];
+  if(input.jump && bailOut(state,traffic,turn))return;
   if(state.police?.jamUntil>state.time&&usesFuel(ride)){
     throttle=0;
     state.speed=moveToward(state.speed,0,dt*9);

@@ -3,8 +3,8 @@ import { inWard, recordBankHit } from './campaign.mjs';
 import { cut,cycle } from './moments.mjs';
 import { shoot, raiseAlarm, dropWallet, canChallengeOfficer } from './patrol.mjs';
 import { behind } from './pursuit.mjs';
-import { damageVehicles, vacantAt } from './fleet.mjs';
-import { traceStreet, hitCar, leaning, leaveWindow } from './vehicle-sight.mjs';
+import { damageVehicles, vacantAt, driverExit, driverProfile } from './fleet.mjs';
+import { traceStreet, hitCar, leaning, leaveWindow, firingPoint } from './vehicle-sight.mjs';
 import { strikeTrain } from './rail-incident.mjs';
 import {strikePump} from './city-damage.mjs';
 import { damageArea } from './construction.mjs';
@@ -12,10 +12,11 @@ import { canTalkTo } from './street.mjs';
 import { atSchool, civilianTarget, personalityOf } from './neighbours.mjs';
 import { damageTrust } from './district-life.mjs';
 import { requestAid } from './dispatch-medical.mjs';
-import { groundFits } from './habitat.mjs';
+import { groundFits, worldHeight } from './habitat.mjs';
+import { terrainHeight } from './island.mjs';
 import { reportIncident } from './living.mjs';
 import { contractHit } from './profession.mjs';
-import { canAirFire } from './focus.mjs';
+import { canAirFire, aimHeight } from './focus.mjs';
 
 export const gearNames = Object.freeze({pistol:'Pistole',compact:'Kurzkarabiner',mg:'Maschinengewehr M50',sniper:'Sniper',pulse:'Impulsbombe',flare:'Nebelgranate',grenade:'Granate',none:'Leere Hände'});
 export const firearm=id=>['pistol','compact','sniper','mg'].includes(id);
@@ -172,6 +173,48 @@ function streetImpact(s,people,traffic) {
   else if(metal)hitCar(s,hit);
   else if(elevation>=.04&&!strikePump(s,x,z,s.life.item==='sniper'?75:36,traffic))damageArea(s,x,z,.39,22);
 }
+// Traffic riders normally exist only on the render list. Include the
+// occupied saddle in the same sight test as other visible pedestrians.
+export function shotActors(s,people,traffic) {
+  if(s.rating!=='brutal'||s.film?.scene!=='free'||s.interior)return people;
+  let targets=people;
+  const from=firingPoint(s),sn=Math.sin(from.heading),cs=Math.cos(from.heading);
+  for(const v of traffic){
+    if(v.kind!=='car'||v.rideType!=='motorcycle'||!v.visible||v.abandoned||v.argument||
+      v.damage>=100||v.id===s.vehicleId||v.protected||v.family||v.responder)continue;
+    const dx=v.x-from.x,dz=v.z-from.z,along=dx*sn+dz*cs;
+    if(along<.25||Math.abs(dx*cs-dz*sn)>.46)continue;
+    const y=v.y??terrainHeight(v.x,v.z)+.117;
+    if(Number.isFinite(s.aimPitch)){
+      const point=aimHeight(s,along,worldHeight(s))-y;
+      if(point<.86||point>1.91)continue;
+    }
+    const id='riding-'+v.id;
+    if(s.down[id]?.until>s.time||people.some(a=>a.id===id))continue;
+    if(targets===people)targets=people.slice();
+    targets.push({...driverProfile(v),id,x:v.x,z:v.z,y,heading:v.heading,pose:'motor',motorcycle:v});
+  }
+  return targets;
+}
+
+function shotReaction(s,actor,traffic) {
+  if(s.rating!=='brutal'||!actor?.adult||!s.shot.blood||actor.animal||actor.protected)return;
+  s.shot.reaction=Math.abs(Math.trunc(actor.variant||0))%3;
+  const entry=s.down[actor.id];
+  if(!entry?.patient||s.shot.secondImpact)return;
+  const v=actor.motorcycle,side=s.shot.fragmentSide||1;
+  entry.reaction={at:s.time,x:s.shot.hit.x,z:s.shot.hit.z,heading:s.shot.heading,side,rider:!!v};
+  if(!v)return;
+  const dest=driverExit(s,v,traffic,side);
+  if(dest){
+    const {x,z}=dest;
+    Object.assign(entry,{x,z,height:terrainHeight(x,z)+.08,destination:{x,z}});
+  }
+  Object.assign(v,{abandoned:true,speed:0,bend:null,bank:0,tilt:0});
+  delete v.confrontAt;
+  if(s.vehicleClaim?.id===v.id)s.vehicleClaim=null;
+}
+
 export function fireWeapon(s,people=[],traffic=[]) {
   if (!s.aiming || !readyToAim(s) || !canAirFire(s)) return false;
   const item=s.life.item;
@@ -186,9 +229,11 @@ export function fireWeapon(s,people=[],traffic=[]) {
       else if(s.rating==='brutal'&&s.film?.scene==='free'&&Math.abs(s.speed)<.25)cut(s,'last-click');
       return false;
     }
-    if (!shoot(s,people,traffic,reloadTime(item))) return false;
+    const targets=shotActors(s,people,traffic);
+    if (!shoot(s,targets,traffic,reloadTime(item))) return false;
     if(s.shot?.hitId) {
-      const victim=people.find(a=>a.id===s.shot.hitId);
+      const victim=targets.find(a=>a.id===s.shot.hitId);
+      shotReaction(s,victim,traffic);
       if(victim?.contractKind==='target' && !contractHit(s,victim))
         notify(s,'Visier und Mindestabstand nötig · Neuer Versuch in 60 s.');
     }

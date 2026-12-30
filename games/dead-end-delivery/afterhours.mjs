@@ -1,3 +1,5 @@
+import { wearingHeadset,setHeadset } from './radio.mjs';
+import { bindBeltDrag } from './belt-drag.mjs';
 import { acquiredWeapon, quickKeys, beltItem, canPin, pinItem, resetBelt } from './quick-slots.mjs';
 import { buildingFor } from './map.mjs';
 import { wantedStars, masked } from './pursuit.mjs';
@@ -5,7 +7,9 @@ import { streetExit, portals, sites, myRoom } from './premises.mjs';
 import { trainStops } from './island.mjs';
 import { chooseRailExit, railDepartures, villageStops, villageStamp } from './transit.mjs';
 import { transitAction } from './excursions.mjs';
-import { goods, buySupply, consume, transfer, stocked, supplyPrice } from './living.mjs';
+import { goods, buySupply, consume, transfer, stocked, supplyPrice, supplyBase } from './living.mjs';
+import { savingLabel, shopDiscount } from './social-credit.mjs';
+import { nearestStall } from './underpass.mjs';
 import {startContract} from './profession.mjs';
 import { magazines, selectMagazine, roundsLeft } from './rounds.mjs';
 import {chooseDemo} from './city-damage.mjs';
@@ -36,7 +40,14 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     const items=[];
     const add=(id,title,amount,detail,action,hold)=>items.push({id,title,amount,detail,action,hold});
     add('phone','Smartphone',1,'Kontakte, Karte und Nachrichten',button('Handy öffnen',()=>panel('phone'),'phone'));
-    add('radio','Kopfhörer',1,'Musik und Stadtfunk',button('Wellenfunk',()=>panel('radio'),'radio'));
+    const worn=wearingHeadset(s);
+    const wear=!locked&&!inOpening(s)&&!s.inCar?button(worn?'Abnehmen':'Aufsetzen',()=>{
+      if(!setHeadset(s,!worn))return;
+      panel('inventory','radio');
+      changed(worn?'Kopfhörer abgenommen · Radio aus':'Kopfhörer aufgesetzt · Wellenfunk');
+    },null,'gold'):null;
+    add('radio','Kopfhörer',1,worn?'Aufgesetzt · Musik und Stadtfunk':'Musik und Stadtfunk',
+      button('Wellenfunk',()=>panel('radio'),'radio'),wear);
     if(!s.jail && s.unit!=='cell' && !inOpening(s)){
       const car = [s.parked, ...s.garage, ...s.fleet].find(vehicle => vehicle.vehicleId === 'home-car' || vehicle.id === 'home-car');
       add('car-key','Autoschlüssel',1,car?'Kleinwagen · Standort oder Stellplatz im Garagenmenü.':
@@ -108,8 +119,8 @@ export function createExtras({ state:s, body, node, button, line, section, capti
       if(!custom)return;
       const valid=canPin(selected.id);
       const fixed=s.belt.indexOf(selected.id);
-      note.textContent=!valid?'Wähle eine Waffe oder Proviant':fixed!==-1?
-        selected.title+' · Platz '+(fixed+1):selected.title+' → Platz wählen';
+      note.textContent=!valid?'Gegenstand auf einen Platz ziehen':fixed!==-1?
+        selected.title+' · Platz '+(fixed+1):selected.title+' → ziehen oder tippen';
       for(const entry of items){
         const where=s.belt.indexOf(entry.id);
         if(where>=0)entry.slot.dataset.pin=String(where+1);
@@ -207,6 +218,7 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     box.append(heading,grid,inspect);
     if(custom)box.append(rail);
     body.append(box);
+    if(custom)bindBeltDrag({box,items,buttons:bindings,canPin,choose,assign,art:gearArt});
     if(locked) {
       body.append(s.jail || s.unit==='cell'?line('Persönliche Sachen verwahrt','Deine Ausrüstung bekommst du bei der Entlassung wieder.'):
         line('Rucksack noch gesperrt',s.rating==='friendly'?'Hol bei Sofia eine Pizza ab oder erkunde die Stadt für 90 Sekunden.':
@@ -222,7 +234,8 @@ export function createExtras({ state:s, body, node, button, line, section, capti
   }
   function market(category) {
     const night = s.unit === 'night';
-    heading.textContent = night ? 'Nelas Schwarzmarkt' : 'Zum Mitnehmen';
+    const stall=nearestStall(s);
+    heading.textContent = night ? (stall?.name??'Nela')+' · Schwarzmarkt' : 'Zum Mitnehmen';
     let stock=goods.filter(g=>stocked(s,g.id));
     if(!stock.length){
       body.append(line('Der Stand ist geschlossen.','Vorräte gibt es am Kiosk oder im Café.'));
@@ -233,7 +246,7 @@ export function createExtras({ state:s, body, node, button, line, section, capti
         Waffen:['sniper','compact','mg'], Munition:['ammo','fogRounds','pulseRounds'],
         Extras:['flare','grenade','pulse','tnt']
       };
-      if(!Object.hasOwn(shelves,category))category=s.profession?.role==='hitman'&&!s.life.sniper?'Waffen':'Munition';
+      if(!Object.hasOwn(shelves,category))category=stall?.shelf??'Waffen';
       const nav=node('nav',null,'dealer-shelves');
       nav.setAttribute('aria-label','Sortiment');
       for(const [name,ids] of Object.entries(shelves)){
@@ -246,9 +259,11 @@ export function createExtras({ state:s, body, node, button, line, section, capti
       body.append(nav);
       stock=shelves[category].map(id=>stock.find(g=>g.id===id)).filter(Boolean);
     }else body.append(line('Guthaben · $'+s.money,'Vorräte sind im Rucksack verfügbar.'));
+    if(shopDiscount(s))body.append(caption('Dein Ruf · '+shopDiscount(s)+' % Rabatt, auf ganze Dollar gerundet'));
     for (const g of stock) {
       const price=supplyPrice(s,g);
       const purchase = button('Kaufen · $' + price, () => {
+        if(!purchase.isConnected||supplyPrice(s,g)!==price){panel('market',category);return;}
         if (!buySupply(s,g.id)) { message('Kauf nicht möglich.'); return; }
         if(firearm(g.id)){
           const slot=acquiredWeapon(s,g.id);
@@ -265,7 +280,8 @@ export function createExtras({ state:s, body, node, button, line, section, capti
         changed(g.name + ' · Jetzt ' + s.life[g.id] + ' im Inventar');
       });
       purchase.disabled = s.money < price || s.life[g.id] + g.amount > 999 || !s.life.unlocked || firearm(g.id)&&!!s.life[g.id];
-      const detail=price<g.fee?'Erster Auftrag · Nela zahlt $75 dazu':g.description;
+      const base=supplyBase(s,g);
+      const detail=(base<g.fee?'Erster Auftrag · Nela zahlt $75 dazu':g.description)+savingLabel(base,price);
       const row=itemRow(line((g.amount>1?g.amount + ' × ':'')+g.name+(s.life[g.id]?' · '+s.life[g.id]+' dabei':''),detail,purchase),g.id);
       row.dataset.product=g.id;
       body.append(row);
@@ -397,7 +413,7 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     body.append(section('Orte der Insel'));
     for (const [id,site] of Object.entries(sites)) {
       const b = buildingFor(site);
-      body.append(line(b.name, {clinic:'Zimmer 307',bank:'Stadtbank',night:'Schwarzmarkt · Nela',museum:'Fünf Ausstellungsstücke',jail:'Besucherempfang'}[id],
+      body.append(line(b.name, {clinic:'Zimmer 307',bank:'Stadtbank',night:'Schwarzmarkt unter der Bahnbrücke · Nela am violetten Stand',museum:'Fünf Ausstellungsstücke',jail:'Besucherempfang'}[id],
         routeButton({...streetExit(site), id:site, name:b.name})));
     }
     body.append(section('Untergrund'));

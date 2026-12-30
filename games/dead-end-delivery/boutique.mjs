@@ -1,6 +1,7 @@
 import {OUTFIT_OPTIONS} from './cast-art.mjs';
 import {closeUp} from './close-up.mjs';
 import {useOutfit,wardrobePrices} from './habitat.mjs';
+import {shopPrice,savingLabel} from './social-credit.mjs';
 import {homeLifestyleAction,isClothesShop} from './housing.mjs';
 import {buildingFor} from './map.mjs';
 import {streetGames} from './street.mjs';
@@ -207,17 +208,18 @@ export function mountBoutique(tools,{world,target,effect}){
   frame.addEventListener('lostpointercapture',e=>{if(e.pointerId===drag?.id)drag=null;});
 
   const available=i=>s.clothes[key].includes(i)||key==='accessory'&&i===4;
-  function apply(){
+  function apply(quote){
     const owned=available(selected);
     if(busy || !menu.open || !body.contains(grid) || s.outfit[key]===selected)return;
     if(!isClothesShop(s)&&(!owned||homeLifestyleAction(s)?.id!=='home:wardrobe'))return;
+    if(!owned&&quote!==shopPrice(s,wardrobePrices[key]))return draw();
     if(!useOutfit(s,key,selected)){message('Hier nicht verfügbar.');return;}
     changed();
     busy=!owned;
     draw(true);
     effect?.(owned?'select':'coin');
     if(!owned){
-      receipt.replaceChildren(sample(key,selected),node('span','Gekauft · −$'+wardrobePrices[key]));
+      receipt.replaceChildren(sample(key,selected),node('span','Gekauft · −$'+quote));
       receipt.hidden=false;
       timer=setTimeout(()=>{receipt.hidden=true;busy=false;updateAction();},still?620:1250);
     }
@@ -228,8 +230,8 @@ export function mountBoutique(tools,{world,target,effect}){
     const owned=available(selected);
     const prize=key==='accessory'&&!owned&&streetGames.find(game=>game.bag===selected);
     const washing=key==='top'&&s.highStreet?.laundry?.top===selected;
-    const price=wardrobePrices[key];
-    picked.textContent=name;
+    const price=shopPrice(s,wardrobePrices[key]);
+    picked.textContent=name+(owned||prize?'':savingLabel(wardrobePrices[key],price));
     balance.textContent='$'+s.money;
     if(washing)action.append(node('span','In der Wäscherei'));
     else if(prize)action.append(button('Zu '+prize.name,()=>target(prize),'pin'));
@@ -238,7 +240,7 @@ export function mountBoutique(tools,{world,target,effect}){
       else action.append(routeButton({...store.door,id:store.id,name:store.name},'Zum Laden'));
     }else if(shop||owned&&closet){
       const afford=owned||price<=s.money;
-      const yes=button(owned?'Anziehen':afford?'Kaufen · $'+price:'Es fehlen $'+(price-s.money),apply,'shirt','gold');
+      const yes=button(owned?'Anziehen':afford?'Kaufen · $'+price:'Es fehlen $'+(price-s.money),()=>apply(price),'shirt','gold');
       yes.disabled=!afford||busy;
       action.append(yes);
     }else if(owned){
@@ -254,7 +256,7 @@ export function mountBoutique(tools,{world,target,effect}){
     items.forEach((name,i)=>{
       const owned=available(i),wearing=s.outfit[key]===i;
       const reward=key==='accessory'&&!owned&&i>=5;
-      const detail=wearing?'An':owned?'Im Schrank':reward?'Gewinn':'$'+wardrobePrices[key];
+      const detail=wearing?'An':owned?'Im Schrank':reward?'Gewinn':'$'+shopPrice(s,wardrobePrices[key]);
       const b=button('',()=>{
         if(selected===i)return;
         selected=i;

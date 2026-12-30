@@ -6,6 +6,8 @@ import {operations,operationFor,settleOperation,nextSite} from './operation-site
 import {createStageArt} from './operation-art.mjs';
 import {createOpsUI} from './operation-ui.mjs';
 import {createOperationMix} from './operation-audio.mjs';
+import {stations,tuneRadio} from './radio.mjs';
+import {facingRear} from './operation-route.mjs';
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
 const actions={Space:'jump',KeyE:'use',KeyX:'reflex',KeyG:'toss',KeyQ:'change',KeyL:'reload',KeyC:'view',KeyF:'roll'};
@@ -89,7 +91,8 @@ export function mountOperations(ctx,id){
     art?.destroy();
     lastLine=null;
     r=createOperation(site,{...config,intro:false,practice,variation:visits.get(site)||0,
-      motorway:story&&profile.film.inver.bridge===false,cleared:story?profile.film.inver.cleared:0});
+      motorway:story&&profile.film.inver.bridge===false,inspection:story&&profile.film.inver.inspection,
+      cleared:story?profile.film.inver.cleared:0});
     art=createStageArt(pc,app,r,profile);
     result=null;playingReel=false;activeScene=null;
     elapsed=0;readout='';sprint=false;
@@ -169,10 +172,15 @@ export function mountOperations(ctx,id){
     if(story&&r.phase==='won'){exit(true);return;}
     settleScreen();
   }
-  // Keep the road and its input frozen under the short rear-seat film.
-  // The existing arrival choreography then takes over on this exact bridge.
+  function saveInspection(){
+    profile.film.inver.inspection={lane:r.drive.lane,bonus:r.drive.bonus};
+    ctx.save();
+  }
+  // The officers finish their announcement before handing the view to
+  // the player. A reload at this point must still require a manual pickup.
   function finishSeat(){
     if(closed||screen!=='backseat')return;
+    saveInspection();
     root.hidden=false;
     if(config.sound)audio(true);
     mode(r.cine?'film':'play');
@@ -224,12 +232,15 @@ export function mountOperations(ctx,id){
     const input=keys();pending={};
     const wasFirst=r.first;
     if(story){
+      if(r.drive&&!r.drive.stopped&&input.radio){
+        const next=stations.findIndex(s=>s.id===profile.radio?.station)+1;
+        tuneRadio(profile,stations[next]?.id??null);
+      }
       stepOperation(r,input,dt);
       if(input.view&&r.first!==wasFirst)rememberView();
       for(const event of r.events){
         if(event.type==='checkpoint')ctx.checkpoint(event.cleared);
-        if(event.type==='bridge'){
-          profile.film.inver.bridge=true;
+        if(event.type==='inspection'){
           release();
           if(ctx.seatFilm&&config.cuts!=='off'){
             r.events.length=0;
@@ -239,7 +250,13 @@ export function mountOperations(ctx,id){
             return;
           }
           if(ctx.seatFilm)ctx.seatFilm(false,false);
-          else ctx.save();
+          saveInspection();
+        }
+        if(event.type==='bridge'){
+          profile.film.inver.bridge=true;
+          delete profile.film.inver.inspection;
+          release();
+          ctx.save();
         }
       }
       if(r.phase==='won'){exit(true);return;}
@@ -267,9 +284,14 @@ export function mountOperations(ctx,id){
     if(screen==='play'||screen==='film')draw();
   }
   function rotate(dx,dy,touch=false,locked=false){
-    if(screen!=='play'||r.reflex||r.drive)return;
+    if(screen!=='play'||r.reflex)return;
     const sensitivity=clamp(prefs.sensitivity,.2,3)*(precise?.47:1);
     const k=touch?3.74/Math.min(innerWidth,innerHeight):locked?.00261:.00401;
+    if(r.drive){
+      pending.lookX=(pending.lookX||0)-k*dx*sensitivity*1.52;
+      pending.lookY=(pending.lookY||0)-k*dy*sensitivity*.68;
+      return;
+    }
     r.heading-=k*dx*sensitivity;
     r.pitch=clamp(r.pitch-k*dy*sensitivity*.68,-.76,.62);
   }
@@ -290,7 +312,9 @@ export function mountOperations(ctx,id){
     const id=event.pointerId,el=event.currentTarget;
     if(document.pointerLockElement!==canvas)el.setPointerCapture(id);
     const firing=fire||!touch&&event.button===0;
-    pointers.set(id,{x:event.clientX,y:event.clientY,el,touch,fire:firing,zoom:!touch&&event.button===2});
+    const pickup=r.drive?.seat==='search'&&facingRear(r.drive)&&event.button===0;
+    pointers.set(id,{x:event.clientX,y:event.clientY,el,touch,fire:firing,zoom:!touch&&event.button===2,
+      pickup:pickup?[event.clientX,event.clientY]:null});
     if(!touch&&event.button===2)precise=true;
     if(firing){gun=true;pending.fire=true;pending.trigger=true;}
   }
@@ -317,6 +341,13 @@ export function mountOperations(ctx,id){
   }
   function endPointer(event){
     if(!pointers.has(event.pointerId))return;
+    const {pickup}=pointers.get(event.pointerId);
+    if(pickup&&event.type==='pointerup'&&r.drive?.seat==='search'&&Math.hypot(pickup[0]-event.clientX,pickup[1]-event.clientY)<9){
+      const point=art.project(r.drive.lane-.045,1.03,r.drive.z-1.06);
+      const box=canvas.getBoundingClientRect();
+      if(point&&Math.abs(event.clientX-box.left-point.x*box.width)<box.height*.27&&
+        Math.abs(event.clientY-box.top-point.y*box.height)<box.height*.11)pending.use=true;
+    }
     pointers.delete(event.pointerId);
     syncPointers();
   }
@@ -333,7 +364,7 @@ export function mountOperations(ctx,id){
   // A second finger may never generate a click. A long hold can generate
   // one when the next beat has already re-enabled the same button.
   // Count contact only. Keep native keyboard and assistive activation.
-  const onContact=new Set(['jump','toss','roll','change','use','view','reload','reflex','trigger']);
+  const onContact=new Set(['jump','toss','roll','change','use','view','reload','reflex','trigger','horn','rear','radio']);
   on(root,'pointerdown',event=>{
     if(event.pointerType==='touch'||event.pointerType==='pen')device(true);
     const b=event.target.closest('button');
@@ -390,7 +421,7 @@ export function mountOperations(ctx,id){
       if(screen==='film'||screen==='highlight')skip();
       else if(screen==='pause'||screen==='settings')resume();
       else if(screen==='select')exit();
-      else if(screen==='result')select(r.site.id);
+      else if(screen==='result'){if(story)exit();else select(r.site.id);}
       else pause();
       return;
     }
@@ -407,6 +438,11 @@ export function mountOperations(ctx,id){
     if((screen==='film'||screen==='highlight')&&['Space','Enter'].includes(code)){
       event.preventDefault();
       if(!event.repeat)skip();
+      return;
+    }
+    if(screen==='play'&&r.drive&&['KeyB','KeyH','KeyR'].includes(code)){
+      event.preventDefault();device(false);
+      if(!event.repeat)pending[{KeyB:'rear',KeyH:'horn',KeyR:'radio'}[code]]=true;
       return;
     }
     if(screen!=='play'||!(actions[code]||held.includes(code)||code==='KeyV'))return;

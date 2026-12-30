@@ -2,6 +2,7 @@
 // relative to its actual heading, so the same exercise can be repeated on
 // different streets without teleporting, respawning or starting a delivery.
 import { berths, isRoad, isRunway, places } from './map.mjs';
+import { shopPrice, savingLabel } from './social-credit.mjs';
 import { footprintFree, isAir, types, validId, validRide, vehicleClear } from './fleet.mjs';
 import { WORLD_LIMIT } from './island.mjs';
 
@@ -358,8 +359,9 @@ export function serviceVehicle(state, action) {
     return true;
   }
   if (action === 'kit') {
-    if (j.kits >= 5 || state.money < 11) return false;
-    state.money -= 11;
+    const price=shopPrice(state,11);
+    if (j.kits >= 5 || state.money < price) return false;
+    state.money -= price;
     j.kits++;
     return true;
   }
@@ -431,9 +433,13 @@ export function renderJourneys(tools, tab = 'lessons') {
     const patch = button('Anwenden', () => buy('patch', 'Reparatursatz verwendet.'));
     patch.disabled = !available(s, true) || !j.kits || !v.damage;
     body.append(line('Schaden ' + Math.ceil(v.damage) + ' %', 'Unterwegs im Stand bis zu 40 Punkte reparieren.', patch));
-    const add = button('Kaufen · $11', () => buy('kit', 'Reparatursatz eingepackt.'));
-    add.disabled = !at || j.kits >= 5 || s.money < 11;
-    body.append(line('Ersatzteile', j.kits + ' von 5 Reparatursätzen dabei.', add), section('Leistung'));
+    const price=shopPrice(s,11);
+    const add = button('Kaufen · $'+price, () => {
+      if(price!==shopPrice(s,11))return panel('journeys','workshop');
+      buy('kit', 'Reparatursatz eingepackt.');
+    });
+    add.disabled = !at || j.kits >= 5 || s.money < price;
+    body.append(line('Ersatzteile'+savingLabel(11,price), j.kits + ' von 5 Reparatursätzen dabei.', add), section('Leistung'));
     for (const option of upgradeOptions(v.rideType)) {
       const [key, title, info] = option;
       const cost = upgradePrice(s, option), level = v[key] || 0;

@@ -7,7 +7,8 @@ import {riderAct,linePlatform} from './passenger-life.mjs';
 // the pin, so a route always ends in front of the entrance.
 const stops = [
   ['air','Flughafen',airwalk.x-2.86,-335], ['art','Inselmuseum',22.5,-112.5],
-  ['old','Altmarkt',14.5,-66.75], ['hub','Zentrum',30,19],
+  // Keep the east pavement clear for pedestrians turning towards the bank.
+  ['old','Altmarkt',14.5,-66.75], ['hub','Zentrum',27,19],
   ['med','Spital Westkai',-109,29], ['bay','Sichelstrand',-263.1,208],
   ['licht','Lichtbrück',-530.5,26], ['dock','Hafen',-127.75,-83],
   ['mall','Marina Center',164,11], ['grove','Höhenweg',343,118],
@@ -233,7 +234,7 @@ export function metroRoom(id){
   return room;
 }
 export const metroOnboard=s=>s.z>=6.22;
-export const canBoard=s=>s.unit==='metro'&&metroOnboard(s)&&!s.metro?.ride;
+export const canBoard=s=>s.unit==='metro'&&metroOnboard(s)&&!s.metro?.ride&&!s.metro?.boarding;
 const idle=()=>({ride:null,guest:null,arrived:false});
 function route(from,to,start,via) {
   const path=metroRoute(from,to,via);
@@ -249,7 +250,7 @@ export function departMetro(s,to,roll=Math.random,via){
   // Roll once at departure. Saving, opening the menu or walking around in
   // a moving carriage must not reroll this encounter.
   const guest=roll()<.2?guestAt(4.3,8.65,'waiting'):null;
-  s.metro={ride,guest,arrived:false};
+  s.metro={ride,guest,arrived:false,enteredAt:s.metro?.enteredAt};
   s.heading=s.x>3?-Math.PI/2:Math.PI/2;
   s.speed=0;
   s.events.push({type:'notification',text:'Nächste Fahrt · '+ride.path.at(-1).label});
@@ -275,6 +276,7 @@ export function restoreMetro(s,data){
   const guest=(ride||arrived)&&['waiting','following','guided'].includes(data?.guest)
     ?guestAt(s.z<5.6?0:1.6,Math.min(8.12,s.z+1.82),data.guest):null;
   s.metro={ride,arrived,guest};
+  if(!ride&&!arrived&&s.z< -1.2)s.metro.enteredAt=s.time;
 }
 export function metroTiming(s){
   const ride=s.metro?.ride;
@@ -332,8 +334,39 @@ function follow(s,g,dt){
     g.x=Math.max(-mx,Math.min(mx,gx));
   }
 }
+// A tap assists only the short, flat walk through the open middle door.
+// Approach from the centre of the unobstructed platform before crossing
+// the sill, even when the passenger starts next to a partition.
+const atPlatform=s=>!s.metro.arrived&&!s.metro.guest&&!s.metro.ride&&
+  s.z>=-1.2&&s.z<5.72&&Math.abs(s.x)<5.8;
+function boardStep(s,dt){
+  const m=s.metro;
+  if(s.speed||!Number.isFinite(dt)||dt<=0){
+    delete m.boarding;
+    return;
+  }
+  const through=m.boarding.through;
+  const x=-s.x,z=(through?7.84:4.42)-s.z;
+  const distance=Math.hypot(x,z),speed=s.carrying?2.1:3.65;
+  const step=Math.min(speed*dt,distance);
+  if(distance>0){
+    s.heading=Math.atan2(x,z);
+    s.x+=x*step/distance;
+    s.z+=z*step/distance;
+    s.speed=speed;
+  }
+  if(step===distance){
+    if(!through)m.boarding.through=true;
+    else{
+      s.speed=0;
+      delete m.boarding;
+      s.saveDue=true;
+    }
+  }
+}
 export function stepMetro(s,dt){
   const m=s.metro;
+  if(m.boarding)boardStep(s,dt);
   const {ride,guest}=m;
   if(guest){
     if(guest.status==='waiting'&&(!ride||s.time-ride.start>=1.35)){
@@ -354,6 +387,7 @@ export function stepMetro(s,dt){
 }
 export function metroAction(s){
   const {ride,guest,arrived}=s.metro;
+  if(s.metro.boarding)return {id:'metro:stop',label:'Anhalten',detail:'Zum Wagen'};
   const question=guest?.status==='following'&&Math.hypot(s.x-guest.x,s.z-guest.z)<3.65;
   if(!ride&&s.z<-8.82){
     const exit={id:'metro:exit',label:guest?.status==='guided'?'Fiete hinausführen':arrived?'Zur Strasse':'Zurück zur Strasse',detail:metroStop(s.interior).label};
@@ -375,6 +409,7 @@ export function metroAction(s){
     return arrived?{...alight,alternate:trip}:trip;
   }
   const leaving=arrived||guest?.status==='guided';
+  if(atPlatform(s))return {id:'metro:board',label:'Einsteigen',detail:'Im Wagen Ziel wählen'};
   return {id:'metro:walk',disabled:true,label:leaving?'Treppe hoch':'In den Zug',detail:leaving?'Ausgang':'Mittlere Tür · Geradeaus'};
 }
 export function useMetro(s,action,land){
@@ -383,9 +418,16 @@ export function useMetro(s,action,land){
     const stop=metroStop(action.stop);
     const room=metroRoom(stop.id);
     Object.assign(s,room.spawn,{interior:stop.id,unit:'metro',speed:0,metro:idle(),aiming:false,scoped:false});
+    s.metro.enteredAt=s.time;
     if(s.journal.waypoint?.id===stop.id)s.journal.waypoint=null;
     tell(s,'Treppe hinunter · Im Zug das Ziel wählen');
-  }else if(id==='metro:choose')s.openPanel='metro';
+  }else if(id==='metro:board'&&atPlatform(s)){
+    s.speed=0;
+    s.metro.boarding={through:Math.abs(s.x)<1.05};
+  }else if(id==='metro:stop'){
+    delete s.metro.boarding;
+    s.speed=0;
+  }else if(id==='metro:choose'&&canBoard(s))s.openPanel='metro';
   else if(id==='metro:alight'){
     Object.assign(s,{x:0,z:4.24,heading:Math.PI,speed:0});
     if(s.metro.guest)Object.assign(s.metro.guest,{x:1.016,z:5.57});
@@ -425,15 +467,27 @@ function commuter(s,actor){
   const turn=ease((t+3.6)/.41)-ease((t+.36)/.44);
   const heading=Math.PI+turn*1.56-1.33*ease((t-2.17)/.47)-1.81*ease((t-4.28)/.5);
   Object.assign(actor,{x:x+(x>s.x?1:-1)*Math.min(avoid,.38),z,heading,
-    pose:walking?'walk':'idle',speed:walking?1.91:0,seated:false,y:z<5.5?.02:.06});
+    pose:walking?'walk':'idle',speed:walking?1.91:0,seated:false,y:.02});
+}
+// A local boards ahead of Milo. Once the doors close the same passenger
+// stays in the left-hand bay for the journey, including after a save.
+function boardingRider(s){
+  const t=s.time-(s.metro?.enteredAt??-8);
+  const ramp=(from,length)=>Math.max(0,Math.min(1,(t-from)/length));
+  const platform=ramp(0,1.15),door=ramp(1.15,1.98),aisle=ramp(3.13,1.22),seat=ramp(4.35,.7);
+  const x=-3.46+2.44*platform-2.4*aisle,z=2.53+1.15*platform+4.31*door+1.41*seat;
+  const seated=t>=5.05;
+  const heading=1.13*(1-ramp(.96,.38))-1.57*ramp(2.94,.38)+1.57*ramp(4.12,.44)+Math.PI*ramp(4.73,.32);
+  return {id:'metro:local',kind:'person',variant:13,x,z,y:.02,pose:seated?'sit':'walk',seated,heading,speed:seated?0:2.13};
 }
 export function metroRiders(s){
   const actors=[
     [-5.34,9.4,2],[-8.23,6.65,7],[7.26,9.4,9],[5.34,6.65,3],
     [3.42,9.4,5],[-5.34,6.65,4]
-  ].map(([x,z,variant],i)=>riderAct(s,{id:'metro:rider'+i,kind:'person',variant,x,z,y:.06,
+  ].map(([x,z,variant],i)=>riderAct(s,{id:'metro:rider'+i,kind:'person',variant,x,z,y:.02,
     pose:'sit',seated:true,heading:z>8?Math.PI:0,speed:0},Math.sign((z-8)*x),i,variant===5,!s.metro?.ride));
   commuter(s,actors[2]);
+  actors.push(boardingRider(s));
   const g=s.metro?.guest;
   if(g)actors.push({...g,id:'metro:fiete',kind:'person',variant:11,y:metroFloor(g.z),
     pose:g.speed>.1?'walk':g.status==='following'?'talk':'idle',outfit:{top:5,accessory:1}});

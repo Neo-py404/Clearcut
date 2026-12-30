@@ -1,4 +1,5 @@
-import { buildingFor, entranceFor, HOME_ID } from './map.mjs';
+import { inRoute } from './opening-route.mjs';
+import { buildingFor, entranceFor, HOME_ID, places } from './map.mjs';
 import { sites, placeInside, roomLayout, myRoom } from './premises.mjs';
 import { updateClock } from './habitat.mjs';
 import { filmHistory, recordDispatch, storyInsert } from './story-player.mjs';
@@ -7,17 +8,17 @@ import {safePickups,handoffDuration} from './moment-shots.mjs';
 import {inverObjective,readInver,inverTotal,atInver,canCatchUp} from './inver.mjs';
 import { refuge, atWarehouse, loadRaid, guardPoint, takePosition, stepRaid, finishRaid } from './warehouse.mjs';
 
-const validScenes = ['free', 'fuse', 'shift', 'ward', 'letter', 'promise', 'bag', 'counter', 'till', 'unlocked', 'vault', 'return', 'leave', 'service', 'evade', 'hideout', 'shelter', 'stand', 'raid', 'home', 'inver', 'landing', 'profession', 'dealer', 'pay', 'end'];
+const validScenes = ['free', 'fuse', 'shift', 'ward', 'letter', 'choice', 'promise', 'approach', 'bag', 'counter', 'till', 'unlocked', 'vault', 'return', 'leave', 'service', 'evade', 'hideout', 'shelter', 'stand', 'raid', 'home', 'inver', 'landing', 'profession', 'dealer', 'pay', 'end'];
 // These checkpoint names also exist in older slots. The opening always
 // takes place at the kitchen table of the player's own home.
-const openingFlat = ['ward', 'letter', 'promise'];
+const openingFlat = ['ward', 'letter', 'choice', 'promise'];
 const apartment = 'suite:1:1';
 const desk = roomLayout(HOME_ID,apartment).fixtures.find(f=>f.kind==='table');
 const startInFlat = s => placeInside(s,HOME_ID,apartment,{x:desk.x,z:s.film.firstSteps?4.18:1.78,heading:Math.PI});
 export const charger=roomLayout(HOME_ID,apartment).fixtures.find(f=>f.kind==='charger');
 const calls={
   warning:{scene:'inver',who:'Tobi',name:'Dringend',id:'warning'},
-  contract:{scene:'dealer',who:'Nela',name:'Erster Auftrag',id:'contract'}
+  contract:{scene:'dealer',who:'Kira',name:'Erster Auftrag',id:'contract'}
 };
 export function storyRing(s){
   const call=calls[s.film.ring];
@@ -27,7 +28,7 @@ export function takeCall(s){
   const call=storyRing(s);
   if(!call||s.storyClip||s.handsetOpen||s.defeat||s.arrest||s.jail)return false;
   s.film.ring='';
-  if(call.id==='warning'&&!s.film.inver.extra&&home(s)&&s.film.help)s.film.tour=1;
+  if(call.id==='warning'&&!s.film.inver.extra&&home(s))s.film.tour=1;
   storyInsert(s,call.id);
   s.saveDue=true;
   return true;
@@ -116,14 +117,16 @@ const canTakeCard = s => s.film.juriDown && !s.film.code && !s.film.keycard && s
 const home = s => s.interior===HOME_ID && myRoom(s);
 const castMember=(s,id)=>s.extraPeople?.find(a=>a.id===id);
 export const inWard = state => openingFlat.includes(state.film.scene);
-export const inOpening = state => inWard(state) || bank.includes(state.film.scene);
+export const inOpening = state => inWard(state) || state.film.scene==='approach' || bank.includes(state.film.scene);
 export const lockedInScene = inOpening;
 const between = (v, low, high) => Number.isFinite(v) ? Math.max(low, Math.min(high, v)) : low;
 export const scenes = {
   ward: ['01', 'Sieben Dollar', 'Milo · Marktgasse 17', 'Schon wieder Post.'],
   letter: ['01', 'Letzte Mahnung', 'Vera · Hausverwaltung', 'Lies die rote Zeile. Morgen um acht brauche ich die Miete.'],
+  choice: ['01','Sieben Dollar','Milo','Sofia hat noch eine Schicht frei. Oder ich ziehe Kiras Plan durch.'],
+  approach: ['02','Marktgasse','Milo','Raus aus der Wohnung. Die Bank ist gleich um die Ecke.'],
   promise: ['01', 'Die Entscheidung', 'Milo · Wohnung 101', 'Siebzehn Schichten. Und doch fehlen mir 173 Dollar. Mein Rucksack steht an der Tür.'],
-  bag: ['02', 'Die Stadtbank', 'Milo · 38 Minuten später', 'Los.'],
+  bag: ['02', 'Die Stadtbank', 'Milo · Hinter der Glastür', 'Los.'],
   counter: ['02', 'Vor Ladenschluss', 'Milo', 'Juri kennt mich seit der Schulzeit. Ausgerechnet er hat heute Spätschicht.'],
   till: ['02', 'Hinter dem Schalter', 'Juri', 'Der Weg zur runden Tür ist frei.'],
   fuse: ['02', 'In Deckung', 'Juri', 'Runter vom Schalter! Lauf zurück zum Eingang!'],
@@ -141,7 +144,7 @@ export const scenes = {
   inver: ['04', 'Raus aus Westkai', 'Tobi · Funk', 'Deine Adresse ist aufgeflogen. Nimm den Wagen und fahr über die A7 nach Inver!'],
   landing: ['04', 'Fester Boden', 'Tobi · Funk', 'Die Küstenstrasse bleibt dicht. Vergiss die Werft. Kira hat dir Stellen hier in Westkai rausgesucht. Schau in Wohnung 101 nach.'],
   profession: ['04', 'Der erste Auftrag', 'Milo', 'So kann es nicht weitergehen. Ich brauche Arbeit. Was will ich morgen machen?'],
-  dealer: ['05', 'Unter den Gleisen', 'Nela · Nachricht', 'Hinter den Ständen. Bring Bargeld mit und behalt genug für die Miete.'],
+  dealer: ['05', 'Unter den Gleisen', 'Nela · Nachricht', 'Unter der Bahnbrücke am Hafen, mittlerer Stand mit violettem Dach. Bring Bargeld mit und lass genug für die Miete übrig.'],
   pay: ['05', 'Der erste Schlüssel', 'Nela · Nachtmarkt', 'Überweis die 180 am Küchentisch. Wenn es nicht reicht, hat Sofia noch eine Schicht für dich.'],
   end: ['05', 'Der Schlüssel bleibt', 'Vera · Hausverwaltung', 'Die 180 sind da. Du kannst bleiben. Nächsten Monat bitte pünktlich.']
 };
@@ -149,6 +152,8 @@ export function loadFilm(data, time) {
   const bankHits=bankCast.filter(id=>Array.isArray(data?.bankHits)&&data.bankHits.includes(id));
   return { scene: validScenes.includes(data?.scene) ? data.scene : 'free',
     reels:filmHistory(data?.reels),
+    directed:data?.directed===true||data?.scene==='choice'||data?.scene==='approach',
+    peaceful:data?.peaceful===true&&['pay','end','free'].includes(data.scene),
     firstSteps:data?.scene==='ward'&&data.firstSteps===true,
     ring:data&&Object.hasOwn(calls,data.ring)&&calls[data.ring].scene===data.scene?data.ring:'',
     tour:data?.scene==='inver'&&[1,2,3,4].includes(data.tour)&&!data.ring?data.tour:0,
@@ -188,9 +193,20 @@ export function deferRentGuide(s){
   return !!(s.profession?.active||duty&&!duty.paused||coast&&!coast.paused||
     s.activities?.active||s.pizzaTarget||s.courierTarget||s.city?.job||s.journeys?.active||s.trialIndex!=null);
 }
+// The two openings share the physical stairs, but delivery work stays
+// unrestricted once the player steps outside.
+export function firstShiftExit(s){
+  return s.film.peaceful&&s.film.scene==='pay'&&s.money<180&&s.interior===HOME_ID&&
+    [apartment,'stairs:1','lobby'].includes(s.unit)&&s.profession?.active&&
+    s.profession.role==='courier'&&!s.profession.stage&&!s.profession.cleared.courier;
+}
+export const needsShift=s=>s.film.scene==='pay'&&s.film.peaceful&&
+  !s.film.rentCancelled&&s.money<180&&!deferRentGuide(s);
+const pizzeria=places.find(p=>p.id==='pizzeria');
+export const shiftInvite='Hol die nächste Bestellung bei mir ab. Mit jeder Lieferung kommst du der Miete näher.';
 export function filmCue(state) {
   if(deferRentGuide(state))return null;
-  const cue = sceneCue(state.film,state.film.scene);
+  const cue = needsShift(state)?['01','Die nächste Schicht','Sofia',shiftInvite]:sceneCue(state.film,state.film.scene);
   if(storyRing(state)||state.film.tour)return null;
   if(state.film.scene==='inver'&&(state.film.inver?.foot||state.inCar))return null;
   if (!cue) return null;
@@ -199,6 +215,7 @@ export function filmCue(state) {
     wide: state.manualView!==state.film.scene && ['ward', 'bag', 'end'].includes(state.film.scene) && age < 3.7 };
 }
 function sceneCue(f,scene){
+  if(f.peaceful&&scene==='pay')return ['05','Letzte Mahnung','Vera','Noch ist der Schlüssel deiner. Geh an deinen Küchentisch und überweis die Miete. Ich warte.'];
   if(f.rentCancelled){
     if(scene==='pay')return ['05','Kein Dauerauftrag','Vera · Hausverwaltung','Sofias Konto ist gesperrt. Schau zu Hause auf die Abrechnung.'];
     if(scene==='end')return ['05','Die leere Zeile','Milo · Wohnung 101','Null Dollar. Und trotzdem ist es verdammt teuer geworden.'];
@@ -217,13 +234,22 @@ function sceneCue(f,scene){
 }
 function advance(state, scene, line) {
   // Transient presentation cues. Reloading a checkpoint never replays a cut.
+  if(scene==='promise'&&state.film.directed&&state.film.scene!=='choice')scene='choice';
   if (scene==='ward') state.storyClip='ward';
-  if (scene==='bag') state.storyClip='decision';
-  if (scene==='counter') state.storyClip='bank';
+  if (scene==='approach')state.storyClip='decision';
+  if (scene==='bag') state.storyClip=state.film.directed?'bank':'decision';
+  if (scene==='counter') {
+    if(state.film.directed)storyInsert(state,'draw');
+    else state.storyClip='bank';
+  }
   if (scene==='fuse') storyInsert(state,'charge');
   if (scene==='unlocked' && state.film.scene==='fuse') storyInsert(state,'blast');
   if (scene==='shelter'&&state.film.entrusted) storyInsert(state,'parcel');
-  if (scene==='vault') storyInsert(state,'dispatch');
+  if (scene==='vault') {
+    // Never cut to a witness who was just removed from the room.
+    const witness=state.film.directed&&!state.film.bankHits.includes('client');
+    storyInsert(state,witness?'witness':'dispatch');
+  }
   state.film.ring=scene==='inver'?'warning':
     scene==='dealer'&&state.profession?.role==='hitman'&&!state.life.sniper?'contract':'';
   state.film.tour=0;
@@ -237,9 +263,11 @@ function advance(state, scene, line) {
   state.shotStartX = state.x;
   state.shotStartZ = state.z;
   const cue = sceneCue(state.film,scene);
-  if (cue&&!state.film.ring) state.events.push({ type: 'subtitle', speaker: cue[2], text: line || cue[3], film: true });
+  if (cue&&!state.film.ring&&!(scene==='pay'&&state.film.peaceful)) state.events.push({ type: 'subtitle', speaker: cue[2], text: line || cue[3], film: true });
 }
 export function newCampaign(s, mode, guided=false) {
+  s.film.directed=mode==='brutal'&&guided;
+  s.film.peaceful=false;
   s.film.firstSteps=mode==='brutal'&&guided;
   s.film.rentCancelled=false;
   s.life.unlocked = false;
@@ -257,8 +285,35 @@ export function newCampaign(s, mode, guided=false) {
     s.clothes.accessory = [...new Set([...s.clothes.accessory, 1])];
     startInFlat(s);
     advance(s, 'ward');
+    if(guided){
+      storyInsert(s,'skyline');
+      s.nextStoryClip='ward';
+    }
   } else advance(s, 'shift');
 }
+
+export function choosePath(s,route){
+  if(s.film.scene!=='choice'||!home(s)||s.rating!=='brutal'||s.storyClip)return false;
+  if(route==='bank')advance(s,'promise');
+  else if(route==='courier'){
+    s.film.peaceful=true;
+    s.life.unlocked=true;
+    s.life.training=false;
+    s.life.ammo=s.life.pistol=0;
+    s.life.item='none';
+    s.aiming=s.scoped=false;
+    s.profession.role='courier';
+    s.heading=Math.atan2(-s.x,roomLayout(HOME_ID,apartment).exit.z-s.z);
+    advance(s,'pay');
+  }else return false;
+  s.journal.waypoint=null;
+  return true;
+}
+export function briefingLocked(s){
+  return s.film?.scene==='inver'&&home(s)&&!!(s.film.tour||s.film.ring==='warning');
+}
+const approachExit=unit=>unit===apartment?'Zum Treppenhaus':unit==='lobby'?'Zur Haustür':'Zum Empfang';
+const streetBank=entranceFor(buildingFor(sites.bank));
 
 export function resumeCampaign(s) {
   if(s.jail || !s.money)loseBag(s);
@@ -268,6 +323,11 @@ export function resumeCampaign(s) {
   // may have lost its payload, so recover in the vault before allowing escape.
   if(s.film.scene==='service' && !s.film.bundles) s.film.scene='vault';
   if (inWard(s) && (s.interior !== HOME_ID || s.unit !== apartment)) startInFlat(s);
+  if(s.film.scene==='approach'){
+    // Old or interrupted saves must never skip the walk or strand a player.
+    const indoors=s.interior===HOME_ID&&[apartment,'stairs:1','lobby'].includes(s.unit);
+    if(!indoors&&(s.interior||s.inCar||!inRoute('approach',s.x,s.z)))startInFlat(s);
+  }
   if(s.film.scene!=='evade'||s.interior!==garage)s.film.cover=0;
   const unit=['vault','return'].includes(s.film.scene) ? 'vault' : s.film.scene==='service' ? 'service' : 'bank';
   if (bank.includes(s.film.scene) && (s.interior !== sites.bank || s.unit !== unit)) placeInside(s, sites.bank, unit);
@@ -337,8 +397,9 @@ export function recordBankHit(s){
 }
 const sideRisk=s=>bankSearchLevel(s,true)===1?'Vor Ablauf 1 Stern · danach 3':'Hohe Fahndung · 3 Sterne';
 export function filmPoint(s,forAction=false) {
-  if(!forAction&&deferRentGuide(s))return null;
-  switch (s.film.scene) {
+  const shift=!forAction&&firstShiftExit(s);
+  if(!shift&&!forAction&&deferRentGuide(s))return null;
+  switch (shift?'approach':s.film.scene) {
     case 'inver':
       if(storyRing(s)||s.film.tour)return null;
       if(s.interior===HOME_ID){
@@ -347,6 +408,12 @@ export function filmPoint(s,forAction=false) {
           detail:'Inver · Auto holen',markerOnly:true};
       }
       return null;
+    case 'approach':{
+      if(!s.interior)return null;
+      const exit=roomLayout(s.interior,s.unit).exit;
+      return {...exit,label:approachExit(s.unit),detail:s.unit===apartment?'Wohnungstür':s.unit==='lobby'?'Ausgang':'Tür zum Erdgeschoss',
+        action:s.unit===apartment?'visit:stairs:1':s.unit==='lobby'?'exit-building':'visit:lobby',markerOnly:true};
+    }
     case 'ward': return s.film.firstSteps?
       {...point(charger.x,charger.z,'Handy holen','Beim Sofa',1.35),markerOnly:true}:
       point(desk.x,desk.z,'Zum Brief','Küchentisch · Miete',2.27);
@@ -395,7 +462,7 @@ export function filmPoint(s,forAction=false) {
     case 'home': if(atWarehouse(s))return {...roomLayout(refuge,'').exit,label:'Lager verlassen',detail:'Marktgasse 17 · Wohnung 101',markerOnly:true}; return null;
     case 'profession': return home(s) ? {...point(0,0,'Beruf wählen','Stellenangebote',30),fixed:true} : null;
     case 'dealer': return s.unit === 'night' ? point(0, 1.65, 'Nela ansprechen', 'Nachtmarkt', 2.85) : null;
-    case 'pay': return !home(s)?null:s.film.rentCancelled?
+    case 'pay': return !home(s)||needsShift(s)?null:s.film.rentCancelled?
       point(desk.x,desk.z,'Abrechnung lesen','Keine Abbuchung · $0',2.57):
       point(desk.x,desk.z,'Miete überweisen','$180 · Wohnung 101',2.57);
     default: return null;
@@ -404,7 +471,9 @@ export function filmPoint(s,forAction=false) {
 export function filmObjective(s) {
   if(deferRentGuide(s))return null;
   const stage = s.film.scene;
-  if(stage==='inver')return storyRing(s)?null:inverObjective(s);
+  if(needsShift(s))return {...pizzeria,label:'Nächste Schicht · Bei Sofia'};
+  if(stage==='approach')return {...streetBank,label:'Zur Stadtbank · Goldene Spur'};
+  if(stage==='inver')return storyRing(s)||s.film.tour?null:inverObjective(s);
   if(stage==='landing')return {...entranceFor(buildingFor(HOME_ID)),label:'Zur Wohnung 101 · Beruf wählen'};
   if(stage==='evade' && hasLoot(s) && !s.film.lostBag)return {...entranceFor(buildingFor(refuge)),label:'Verstecken · Garage am Kanalhof'};
   if(stage==='hideout') {
@@ -418,7 +487,7 @@ export function filmObjective(s) {
   const id = stage === 'dealer' ? sites.night : stage === 'pay' ? HOME_ID : null;
   if (!id) return null;
   if(stage==='pay'&&s.film.rentCancelled)return {...entranceFor(buildingFor(id)),label:'Abrechnung · Wohnung 101'};
-  return { ...entranceFor(buildingFor(id)), label: stage === 'dealer' ? 'Nela am Nachtmarkt treffen' : 'Miete zahlen · Marktgasse 17, Wohnung 101' };
+  return { ...entranceFor(buildingFor(id)), label: stage === 'dealer' ? 'Nela am Nachtmarkt treffen · Unter der Bahnbrücke' : 'Miete zahlen · Marktgasse 17, Wohnung 101' };
 }
 export function filmAction(s) {
   const p = filmPoint(s,true);
@@ -472,6 +541,15 @@ export function useFilm(s, id) {
     if(id==='film:pack'){
       s.film.talking=true;
       s.film.reply='';
+      return true;
+    }
+    if(s.film.directed){
+      s.life.item='none';
+      s.life.pistol=1;
+      s.aiming=s.scoped=false;
+      s.journal.waypoint=null;
+      s.heading=Math.atan2(-s.x,roomLayout(HOME_ID,apartment).exit.z-s.z);
+      advance(s,'approach');
       return true;
     }
     s.clockOffset += 38 / 60;
@@ -800,13 +878,24 @@ export function finishInver(s){
 }
 export function filmStep(s) {
   const f=s.film;
+  if(f.scene==='approach'&&!s.interior&&!s.inCar&&!s.storyClip&&!s.arrest&&!s.defeat&&
+     s.knockedAt==null&&!s.jail&&Math.hypot(s.x-streetBank.x,s.z-streetBank.z)<2.1){
+    placeInside(s,sites.bank,'bank');
+    delete f.maskAt;
+    s.life.unlocked=true;
+    s.life.pistol=1;
+    s.life.item='none';
+    s.journal.waypoint=null;
+    advance(s,'bag');
+    return;
+  }
   if(f.firstSteps&&f.scene==='ward'&&!s.storyClip&&!s.handsetOpen&&
-      (Math.hypot(s.x-charger.x,s.z-charger.z)<1.35||Math.hypot(s.x-desk.x,s.z-desk.z)<2.52)){
+      Math.hypot(s.x-charger.x,s.z-charger.z)<1.55){
     f.firstSteps=false;
     s.events.push({type:'notification',text:'Handy eingesteckt'});
     s.saveDue=true;
   }
-  if(f.tour&&!home(s)){f.tour=0;s.saveDue=true;}
+  if(f.tour&&!home(s)&&!s.jail&&!s.defeat&&!s.arrest){f.tour=0;s.saveDue=true;}
   if(f.scene==='ward' && !f.firstSteps && !f.talking && !s.storyClip && !s.handsetOpen &&
       s.time-f.since>.55 && Math.hypot(s.x-desk.x,s.z-desk.z)<1.72){
     useFilm(s,'film:ward');

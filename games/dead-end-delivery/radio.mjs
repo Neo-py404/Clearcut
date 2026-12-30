@@ -68,6 +68,7 @@ export function loadRadio(saved) {
     clips.push({ station: clip.station, day: integer(clip.day), at: clip.at, text: clip.text.slice(0, 158) });
   }
   return { station, dial: station || stationFor(saved?.dial)?.id || stations[0].id,
+    ...(typeof saved?.headset==='boolean'?{headset:saved.headset}:{}),
     music:savedMusic(saved?.music),
     volume: [1, 2, 3].includes(saved?.volume) ? saved.volume : 2,
     seconds: stations.map((_, i) => limit(saved?.seconds?.[i], 1e8)),
@@ -77,11 +78,36 @@ export function loadRadio(saved) {
 }
 export const saveRadio = state => loadRadio(state.radio);
 
+// This is a temporary listening layer. Taking the headphones off restores
+// the wardrobe accessory instead of permanently selling or replacing it.
+export function wearingHeadset(s) {
+  const choice=s.radio?.headset;
+  if(typeof choice==='boolean')return choice;
+  return s.outfit?.accessory===1||s.rating==='brutal'&&!s.pizzaTarget&&
+    !s.outfit?.accessory&&s.life?.outfitName!=='custom';
+}
+export function setHeadset(s,on){
+  if(!s.radio||s.jail||s.unit==='cell')return false;
+  s.radio.headset=!!on;
+  if(on&&!s.radio.station)tuneRadio(s,s.radio.dial);
+  if(!on&&!s.inCar)tuneRadio(s,null);
+  s.saveDue=true;
+  return true;
+}
+export function toggleCarRadio(s){
+  if(!s.inCar||!s.radio)return;
+  const r=s.radio;
+  if(!tuneRadio(s,r.station?null:r.dial))return;
+  s.saveDue=true;
+  return stationFor(r.station)??null;
+}
+
 export function tuneRadio(s, id) {
   const r = s.radio;
   if (!r || (id !== null && !stationFor(id))) return false;
   if (id) {
     r.dial = id;
+    if(!s.inCar&&s.outfit)r.headset=true;
     if (r.station !== id) r.next = Math.min(4, r.next);
   }
   r.station = id;

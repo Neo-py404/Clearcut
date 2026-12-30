@@ -1,4 +1,6 @@
 import { cabinFits } from './pinewood-sites.mjs';
+import { shopPrice } from './social-credit.mjs';
+import { clearPark } from './park-rides.mjs';
 import {metroFloor,metroFits} from './metro.mjs';
 import { branchVariant } from './bank-branches.mjs';
 import { BLOCK, APARTMENT_IDS, HOME_ID, buildingFor, buildingsFor, interiorFor, propsFor, isLand, isWater, TILE, skywalks } from './map.mjs';
@@ -26,7 +28,7 @@ export const finishes = [
 ];
 
 export function decorate(state, index) {
-  if (!myRoom(state) || !Number.isInteger(index) || !finishes[index]) return false;
+  if (!myRoom(state) || state.crewFlat?.id===state.interior || !Number.isInteger(index) || !finishes[index]) return false;
   state.finishes[state.interior] = index;
   state.fixtureRevision++;
   return true;
@@ -70,7 +72,7 @@ export function useOutfit(state, key, value) {
   const { clothes, outfit } = state;
   if (!clothes[key].includes(value)) {
     if (key === 'accessory' && value >= 5) return false;
-    const price = key==='accessory' && value===4 ? 0 : wardrobePrices[key];
+    const price = key==='accessory' && value===4 ? 0 : shopPrice(state,wardrobePrices[key]);
     if (state.money < price) return false;
     state.money -= price;
     clothes[key].push(value);
@@ -108,6 +110,7 @@ function fixture(kind, x, z, id) {
 }
 
 export function furnish(state, kind, x, z) {
+  if (state.crewFlat?.id===state.interior) return false;
   if (typeof kind !== 'string' || !Object.hasOwn(furniture, kind) || !Number.isFinite(x) || !Number.isFinite(z) ||
       !myRoom(state)) return false;
   const room = roomFor(state);
@@ -122,7 +125,7 @@ export function furnish(state, kind, x, z) {
 }
 
 export function takeBackFurniture(state, index) {
-  if (!myRoom(state)) return false;
+  if (!myRoom(state) || state.crewFlat?.id===state.interior) return false;
   const items = state.furnishings[state.interior];
   if (!Number.isInteger(index) || !items?.[index] || state.seat?.id === items[index].id) return false;
   const [item] = items.splice(index, 1);
@@ -166,8 +169,9 @@ export function roomFor(state) {
   const room = roomLayout(state.interior, state.unit);
   if(room?.branch)return branchVariant(room,state);
   if (!room || state.unit && state.unit !== 'suite:1:1') return room;
-  const added = state.furnishings?.[state.interior] || [];
-  const finish = state.finishes?.[room.id];
+  const shared = state.crewFlat?.id === room.id ? state.crewFlat : null;
+  const added = shared?.items ?? state.furnishings?.[state.interior] ?? [];
+  const finish = shared ? shared.finish : state.finishes?.[room.id];
   const privateHome=myRoom(state);
   if (!added.length && finish === undefined) {
     if(!privateHome)return room;
@@ -175,7 +179,7 @@ export function roomFor(state) {
       fixtures:withHomeFittings(room,[])});
     return stockHomes.get(room);
   }
-  const version = (room.unit || '') + '/' + state.fixtureRevision;
+  const version = (room.unit || '') + '/' + state.fixtureRevision + (shared?.revision || '');
   if (state.roomCache?.version !== version || state.roomCache?.id !== room.id) {
     state.roomCache = { ...room, version, finish, wallColor: finishes[finish]?.wall ?? room.wallColor,
       fixtures: privateHome?withHomeFittings(room,added):room.fixtures.concat(added),
@@ -292,6 +296,7 @@ export function groundReach(x,z,radius) {
 }
 
 export function groundFits(state, x, z, radius, clearance = 0, swim = false, ignoreId = null, walkBlocks = null) {
+  if(x>170&&x<365&&z>295&&z<420&&!clearPark(x,z,radius,clearance,boxHit))return false;
   if(!outerFits(state,x,z,radius,clearance))return false;
   if(x>535&&x<646&&z>285&&z<431&&!cabinFits(x,z,radius,clearance,boxHit))return false;
   if(x< -690&&state?.nordglas?.stage>=5&&clearance<5.22&&boxHit(x,z,radius,fallenSeal))return false;

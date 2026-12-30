@@ -5,7 +5,8 @@ import {focusSpan} from './focus.mjs';
 import {sceneTitle,reels,reelKinds} from './operation-camera.mjs';
 import {icon} from './ui-art.mjs';
 import {gearArt} from './gear-art.mjs';
-import {drivingHint,start,stop,stretches,hazards} from './operation-route.mjs';
+import {drivingHint,start,stop,stretches,hazards,obstacleZ,interior,facingRear,canExit,lookingAway} from './operation-route.mjs';
+import {stations} from './radio.mjs';
 
 const put=(el,value)=>{if(el.textContent!==String(value))el.textContent=value;};
 const visible=(el,on)=>{if(el.hidden===!!on)el.hidden=!on;};
@@ -85,6 +86,7 @@ function structure(){
       <div class="op-head">
         <div id="op-task"><strong></strong><span></span></div>
         <div id="op-route" aria-hidden="true"><i></i></div>
+        <strong id="op-deadline" role="timer"></strong>
         <div id="op-track" hidden><b></b></div>
       </div>
       <div class="op-tools">
@@ -118,6 +120,12 @@ function structure(){
         ${textButton('reflex','Konter','aim','op-reflex')}
         ${textButton('use','Aufnehmen','bag','op-go')}
       </div>
+      <div id="op-car" role="group" aria-label="Fahrzeug">
+        <button type="button" data-act="horn"><kbd>H</kbd><span>Hupe</span></button>
+        <button type="button" data-act="radio" title="Sender wechseln"><kbd>R</kbd><span>Radio</span></button>
+        <button type="button" data-act="rear"><kbd>B</kbd><span>Rückbank</span></button>
+      </div>
+      <div id="op-order" role="status">Polizei · Steigen Sie aus. Sie sind festgenommen!</div>
       <div class="op-ammo">
         <button type="button" data-act="change" aria-label="Waffe wechseln"><span id="op-gun"></span><strong></strong></button>
         <button type="button" data-act="reload" aria-label="Nachladen"><b></b><small></small></button>
@@ -231,6 +239,11 @@ export function createOpsUI(root,profile,prefs){
       el.append(name,info);return el;
     }));
   }
+  function results(fields){
+    ids.results.replaceChildren(...fields.map(([name,value])=>{
+      const el=document.createElement('div'),n=document.createElement('strong');n.textContent=value;el.append(n,name);return el;
+    }));
+  }
   function panel(r,mode,result){
     const ready=mode==='settings',paused=mode==='pause',ended=mode==='result',won=r.phase==='won';
     const name=ready?'Steuerung':paused?'Pause':r.practice?(won?'Duell gewonnen':'Duell verloren'):won?'Einsatz geschafft':'Einsatz gescheitert';
@@ -242,6 +255,14 @@ export function createOpsUI(root,profile,prefs){
       put(find('#op-panel .op-exit span'),'Zur A7-Auffahrt');
       put(buttons.restart.lastElementChild,'Ab Kontrollpunkt');
       put(ids.tag,r.drive?'A7 · Westkai nach Inver':r.site.name+' · '+r.stats.kills+' / '+r.count);
+      if(r.drive){
+        const d=r.drive;
+        put(buttons.restart.lastElementChild,d.seat?'Ab der Kontrolle':'A7 neu starten');
+        nodes['guide-keys'].innerHTML='<p><b>A7 · '+duration(d.limit)+'</b> Hupe hinter einem LKW, damit er kurz bremst. Überhole vollständig, bevor du wieder einschwenkst. Bei blauen Schildern gilt Tempo 95. Saubere Manöver bringen Schutz für die Brücke.</p>'+
+          (r.touch?'<p>Stick vor für Gas, zurück zum Bremsen. Lenke seitlich. Ziehe für den Blick ins Auto. Tippe auf „Radio“ zum Senderwechsel.</p>':
+            tag('W / S','Gas / Bremse')+tag('A / D','Lenken')+tag('C','Kamera')+tag('Ziehen','Umsehen')+tag('B','Rückbank')+tag('H','Hupe')+tag('R','Radio'))+
+          '<p><b>Inver</b> Schau auf die Rückbank. '+(r.touch?'Tippe auf „M50 nehmen“ und dann auf „Rausspringen“.':'Drücke E zum Aufnehmen und erneut E zum Rausspringen.')+'</p>';
+      }else instructions(r.touch);
     }
     const boss=ready&&r.enemies.find(e=>e.commander);
     visible(buttons.practice,!!boss);
@@ -249,7 +270,12 @@ export function createOpsUI(root,profile,prefs){
     put(buttons.continue.lastElementChild,ready?'Zurück zur Auswahl':ended?(r.practice?'Ganzer Einsatz':'Weiter · '+nextSite(r.site).site):'Weiterspielen');
     visible(ids.stunts,!r.practice&&!r.inver);
     if(!r.practice&&!r.inver)challenges(r,mode,result);
-    if(ended){
+    if(ended&&r.drive){
+      const d=r.drive;
+      put(ids['panel-title'],'Zeit abgelaufen');
+      put(ids.report,'Die Polizei hat die Brücke abgeriegelt. Überhole die LKW und erreiche die Sperre innerhalb von '+duration(d.limit)+' Minuten.');
+      results([['bis Inver',Math.ceil(stop-d.z)+' m'],['LKW überholt',d.passed],['Kollisionen',d.hitAt.filter(Number.isFinite).length]]);
+    }else if(ended){
       put(ids.report,won?(result?.pay?'Prämie +$'+result.pay+(result.unlocked?' · M50 freigeschaltet':''):
         'Training abgeschlossen · keine Änderung am Spielstand'):'Zuletzt getroffen durch '+r.hurtCause+'. Versuche es noch einmal.');
       const fields=[['Gegner',r.stats.kills+' / '+r.count],['Im Sprung',r.stats.air],['Beste Serie','×'+r.stats.chain],
@@ -257,9 +283,7 @@ export function createOpsUI(root,profile,prefs){
       if(r.serial)fields.push(['Konterschüsse',r.stats.quick],['Tritte',r.stats.kicks],['Perfekt',r.stats.perfect]);
       if(r.stats.duels)fields.push(['Salvenkonter',r.stats.duels]);
       if(r.stats.pairs)fields.push(['Kreuzfeuer',r.stats.pairs]);
-      ids.results.replaceChildren(...fields.map(([name,value])=>{
-        const el=document.createElement('div'),n=document.createElement('strong');n.textContent=value;el.append(n,name);return el;
-      }));
+      results(fields);
     }
     ids.reels.open=false;
     visible(ids.reels,ready);
@@ -321,7 +345,7 @@ export function createOpsUI(root,profile,prefs){
     const fan=c.salvo;
     const flip=r.inver&&!r.stillCuts&&c.phase==='move'&&(c.kind==='vault'||fan?.index===1);
     put(ids.move,flip?'Salto · Zeitlupe':fan?r.enemies[c.id].commander+' · '+(fan.index+1)+' / '+fan.count:counterNames[c.kind]);
-    put(ids.command,p.wait?counterAction(c.kind):c.phase==='rewind'?'Déjà-vu':c.phase==='miss'?'Zu spät':c.gold?'Perfekt!':c.kind==='kick'?'Tritt':'Schuss');
+    put(ids.command,p.wait?(r.inver&&c.kind!=='kick'&&c.kind!=='follow'?'Ausweichen & feuern':counterAction(c.kind)):c.phase==='rewind'?'Déjà-vu':c.phase==='miss'?'Zu spät':c.gold?'Perfekt!':c.kind==='kick'?'Tritt':'Schuss');
     put(ids.left,p.wait?(Math.max(.1,p.left).toFixed(1).replace('.',',')+' s'):c.award?'+'+c.award:'');
     ids.duel.classList.toggle('op-gold',p.wait?p.gold:c.gold);
     ids.duel.classList.toggle('op-late',c.phase==='miss');
@@ -335,12 +359,21 @@ export function createOpsUI(root,profile,prefs){
   }
   function live(r,frame,art,fps){
     root.classList.toggle('op-driving',!!r.drive);
-    root.classList.toggle('op-cockpit',!!r.drive&&r.first);
+    root.classList.toggle('op-cockpit',!!r.drive&&(r.first||interior(r.drive)));
     root.classList.toggle('op-stopped',!!r.drive?.stopped);
+    root.classList.toggle('op-inspection',!!r.drive?.seat);
     if(r.drive){
       const d=r.drive;
       put(ids.task.firstElementChild,'A7 · '+stretches[d.section].name);
       put(ids.task.lastElementChild,Math.ceil(stop-d.z)+' m bis Inver');
+      const remaining=Math.max(0,Math.ceil(d.limit-d.age));
+      put(ids.deadline,'Noch '+duration(remaining));
+      ids.deadline.classList.toggle('op-urgent',remaining<=20);
+      const station=stations.find(s=>s.id===profile.radio?.station);
+      put(buttons.radio.lastElementChild,station?(ids.fx.checked?'♫ ':'Lautlos · ')+station.name:'Radio');
+      buttons.horn.classList.toggle('op-honking',d.age-d.hornAt<.38);
+      put(buttons.rear.lastElementChild,lookingAway(d)?'Nach vorn':'Rückbank');
+      visible(buttons.rear,!d.stopped||d.seat==='search'&&!facingRear(d));
       scale(ids.route.firstElementChild,(d.z-start)/(stop-start));
       put(ids.team,'Schutz +'+d.bonus);
       put(ids.tally,Math.round(d.speed*3.6)+' km/h');
@@ -350,10 +383,12 @@ export function createOpsUI(root,profile,prefs){
       put(ids.hint,drivingHint(d,r.touch));
       const next=hazards[d.closed];
       ids.hint.classList.toggle('op-braking',!d.stopped&&(d.z>-100||next?.kind==='speed'&&next.z-d.z<101&&d.speed*3.6>95));
-      ids.hint.classList.toggle('op-turn',!!next?.lane&&next.z-d.z<Math.max(66,d.speed*2.25));
+      ids.hint.classList.toggle('op-turn',!!next?.lane&&obstacleZ(next,d)-d.z<Math.max(66,d.speed*2.25));
       const camera=r.first?'Zum Verfolgermodus wechseln':'Ins Cockpit wechseln';
       if(buttons.view.getAttribute('aria-label')!==camera)buttons.view.setAttribute('aria-label',camera);
-      visible(buttons.use,false);
+      const pick=d.seat==='search'&&facingRear(d);
+      visible(buttons.use,pick||canExit(d));
+      put(buttons.use.lastElementChild,(r.touch?'':'E  ')+(pick?'M50 nehmen':'Rausspringen'));
       return;
     }
     const task=objective(r),near=nearTask(r);

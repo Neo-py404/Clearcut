@@ -28,6 +28,39 @@ const emergencyTypes = new Set(['police', 'fire', 'ambulance']);
 // Modelled around the first-person eye (+Z is forward). A single painted
 // mesh and one moving needle, independent of the optional rear camera.
 export const vehicleStage = damage => damage >= 100 ? 4 : damage >= 67 ? 3 : damage >= 38 ? 2 : damage >= 6 ? 1 : 0;
+// The only observer is inside the cabin. Draw the visible faces and seat
+// cushions into the dashboard buffer, keeping both views on one draw call.
+export function buildCabin(g,type,paint) {
+  if(!(type in cabin)&&!cars.has(type))return;
+  const trim=paint??paints[type]??blue,back=cars.has(type)?-1.64:-2.23;
+  const rear=(x,y,z,w,h,col)=>g.quad([x-w/2,y,z],[x+w/2,y,z],[x+w/2,y+h,z],[x-w/2,y+h,z],tint(col,.8),col);
+  g.floor(0,.58,(back+.88)/2,2.2,.88-back,0x303047);
+  g.floor(0,-.84,(back+.88)/2,2.2,.88-back,black);
+  rear(0,-.87,back,2.1,.58,darkGlass);
+  rear(0,-.31,back+.01,2,.045,trim);
+  rear(0,.397,back,2.1,.235,ink);
+  rear(0,.39,back+.01,.221,.026,red);
+  for(const side of sides){
+    const wall=(x,y,z,w,h,col)=>g.quad([side*x,y,z],[side*x,y,z+w],
+      [side*x,y+h,z+w],[side*x,y+h,z],tint(col,.78),col);
+    wall(.983,-.885,back,1-back,.64,ink);
+    wall(.974,-.255,back,1-back,.056,trim);
+    wall(.964,-.207,back,1-back,.024,black);
+    wall(.945,-.379,.064,.35,.043,chrome);
+    wall(.969,.476,back,1-back,.139,ink);
+    wall(.942,-.22,-.54,.15,.734,darkGlass);
+    wall(.939,-.239,-.49,.069,.62,black);
+    rear(side*.883,-.3,back+.018,.308,.712,ink);
+    rear(side*.425,-.589,back+.19,.835,.59,0x353956);
+    g.floor(side*.425,-.516,back+.514,.833,.655,0x494d68);
+    rear(side*.43,-.062,back+.218,.326,.19,darkGlass);
+    rear(side*.43,-.045,back+.223,.284,.15,0x484f69);
+    for(let i=0;i<4;i++)rear(side*.425,-.129-.089*i,back+.198,.482,.013,0x515770);
+    rear(side*.691,-.521,back+.219,.054,.496,steel);
+    rear(side*.166,-.515,back+.551,.054,.065,red);
+  }
+}
+
 export function buildDashboard(g, type, paint, stage=0, crush=1, spokes=null) {
   const trim = paint ?? paints[type] ?? blue;
   const bars = type === 'bike' || type === 'motorcycle'|| type==='jetski';
@@ -463,6 +496,38 @@ function cockpit(r, v, c, opening) {
   }
 }
 
+// Finish the player's car within its normal opaque body batch. Thin
+// painted quads keep the trim readable without additional draw calls.
+function rearTrim(r,v,w,len,h,c) {
+  const z=-len*.5;
+  const strip=(x,y,width,height,depth,color)=>{
+    const l=x-width*.5,u=x+width*.5,b=y-height*.5,t=y+height*.5;
+    r.panel([l,b,depth],[l,t,depth],[u,t,depth],[u,b,depth],color);
+  };
+  const lit=v.lights;
+  strip(0,h+.152,w*.9,.038,z-.007,tint(c,.51));
+  strip(0,h+.178,w*.89,.019,z-.008,tint(c,1.36));
+  strip(0,h+.033,w*.41,.074,z-.022,ink);
+  strip(0,h+.034,w*.408,.024,z-.025,lit?0xff543d:0x8e3343);
+  strip(0,h+.045,.158,.051,z-.028,chrome);
+  strip(0,h-.202,.41,.119,z-.044,cream);
+  for(let i=0;i<6;i++)strip(-.136+.055*i,h-.205,.025,.042+(i%3)*.014,z-.047,ink);
+  strip(-.181,h-.202,.046,.119,z-.048,blue);
+  for(const s of sides){
+    const lamp=w*.332*s;
+    strip(lamp,h+.053,w*.169,.039,z-.035,lit?0xffbc84:0xf24444);
+    for(let i=-1;i<=1;i++)strip(lamp+i*.091,h+.011,.017,.141,z-.038,0x671c39);
+    strip(.64*s,.282,.235,.104,z-.043,steel);
+    strip(.64*s,.28,.17,.067,z-.046,black);
+    // Reflected edge and heated rear glass.
+    for(let j=0;j<3;j++)strip(s*.39,1.103+j*.081,.56,.013,-.936+j*.021,0x516781);
+    r.g.floor(.726*s,.992,-1.472,.034,.78,tint(c,1.36));
+  }
+  strip(0,1.016,.48,.053,-.984,lit?0xff7458:0x852736);
+  r.box(0,1.018,-1.871,1.608,.057,.089,tint(c,.79));
+  strip(0,1.046,1.558,.014,-1.919,tint(c,1.42));
+}
+
 function lamps(r, v, w, len, h) {
   const { box } = r;
   const z = len / 2;
@@ -611,6 +676,7 @@ function road(r, v, c, opening) {
   }
   if(!v.passengerView)cockpit(r, v, c, opening);
   lamps(r, v, w, len, h - .239);
+  if(compact&&v.finish&&v.stage<3)rearTrim(r,v,w,len,h-.239,c);
   for (const s of sides) {
     for (const z of positions) {
       const x = s * track;
@@ -922,6 +988,15 @@ function airframe(r, v, c) {
     vinyl(r, v.stripe, 0, 1.865, -2.606, .386, 1.408);
     box(0, 2.903, -4.067, .156, .102, .166, red);
     strut(0, 1.092, 2.899, 2.213, 2.147, .055, c);
+    if(v.driver){
+      // Helmet, visor and shoulders behind the rake of the cockpit glass.
+      box(.49,1.48,2.66,.58,.23,.2,0x233754);
+      box(.49,1.73,2.56,.39,.35,.22,0xc58862);
+      box(.49,1.92,2.43,.46,.15,.27,cream);
+      box(.49,1.79,2.68,.43,.115,.1,ink);
+      for(const side of sides)box(.49+side*.218,1.743,2.526,.08,.21,.19,steel);
+      box(.56,1.82,2.735,.135,.027,.03,0x8fd6e8);
+    }
     for (const s of sides) {
       strut(.991 * s, 1.094, 1.732, 2.233, 1.32, .078, c);
       strut(.996 * s, 1.115, -.131, 2.188, -.215, .091, c);
@@ -1084,7 +1159,7 @@ export function createFleetArt(pc, app, root, material, Geometry) {
       const face = v.lastVehicleHit?.side || 0;
       entry.body.setLocalEulerAngles((v.tilt ?? 0) + (Math.abs(face) === 1 ? jolt * face : 0), 0,
         (v.bank ?? 0) + (Math.abs(face) === 2 ? jolt * Math.sign(face) : 0));
-      const key = [type, color, !!v.lights, occupied, stage, crush, opening, v.stripe || 0, v.wheels || 0, animateWheels,!!v.jacket,!!v.armoured,freeShadow].join('/');
+      const key = [type, color, !!v.lights, occupied, stage, crush, opening, v.stripe || 0, v.wheels || 0, animateWheels,!!v.jacket,!!v.armoured,freeShadow,!!v.finish].join('/');
       part(entry, 'Body', key, (r) => {
         const options = { ...v, rideType: type, stage, crush, lights: stage < 4 && v.lights, driver: occupied, animateWheels,freeShadow };
         if (v.armoured) trackedBody(r, color, stage, options.lights);

@@ -7,7 +7,7 @@ const lessons=[
   ['.phone-button','phone','Handy','Aufträge kommen als Anruf. Tippe unten auf das Bild, um abzuheben.','P'],
   ['.quick-actions [data-panel="map"]','map','Karte','Tippe ein Ziel an. Die goldene Spur zeigt dir den Weg.','M'],
   ['#ammo','bag','Inventar','Wähle eine Waffe und lege sie auf einen Schnellplatz.','B'],
-  ['#social-credits','trust','Social Credits','Hilf Leuten. Ab 60 teilen sie Wasser, ab 80 auch Essen.','']
+  ['#social-credits','trust','Social Credits','Ab 60 gibt’s Wasser und 10 % Rabatt. Ab 80 auch Essen und 20 %.','']
 ];
 const cap=(lo,n,hi)=>Math.max(lo,Math.min(n,hi));
 const el=(tag,css,text)=>{
@@ -17,23 +17,21 @@ const el=(tag,css,text)=>{
   return node;
 };
 
-// Each lesson points at the live control. A real app visit counts even if
-// opened with a shortcut, and the player can keep walking or dismiss the tour.
+// Each lesson points at the live control. Only a real visit counts, including
+// keyboard shortcuts and accessible activation via the highlighted button.
 export function homeLessons(s,bind,sound) {
   const hud=document.getElementById('hud');
   const tip=el('aside','home-tour'), head=el('strong'), label=el('p'), steps=el('div','tour-steps');
-  const next=el('button','tour-next'), close=el('button','tour-close'), demo=el('button','tour-try','Öffnen');
+  const demo=el('button','tour-try','Öffnen');
   const group=el('div','tour-buttons');
   const dots=lessons.map(()=>el('i'));
   steps.append(...dots);
-  group.append(steps,demo,next);
+  group.append(steps,demo);
   tip.hidden=true;
   tip.id='home-tour';
   tip.setAttribute('aria-live','polite');
-  close.setAttribute('aria-label','Einführung beenden');
-  close.append(icon('close'));
-  demo.type=close.type=next.type='button';
-  tip.append(head,close,label,group);
+  demo.type='button';
+  tip.append(head,label,group);
   hud.append(tip);
   let anchor,index=0;
   function clear(){
@@ -42,15 +40,7 @@ export function homeLessons(s,bind,sound) {
     tip.hidden=true;
     index=0;
   }
-  function advance(last=false){
-    if(!s.film.tour)return;
-    s.film.tour=last||s.film.tour>=lessons.length?0:s.film.tour+1;
-    s.saveDue=true;
-    clear();
-  }
-  bind(close,()=>advance(true));
-  bind(next,()=>{sound.play('select');advance();});
-  bind(demo,()=>anchor?.click());
+  bind(demo,()=>{sound.play('select');anchor?.click();});
   function place(){
     if(!anchor||tip.hidden)return;
     const r=anchor.getBoundingClientRect(), b=hud.getBoundingClientRect();
@@ -74,7 +64,7 @@ export function homeLessons(s,bind,sound) {
     }
     if(step===index)return;
     const lesson=lessons[step-1];
-    if(!lesson){advance(true);return;}
+    if(!lesson){clear();return;}
     const [selector,symbol,title,body,key]=lesson;
     const target=hud.querySelector(selector);
     if(!target||target.hidden)return;
@@ -88,7 +78,7 @@ export function homeLessons(s,bind,sound) {
     if(symbol==='trust')label.prepend('Dein Ruf · '+trustScore(s)+'/100. ');
     dots.forEach((dot,i)=>dot.classList.toggle('done',i<step));
     steps.setAttribute('aria-label',step+' von '+lessons.length);
-    next.replaceChildren(step===lessons.length?'Los':'Weiter',icon(step===lessons.length?'check':'next'));
+    demo.replaceChildren(title+' öffnen',icon('next'));
     tip.hidden=false;
     place();
   };

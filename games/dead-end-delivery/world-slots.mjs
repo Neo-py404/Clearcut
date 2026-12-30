@@ -10,6 +10,20 @@ export function worldName(value){
 
 export const difficultyOf=value=>['easy','normal','hard'].includes(value)?value:'normal';
 
+// The last successful save is a preference, never a new save file. A link
+// to a particular world has priority, as do legacy city bookmarks.
+export const recentKey=night=>'studyflow-westkai-recent-'+(night?'night':'day');
+export function preferredWorld(params,night,slotKey,read){
+  const requested=params.get('slot');
+  if(/^[1-4]$/.test(requested))return requested;
+  if(params.get('stadt')==='lichtbrueck')return '4';
+  try{
+    const last=read(recentKey(night));
+    if(/^[1-4]$/.test(last)&&JSON.parse(read(slotKey(night,last)))?.version===1)return last;
+  }catch{ /* In private mode the browser may reject even storage reads. */ }
+  return '1';
+}
+
 export function readWorlds(storage,slotKey,night){
   return Array.from({length:4},(_,i)=>{
     const number=String(i+1), key=slotKey(night,number);

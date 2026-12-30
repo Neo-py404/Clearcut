@@ -179,7 +179,10 @@ export function createOperation(id,options={}){
     const difficulty=options.difficulty==='hard'?1:options.difficulty==='easy'?-1:0;
     r.inver={counterTeam:-1,secondAt:Infinity,clearAt:null,arrival:null,closeAt:-10,escapes:0,difficulty,
       paint:options.paint,ride:options.ride||'car',parked:-6,approachAt:groups===4?-8:groups===3?0:null};
-    if(!groups&&options.motorway)r.drive=motorway(options.entrySpeed);
+    if(!groups&&options.motorway){
+      r.drive=motorway(options.entrySpeed,difficulty,options.inspection);
+      r.armor=Math.min(65,r.armor+r.drive.bonus);
+    }
     r.stats.groups=groups;r.stats.kills=inverMilestones[groups];
     r.team=Math.min(groups,site.roster.length-1);
     r.z+=10*groups;r.reserve=200;
@@ -1336,11 +1339,12 @@ function stepCounter(r,press,real){
   r.clock+=real;
   // Stopped in the aiming window, then advance a fraction of a second
   // through contact. No extra AI, collision or live player input tick.
-  // Ease into bullet time at the apex of the inversion. The manual input
-  // window runs in real time; only an already-triggered dodge is stretched.
-  const flip=r.inver&&!r.stillCuts&&c.phase==='move'&&(c.kind==='vault'||c.salvo?.index===1);
-  const apex=flip?Math.sin(Math.PI*clamp(c.anim/c.length,0,1))**4:0;
-  const actionTime=real*(1-.7*apex);
+  // Slow the tracer and the body together. The opening to react still
+  // measures wall time and every round requires a separate press.
+  const dodge=r.inver&&!r.stillCuts&&c.phase==='move'&&!['kick','follow'].includes(c.kind);
+  const flip=c.kind==='vault'||c.salvo?.index===1;
+  const apex=dodge?Math.sin(Math.PI*clamp(c.anim/c.length,0,1))**2:0;
+  const actionTime=real*(1-(flip?.82:.69)*apex);
   const dt=actionTime*(c.phase==='wait'?.032:c.hit?.74:.31);
   r.time+=dt;
   if(r.track!=null)r.track+=dt*expressSpeed;

@@ -1,5 +1,5 @@
 import {shirtColor} from './first-person.mjs';
-import {profile,stop,hazards,obstacleZ,tunnel} from './operation-route.mjs';
+import {profile,stop,hazards,obstacleZ,tunnel,interior} from './operation-route.mjs';
 import {viaduct} from './operation-viaduct.mjs';
 
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -49,9 +49,10 @@ export function motorwayRain(batch,camera,r,now){
 export function roadView(d,still,first=false){
   const road=profile(d.z),x=road.x+d.lane;
   const bump=roadImpact(d,still),v=still?0:d.speed/40;
-  if(first){
-    const t=road.dx-.037*d.steer;
-    return {eye:[x+seat,road.y+1.54+.027*bump,d.z],look:[x+seat+16*t,road.y+.22+16*road.dy,d.z+16],
+  if(first||interior(d)){
+    const turn=Math.atan(road.dx-.037*d.steer)+(d.head||0);
+    const tilt=road.dy*Math.cos(d.head||0)-.082+(d.pitch||0);
+    return {eye:[x+seat,road.y+1.54+.027*bump,d.z],look:[x+seat+16*Math.sin(turn),road.y+1.54+16*tilt,d.z+16*Math.cos(turn)],
       fov:64+2*v,roll:d.steer*v+1.35*bump,first:true};
   }
   // Keep both bumpers inside the frame as the car slows down. A small
@@ -157,6 +158,37 @@ function car(Mesh,paint,truck=false,player=false,ride=null){
 const seat=.27;
 function dashboard(Mesh,paint){
   const g=new Mesh();
+  // Cloth bench, stitched ribs, headrests and the folded jacket. Leave
+  // the rear window open to the same moving road the driver just passed.
+  g.box(0,.36,-.24,2.14,.1,2.89,ink);
+  g.box(0,2.092,-.39,2.1,.072,2.41,0x31334a);
+  g.box(0,.46,-1.08,1.99,.36,.92,0x2a3049);
+  g.box(0,.82,-1.443,2.03,.55,.184,0x303650);
+  g.box(0,1.265,-1.65,2,.087,.48,ink);
+  for(let i=-5;i<=5;i++){
+    g.box(i*.17,.81,-1.052,.149,.053,.74,0x39415a);
+    g.box(i*.17,.868,-1.348,.15,.412,.049,0x3a425e);
+  }
+  for(const s of [-1,1]){
+    g.box(.62*s,1.339,-1.403,.397,.263,.154,ink);
+    g.box(.62*s,1.387,-1.341,.366,.176,.07,0x414964);
+    g.beam(.92*s,1.39,-1.32,.44*s,.85,-1.15,.053,ink);
+    g.box(.46*s,.85,-1.12,.094,.071,.122,0xa7373e);
+    g.box(.975*s,.4,-.253,.13,.677,2.882,0x25293e);
+    g.box(1.017*s,1.077,-.258,.126,.044,2.882,paint);
+    g.box(.887*s,.919,.173,.055,.089,.38,steel);
+    g.box(.872*s,.967,.182,.06,.03,.29,0xadb8c2);
+    g.box(.965*s,1.085,-.51,.135,1.03,.131,ink);
+    g.beam(1.02*s,1.09,-1.68,.92*s,2.13,-1.43,.16,ink);
+  }
+  g.box(-.067,.865,-1.014,.816,.063,.469,0xb94d2b);
+  g.box(-.04,.929,-1.045,.624,.038,.379,0xee7941);
+  g.box(-.043,.965,-1.039,.041,.006,.37,0xffc470);
+  for(const s of [-1,1]){
+    g.box(-.06+s*.322,.92,-1.033,.149,.081,.459,0xe56a3a);
+    g.box(-.06+s*.322,.923,-.862,.152,.086,.036,0xffbf77);
+    g.box(-.06+s*.322,.929,-.823,.147,.077,.026,0x7c3841);
+  }
   g.box(0,.672,1.48,2.05,.253,1.13,paint);
   g.box(0,.914,2.021,2.011,.022,.06,0x304152);
   for(const s of [-1,1]){
@@ -217,6 +249,32 @@ function steeringWheel(Mesh,shirt){
   return g;
 }
 function instruments(Mesh,show,dash,r,p){
+  const item=new Mesh();
+  item.box(-.035,.016,0,.458,.066,.086,ink);
+  item.box(-.026,.031,0,.42,.052,.09,0x434b60);
+  item.box(.02,.083,0,.335,.008,.047,0xabb8bf);
+  item.box(-.301,.031,0,.139,.03,.042,ink);
+  item.box(-.369,.025,0,.047,.042,.068,steel);
+  item.box(.24,.032,-.014,.149,.045,.044,ink);
+  item.box(.322,.019,.023,.057,.067,.148,0x2c3245);
+  item.box(-.127,.03,.128,.091,.048,.19,0x33394b);
+  item.box(-.127,.026,.222,.096,.053,.025,ink);
+  for(let j=0;j<5;j++)item.box(-.212+j*.022,.085,0,.009,.008,.073,ink);
+  item.box(.107,.042,.1,.081,.044,.16,ink);
+  item.box(.107,.086,.117,.064,.007,.108,0x865542);
+  item.box(.003,.059,.113,.134,.021,.016,steel);
+  item.box(-.056,.059,.072,.016,.021,.087,steel);
+  item.box(.023,.062,.063,.016,.021,.039,gold);
+  const weapon=show(item,'A7 · Auf Kiras Jacke',undefined,dash);
+  weapon.setLocalPosition(-.045,.973,-1.119);
+  weapon.setLocalEulerAngles(0,-9,0);
+  const hand=new Mesh();
+  hand.beam(.29,-.26,.82,.054,-.052,.125,.142,shirtColor(r.outfit));
+  hand.box(.055,-.07,.11,.143,.119,.104,0x363d56);
+  hand.box(.017,-.037,.032,.114,.074,.12,0xeea271);
+  hand.box(-.042,-.051,.01,.046,.048,.084,0xf7b47b);
+  for(let j=0;j<4;j++)hand.box(-.028+j*.027,-.047,-.049,.024,.079,.074,0xffbf89);
+  const reach=show(hand,'A7 · Griff zur Jacke',undefined,dash);
   const wheel=show(steeringWheel(Mesh,shirtColor(r.outfit)),'A7 · Lenkrad',undefined,dash);
   wheel.setLocalPosition(seat,1.102,.652);
   const needles=[-1,1].map(side=>{
@@ -235,6 +293,17 @@ function instruments(Mesh,show,dash,r,p){
     wiper.setLocalPosition(seat-.421,1.059,1.136);
   }
   return d=>{
+    const time=d.age-d.takenAt;
+    reach.enabled=!r.stillCuts&&d.seat==='armed'&&time<.58;
+    weapon.enabled=d.seat==='search'||reach.enabled;
+    if(reach.enabled){
+      const extend=clamp(time/.24,0,1),lift=clamp((time-.24)/.33,0,1);
+      const distance=1-extend;
+      const x=.12*(lift+distance),z=.67*distance+.43*lift;
+      reach.setLocalPosition(.043+x,1.11-.37*distance+.115*lift,-1.026+z);
+      weapon.setLocalPosition(-.045+.12*lift,.973+.115*lift,-1.119+.43*lift);
+      weapon.setLocalEulerAngles(0,-9+18*lift,9*lift);
+    }
     wheel.setLocalEulerAngles(0,0,32*d.steer);
     const speed=clamp(d.speed/46,0,1);
     needles[0].setLocalEulerAngles(0,0,270*speed-135);
@@ -256,13 +325,23 @@ function obstacle(Mesh,b){
     g.box(0,1.03,0,3.1,1.87,.31,ink);
     g.label(arrow,0,1.97,-.177,.264,gold);
   }else if(b.kind==='freight'){
+    const brand=[0x205268,0x993e44,0x176562,0x353e77][Math.abs(b.z/10|0)%4];
     g.box(0,.35,.12,2.34,.61,6.39,ink);
-    g.box(0,.91,.45,2.35,1.71,5.76,0x316286);
+    g.box(0,.91,.45,2.35,1.71,5.76,brand);
+    g.box(0,1.77,2.529,2.4,.75,1.19,ink);
+    g.box(0,2.54,2.448,2.39,.15,1.33,white);
     g.box(0,.934,-.76,2.56,2.84,4.98,0xd1dbe0);
-    g.box(0,1.38,-3.257,2.47,1.75,.081,0x205268);
+    g.box(0,1.38,-3.257,2.47,1.75,.081,brand);
     g.label(arrow,0,2.28,-3.311,.229,white);
+    g.box(0,.49,-3.249,2.51,.14,.13,steel);
+    g.box(0,.66,-3.254,.55,.21,.119,gold);
     for(const s of [-1,1]){
       for(const k of [-2.02,-1.12,2.4])g.box(s*1.009,.013,k,.415,.86,.762,ink);
+      for(const k of [-2.02,-1.12,2.4])g.box(s*1.222,.23,k,.06,.39,.395,steel);
+      g.box(s*1.282,1.34,-.76,.046,.42,4.94,brand);
+      g.box(s*1.282,1.85,-.76,.046,.09,4.94,gold);
+      g.box(s*1.238,1.88,2.54,.16,.38,.14,steel);
+      g.box(s*.96,1.08,3.337,.34,.23,.06,white);
       g.box(s*.96,.7,-3.228,.51,.27,.19,red);
       g.box(s*.95,3.59,-3.29,.27,.126,.13,gold);
     }
@@ -289,7 +368,7 @@ export function motorwayArt(Mesh,show,r,p){
   const works=new Map();
   let active=!!r.drive;
   return (d,loose,now)=>{
-    road(d);
+    road(d,loose,r.stillCuts);
     if(!d){
       if(active){
         active=false;
@@ -304,11 +383,12 @@ export function motorwayArt(Mesh,show,r,p){
     }else{
       const {x:mid,y,dx,dy}=profile(d.z),x=mid+d.lane;
       const jolt=roadImpact(d,r.stillCuts),yaw=Math.atan(dx-.124*d.steer),pitch=-Math.atan(dy);
-      coupe.enabled=!r.first;dash.enabled=r.first;
-      const vehicle=r.first?dash:coupe;
+      const inside=r.first||interior(d);
+      coupe.enabled=!inside;dash.enabled=inside;
+      const vehicle=inside?dash:coupe;
       vehicle.setPosition(x,y+.035*Math.abs(jolt),d.z);
-      vehicle.setEulerAngles(pitch*degree+(d.braking&&d.speed>3?.85:0)+3.6*jolt,(r.first?Math.atan(dx-.037*d.steer):yaw)*degree,-1.94*d.steer+1.86*jolt);
-      if(r.first)controls(d);
+      vehicle.setEulerAngles(pitch*degree+(d.braking&&d.speed>3?.85:0)+3.6*jolt,(inside?Math.atan(dx-.037*d.steer):yaw)*degree,-1.94*d.steer+1.86*jolt);
+      if(inside)controls(d);
       else{
         const detail=(side,h,z,w,a,b,color)=>loose.box(x+side*Math.cos(yaw)+z*Math.sin(yaw),y+h+z*dy,d.z+z*Math.cos(yaw)-side*Math.sin(yaw),w,a,b,color);
         detail(.42,1.13,.14,.375,.218,.355,ink);
@@ -325,22 +405,32 @@ export function motorwayArt(Mesh,show,r,p){
       for(const [i,b] of hazards.entries()){
         if(!b.lane)continue;
         const z=obstacleZ(b,d),age=d.age-d.hitAt[i];
-        if(z<d.z-23||z>d.z+184||age>1.53){
+        const heavy=b.kind==='freight';
+        if(z<d.z-(Math.abs(d.head)>1?181:23)||z>d.z+184||!heavy&&age>1.53){
           if(works.has(i)){works.get(i).destroy();works.delete(i);}
           continue;
         }
         if(!works.has(i))works.set(i,show(obstacle(Mesh,b),'A7 · '+b.kind));
         const prop=works.get(i),road=profile(z);
-        const t=clamp((age||0)/.31,0,1),heavy=b.kind==='freight';
+        const t=heavy?0:clamp((age||0)/.31,0,1);
         const side=b.lane===-6?-1:1;
-        prop.setPosition(road.x+b.lane+side*t*(heavy?1.84:2.4),road.y+.42*t,z+(heavy?7:3.1)*t);
-        prop.setEulerAngles(-degree*Math.atan(road.dy)+(heavy?0:73*t),degree*Math.atan(road.dx)+(heavy?-8:42)*side*t,0);
+        prop.setPosition(road.x+b.lane+side*t*2.4,road.y+.42*t,z+3.1*t);
+        prop.setEulerAngles(-degree*Math.atan(road.dy)+73*t,degree*Math.atan(road.dx)+42*side*t,0);
+        if(heavy&&d.trucks[b.z].signal>d.age){
+          const blink=r.stillCuts||Math.floor(d.age*4)%2;
+          const yaw=Math.atan(road.dx),u=Math.sin(yaw),v=Math.cos(yaw);
+          for(const s of [-1,1]){
+            const bx=road.x+b.lane+s*.95*v-3.36*u,bz=z-3.36*v-s*.95*u;
+            loose.box(bx,road.y+.84-3.36*road.dy,bz,.42,.19,.12,0xff8063);
+            if(blink)loose.box(bx,road.y+3.65-3.36*road.dy,bz,.32,.18,.12,0xffe773);
+          }
+        }
       }
       for(const [i,v] of traffic.entries()){
         // Wrap only beyond both ends of the visible road, never in the
         // driver's near field. A 510 m window covers six staggered cars.
-        const z=d.z+242-((d.age*27+i*85+(d.z+2048))%510);
-        v.enabled=z<-34&&z>d.z-18&&z<d.z+188;
+        const z=d.z+242-((d.age*27+i*85+(d.z+4096))%510);
+        v.enabled=z<-34&&z>d.z-(Math.abs(d.head)>1?181:18)&&z<d.z+188;
         if(v.enabled){
           const q=profile(z);
           v.setPosition(q.x+(i%2?2:6),q.y,z);

@@ -1,6 +1,7 @@
 // Optional neighbourhood outings. A checkpoint id is a reference to a real
 // stall, pier or object. No positions, prices or script text come from saves.
 import { workshops as sites } from './city-atlas.mjs';
+import { shopPrice } from './social-credit.mjs';
 import { cut } from './moments.mjs';
 
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -39,7 +40,8 @@ export const fairSites=[10,4,18,76,5,7,15];
 export function fairSite(s){return sites[fairSites[(s.day-1)%fairSites.length]];}
 export function fairItem(s){
   const menu=[['Frisch gepresster Most','water',3],['Mohnbrötli','meal',5],['Zitronenwasser','water',2],['Birnenbrot','meal',4],['Kräutertee','water',2],['Gemüsetasche','meal',5],['Beerenlimonade','water',3]];
-  return menu[(s.day-1)%menu.length];
+  const [name,item,base]=menu[(s.day-1)%menu.length];
+  return [name,item,shopPrice(s,base),base];
 }
 const delivery=['parcel','lunch'];
 export const trips={

@@ -7,7 +7,7 @@ import { board, homeGarage, homeCar, findParkingSpace, usesFuel } from './fleet.
 import { pumpAt, pumps } from './city-atlas.mjs';
 import { isAcross } from './licht-routes.mjs';
 import {sponsoredPickup} from './transit.mjs';
-import {deferRentGuide} from './campaign.mjs';
+import {deferRentGuide,needsShift,shiftInvite} from './campaign.mjs';
 
 const near=(a,b,r)=>Math.hypot(a.x-b.x,a.z-b.z)<r;
 const integer=(n,max=1e7)=>Number.isFinite(n)?Math.max(0,Math.min(max,Math.floor(n))):0;
@@ -68,13 +68,15 @@ const storyCalls = [
   ...branchCalls,
   ...recoveryCalls,...nordCalls,
   {id:'hideout',who:'Kira',name:'Kanalhof',text:'Tor zehn am Kanalhof. Komm an den grünen Tisch. Die Tasche muss weg.'},
-  {id:'dealer',who:'Nela',name:'Unter den Gleisen',text:'Unter der Bahn. Hinter dem Vorhang. Waffen und Munition gegen Bares.'},
+  {id:'dealer',who:'Nela',name:'Unter den Gleisen',text:'Unter der Bahnbrücke am Hafen. Violetter Stand in der Mitte. Waffen bei mir, Munition links bei Messing.'},
+  {id:'rent-shift',who:'Sofia',name:'Eine freie Schicht',text:shiftInvite},
   {id:'pay',who:'Vera',name:'Wohnung 101',text:'Noch ist der Schlüssel deiner. Geh an deinen Küchentisch und überweis die Miete. Ich warte.'},
   {id:'home',who:'Tobi',name:'Deine Schlüssel',text:'Fahr nach Hause zur Marktgasse 17. Der Kleinwagen steht am Garagentor. Auf dem Platz vor dem Haus kannst du in Ruhe bremsen üben. Mit dem Lift geht es zur Wohnung 101.'}
 ];
 function storyFor(s){
   const f=s.film;
   if(deferRentGuide(s)||s.stationCallUntil>s.time)return null;
+  if(needsShift(s))return storyMessage('rent-shift');
   if(f.scene==='pay'&&f.rentCancelled)return storyMessage('closed-account');
   if(f.scene==='hideout'&&f.lostBag)return storyMessage('no-bag');
   if(f.scene==='shelter'&&f.handed&&sponsoredPickup(s))

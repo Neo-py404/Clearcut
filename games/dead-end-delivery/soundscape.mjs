@@ -253,7 +253,7 @@ export function createSoundscape(stage,records){
     const e=s.shot;
     if(!e||e===lastShot||e.interior!==s.interior||s.time-e.at>.19)return;
     lastShot=e;
-    const npc=e.hitId==='hero'||gap(e,s)>.7;
+    const npc=!e.player&&(e.hitId==='hero'||gap(e,s)>.7);
     const key=npc?'pistol':({sniper:'rifle',compact:'burst',mg:'burst'}[s.life?.item]||'pistol');
     const i=roll++%3,pan=npc?panFrom(s,e,bearing):.09;
     const local=!!s.interior;
@@ -270,7 +270,8 @@ export function createSoundscape(stage,records){
     if(hit){
       at('body'+i,volume,p,flip(),delay);
       if(e.blood&&s.rating==='brutal')at('splat'+i,volume*.78,p,flip(),delay+.027);
-      if(!npc&&e.blood&&s.rating==='brutal')at('wince'+i,volume*.49,p,flip(),delay+.054);
+      if(!npc&&e.reaction!=null&&s.rating==='brutal')at('wince'+e.reaction,Math.min(.52,.14+volume*.75),p,flip(.96),delay+.095);
+      else if(!npc&&e.blood&&s.rating==='brutal')at('wince'+i,volume*.49,p,flip(),delay+.054);
     }else if(surface?.metal){
       at('bars',volume*.84,p,flip(1.42),delay);
       at('chip'+i,volume*.67,p,flip(1.32),delay+.034);
@@ -684,7 +685,7 @@ export function createSoundscape(stage,records){
     if(pulse&&pulse!==lastPulse&&!speaking){
       const table=roomLayout(s.interior,s.unit).fixtures.find(f=>f.kind==='table');
       if(table){
-        const phone=deskPhone(table);
+        const phone=s.film.firstSteps?roomLayout(s.interior,s.unit).fixtures.find(f=>f.kind==='charger')??deskPhone(table):s.film.directed?s:deskPhone(table);
         city('deskBuzz',.18/(1+.13*gap(s,phone)),panFrom(s,phone,bearing),pulse===1?1:.96);
       }
     }

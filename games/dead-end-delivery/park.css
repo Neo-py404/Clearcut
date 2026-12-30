@@ -1,0 +1,73 @@
+.park-board, .park-meter {
+  position:absolute;
+  color:#fff5d7;
+  background:#10182ef5;
+  border:2px solid #506182;
+  border-radius:18px;
+  box-shadow:0 6px 0 #10142670;
+  padding:14px;
+  font-size:14px;
+}
+#park-ticket { background:#ffc858; color:#2d263c; }
+.park-board {
+  z-index:8;
+  pointer-events:auto;
+  width:min(390px,92vw);
+  max-height:88vh;
+  overflow:auto;
+  left:50%;
+  top:50%;
+  transform:translate(-50%,-50%);
+  display:grid;
+  gap:10px;
+}
+.park-board p { margin:0; line-height:1.4; }
+.park-board small { font-size:13px; color:#c3d9ef; }
+.park-board>.park-row:first-child strong { font-size:21px; letter-spacing:.08em; color:#ffcb68; }
+.park-row, .park-board .park-choice { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.park-board .park-choice { border-left:7px solid #37ddc4; text-align:left; padding:12px; white-space:normal; }
+.park-board .park-choice[data-ride="1"] { border-left-color:#ff7255; }
+.park-board .park-choice[data-ride="2"] { border-left-color:#bc83ff; }
+.park-choice span { display:grid; gap:3px; }
+.park-choice b { white-space:nowrap; }
+#hud.park-active > :not(.park-race) { visibility:hidden; pointer-events:none; }
+.game:has(.park-active) .study-return { visibility:hidden; }
+.park-race { position:absolute; inset:0; z-index:6; pointer-events:none; }
+.park-race button { pointer-events:auto; touch-action:none; }
+.park-meter {
+  top:max(13px,env(safe-area-inset-top));
+  left:50%;
+  transform:translateX(-50%);
+  width:min(330px,90vw);
+  padding:10px 14px;
+  display:grid;
+  gap:5px;
+  font-variant-numeric:tabular-nums;
+}
+.park-meter .park-row:first-child { color:#ffce76; }
+.park-meter .park-row:nth-child(2) strong { font-size:21px; }
+.park-meter .park-row:last-child strong { color:#89ffdb; }
+.park-rail { position:relative; height:9px; margin:3px 1px; border-radius:5px; background:#526383; }
+.park-rail span { position:absolute; height:100%; background:#62f1a4; }
+.park-rail i { position:absolute; top:-4px; width:4px; margin-left:-2px; height:17px; background:white; box-shadow:0 0 0 1px #182340; }
+.park-nav { position:absolute; display:flex; gap:6px; top:max(14px,env(safe-area-inset-top)); right:16px; }
+.park-race .park-brake, .park-race .park-boost {
+  position:absolute;
+  bottom:max(24px,env(safe-area-inset-bottom));
+  width:clamp(110px,19vw,190px);
+  height:clamp(66px,12vh,104px);
+  font-size:19px;
+  font-weight:850;
+  color:#152034;
+  border-radius:18px;
+  box-shadow:0 5px #10162c88;
+}
+.park-race .park-brake { background:#ff9574; left:max(5vw,env(safe-area-inset-left)); }
+.park-race .park-boost { background:#71e6cf; right:max(5vw,env(safe-area-inset-right)); }
+.park-race button[aria-pressed=true] { transform:translateY(4px); box-shadow:none; filter:brightness(1.2); }
+@media(max-width:840px) {
+  .park-nav { right:50%; transform:translateX(50%); top:auto; bottom:max(30px,env(safe-area-inset-bottom)); }
+}
+@media(max-width:540px) {
+  .park-nav { top:145px; bottom:auto; }
+}

@@ -3,6 +3,7 @@ import { buildingFor, SCHOOL_ID } from './map.mjs';
 import { myRoom, roomLayout } from './premises.mjs';
 import { cut } from './moments.mjs';
 import { magazines, validMagazine } from './rounds.mjs';
+import { shopPrice } from './social-credit.mjs';
 
 const limited = (n, high, fallback = 0) => Number.isFinite(n) ? Math.min(high, Math.max(0, n)) : fallback;
 const count = (n, fallback) => Math.floor(limited(n, 999, fallback));
@@ -188,10 +189,11 @@ export function cook(s, dish) {
 const basicGoods=['meal','water','kit'];
 // Nela covers most of the first contract weapon. Returning to the apartment
 // on foot must still leave the player enough for the rent after this purchase.
-export function supplyPrice(s,g){
+export function supplyBase(s,g){
   return g.id==='sniper' && s.profession?.role==='hitman' && !s.profession?.cleared?.hitman &&
     !s.life.receivedAdvance && !s.life.sniper ? 35 : g.fee;
 }
+export const supplyPrice=(s,g)=>shopPrice(s,supplyBase(s,g));
 export function stocked(s,id) {
   if(!s.interior)return false;
   if(s.unit==='night')return s.rating==='brutal' && !basicGoods.includes(id) && id!=='file';
@@ -206,7 +208,7 @@ export function buySupply(s, id) {
   if(!stocked(s,id) || (gun&&s.life[id]))return false;
   const fee=supplyPrice(s,g);
   s.money -= fee;
-  if(fee<g.fee)s.life.receivedAdvance=true;
+  if(supplyBase(s,g)<g.fee)s.life.receivedAdvance=true;
   s.life[id] += g.amount;
   if(id==='ammo')s.life.pistol=1;
   if(magazines.some(g=>g.id===id)&&!s.life.magazine)s.life.magazine=id;

@@ -1,3 +1,4 @@
+import { routeAllows } from './opening-route.mjs';
 import { BLOCK, HOME_ID, cityRoadWidth, parkSurface } from './map.mjs';
 import { groundFits, boxHit } from './habitat.mjs';
 import { vacantAt } from './fleet.mjs';
@@ -46,7 +47,7 @@ function nearFleet(s,x,z,sectors) {
 }
 
 function clearAt(s,room,x,z,r=.5,scan=null) {
-  if(!room) return groundFits(s,x,z,r,0,false,null,scan?.blocks) &&
+  if(!room) return routeAllows(s,x,z) && groundFits(s,x,z,r,0,false,null,scan?.blocks) &&
     (!s.fleet || vacantAt(scan?nearFleet(s,x,z,scan.sectors):s,x,z,r));
   return Math.abs(x)<room.w/2-r && Math.abs(z)<room.d/2-r &&
     !room.fixtures.some(b=>boxHit(x,z,r,b));
@@ -269,7 +270,7 @@ export function roomDestination(s,room,goal,film) {
   if((goal?.nord||goal?.branch)&&goal.inside)return goal;
   if(goal?.supply&&s.unit==='night')return {x:0,z:1.65};
   if(goal?.computer&&computerSite(room))return computerSite(room);
-  if((s.film?.scene==='home'||goal?.computer) && s.interior===HOME_ID) {
+  if((s.film?.scene==='home'||goal?.computer||goal?.teamHome) && s.interior===HOME_ID) {
     if(s.unit==='lobby')return {x:-3.4,z:.35};
     if(s.unit==='stairs:1')return {x:-5.7,z:-4.3};
   }

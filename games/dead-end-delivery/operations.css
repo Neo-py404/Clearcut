@@ -379,7 +379,7 @@
 #operations.op-driving #op-route { display:block; height:4px; margin:5px 4px; border-radius:4px; overflow:hidden; background:#0b1028d9; }
 #op-route i { display:block; width:100%; height:100%; transform-origin:0 0; background:#67f9d8; }
 #operations.op-stopped .op-head,
-#operations.op-driving #op-live>:not(.op-head,.op-bottom,.op-pad,.op-tools),
+#operations.op-driving #op-live>:not(.op-head,.op-bottom,.op-pad,.op-tools,#op-car,#op-order),
 #operations.op-driving #op-live :is(.op-pad button,[data-act=reflex],#op-style) { display:none; }
 #operations.op-driving .op-bottom { bottom:calc(var(--op-safe) + 3vh); width:max-content; max-width:min(63%,calc(100% - 244px)); }
 #operations.op-driving.op-cockpit .op-bottom {
@@ -398,8 +398,49 @@
 #operations.op-driving #op-hint { border-left:4px solid #7afde0; font-variant-numeric:tabular-nums; }
 #operations.op-driving #op-hint.op-turn { color:#88ffe4; font-size:clamp(16px,2.35vh,22px); }
 #operations.op-driving #op-hint.op-braking { background:#891e28; border-color:#ffb656; }
+#op-deadline,#op-car,#op-order { display:none; }
+#operations.op-driving #op-deadline { display:inline-block; background:#0b1028ed; color:#9fffe7; border-radius:5px;
+  padding:4px 10px; font:700 15px/1.2 var(--mono); }
+#operations.op-driving #op-deadline.op-urgent { background:#9e2732; color:white; }
+#operations.op-driving #op-car { position:absolute; display:grid; gap:5px; justify-items:stretch;
+  top:calc(var(--top) + 64px); right:var(--side); }
+#operations #op-car button { min-width:104px; padding:8px 10px; justify-content:flex-start; font-size:14px; }
+#operations #op-car .op-honking { color:#121931; background:var(--op); }
+#operations.op-driving.op-touch #op-car { top:auto; bottom:calc(var(--op-safe) + 12vh); }
+#operations.op-driving.op-touch.op-mirror #op-car { right:auto; left:var(--side); }
+#operations.op-touch #op-car button { justify-content:center; }
+#operations.op-touch #op-car kbd,#operations.op-stopped :is(.op-pad,.op-metric,[data-act=view],[data-act=radio],[data-act=horn]) { display:none; }
+#operations.op-inspection #op-order { display:block; position:absolute; top:calc(var(--top) + 54px); left:50%; transform:translateX(-50%);
+  max-width:88%; width:max-content; color:#fff; text-align:center; border-left:4px solid #ff6456; border-radius:7px;
+  background:#17192ef2; padding:9px 15px; font-size:clamp(13px,2.2vh,19px); font-weight:700; }
+#operations.op-driving.op-inspection #op-car { left:50%; right:auto; top:auto; transform:translateX(-50%); bottom:calc(var(--op-safe) + 8vh); }
+#operations.op-inspection #op-car button { background:var(--op); color:#17192e; font-size:18px; font-weight:800; }
+#operations.op-driving.op-inspection .op-bottom { top:auto; left:50%; right:auto; bottom:calc(var(--op-safe) + 8vh);
+  transform:translateX(-50%); width:max-content; max-width:90%; }
+#operations.op-inspection:has([data-act=rear]:not([hidden])) .op-bottom { bottom:calc(var(--op-safe) + 8vh + 56px); }
+#operations.op-inspection .op-bottom [data-act=use] { min-height:48px; }
+#operations[data-site=inver] #op-duel { width:min(378px,94vw); }
+@media(max-height:510px){
+  #operations.op-driving #op-car { top:calc(var(--top) + 70px); }
+  #operations.op-driving.op-touch #op-car { bottom:auto; top:calc(var(--top) + 74px); }
+  #operations.op-driving #op-car button { padding:5px; }
+  #operations.op-inspection #op-order { top:calc(var(--top) + 38px); }
+}
 @media(max-width:620px){
+  #operations.op-driving #op-car { top:calc(var(--top) + 115px); }
+  #operations.op-driving #op-car button { min-width:79px; font-size:12px; }
+  #operations.op-driving #op-car kbd { display:none; }
   #operations.op-driving .op-bottom { max-width:59%; bottom:4%; left:60%; }
   #operations.op-driving .op-head { top:calc(var(--top) + 48px); }
   #operations.op-driving .op-metric { position:absolute; right:0; top:51px; }
 }
+
+#parkour-meter:not([hidden]) {
+  display:grid; gap:4px; margin-top:4px; padding:7px 10px;
+  color:#fff; background:var(--game-layers); border-radius:8px;
+  border-left:3px solid var(--mint); font-size:clamp(11px,1.3vw,14px);
+  font-variant-numeric:tabular-nums; line-height:1.2;
+}
+#parkour-meter strong { color:var(--mint); }
+#parkour-meter i { height:4px; border-radius:4px; transform-origin:left; background:var(--game-accent); }
+#parkour-meter span:empty { display:none; }

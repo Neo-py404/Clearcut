@@ -1,3 +1,4 @@
+import {showFeed} from './caller-feed.mjs';
 import { nextOrder,takeOrder,nordGoal } from './nordglas.mjs';
 import { offerBranch,showBranchCall } from './bank-broadcast.mjs';
 import {acceptJob,cityAction,cityGoal,canTakeShift,incomingCall,phoneJobs as jobs,jobsFor,storyMessage,useCity,bonusTime,finishHoops} from './city-live.mjs';
@@ -51,8 +52,7 @@ export function createCityUI({state:s,phone,done,sound,bindAction}){
   };
 }
 
-// Small local portraits keep phone calls readable without streaming video.
-// Browsing away automatically stops the animation on the next frame.
+// The original canvas is also the thumbnail and low-data fallback.
 function callerPortrait(name,text,level) {
   const wrap=document.createElement('div'), image=document.createElement('canvas');
   wrap.className='video-call';
@@ -62,6 +62,8 @@ function callerPortrait(name,text,level) {
   full.title='Antippen, um den ganzen Text zu lesen';
   image.width=80;image.height=52;image.setAttribute('aria-hidden','true');
   full.append(words,unseen);wrap.append(image,full);
+  const feed=text?showFeed(wrap,name):null;
+  if(feed)requestAnimationFrame(()=>{if(wrap.isConnected)feed.play();else feed.dispose();});
   const g=image.getContext('2d');
   let seed=0;
   for(const c of name)seed=(seed*31+c.charCodeAt(0))>>>0;
@@ -127,7 +129,9 @@ function callerPortrait(name,text,level) {
       unseen.textContent=text.slice(count);
       const energy=voiced?level():null;
       voiced=energy!=null;
-      draw(t,voiced?energy>.08:!complete,energy);last=t;
+      if(!wrap.classList.contains('feed-on'))draw(t,voiced?energy>.08:!complete,energy);
+      if(feed&&complete&&!voiced)feed.pause();
+      last=t;
     }
     if(!complete||voiced)requestAnimationFrame(time=>{if(wrap.isConnected)tick(time);});
   }

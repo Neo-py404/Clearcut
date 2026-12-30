@@ -1,4 +1,5 @@
 import {workshops} from './city-atlas.mjs';
+import {savingLabel} from './social-credit.mjs';
 import {isAcross} from './licht-routes.mjs';
 import {board,walkPoint,startWalk,stopWalk,walkGoal,walkBusy,walkPause,trips,views,murals,fairSite,fairItem,buyMarket,
         orderFor,deliverOrder} from './walks.mjs';
@@ -190,9 +191,10 @@ export function walkOrder(t){
 }
 export function walkFair(t){
   const {state:s,heading,body,button,line,message,close,changed}=t;
-  const [name,item,price]=fairItem(s);
+  const [name,item,price,base]=fairItem(s);
   heading.textContent='Wandermarkt';
-  body.append(line(name,item==='meal'?'Für den Hunger · eine Portion':'Für den Durst · eine Flasche',button('Kaufen · $'+price,()=>{
+  body.append(line(name+savingLabel(base,price),item==='meal'?'Für den Hunger · eine Portion':'Für den Durst · eine Flasche',button('Kaufen · $'+price,()=>{
+    if(fairItem(s)[2]!==price){close();return message('Der Preis hat sich geändert. Frag nochmals nach.');}
     if(!buyMarket(s))return message(s.money<price?'Dir fehlen $'+(price-s.money)+'.':'Dein Fach ist voll.');
     changed();close();
   },'bag','gold')));

@@ -1,3 +1,5 @@
+import {shopPrice,savingLabel,shopDiscount} from './social-credit.mjs';
+
 // The same directory entry drives the shop sign, the room and its counter.
 export const highStreet = {
   'b:1:-1:0': { title:'Bäckerei Morgenkruste', sign:'BACKEREI', color:0xf2b469, hours:[5,18], display:'bakery', service:'bread', job:'bakery' },
@@ -164,15 +166,17 @@ export function serveShop(s, room, action, { door, outfit, clothes } = {}) {
       progress.laundry = null;
       return tell(s,'Die frisch gewaschene Jacke ist angezogen.','collect');
     }
-    if (s.outfit.top === 0 || s.money < 12) return '';
+    const price=shopPrice(s,12);
+    if (s.outfit.top === 0 || s.money < price) return '';
     progress.laundry = { top:s.outfit.top, ready:s.time + 35 };
-    s.money -= 12;
+    s.money -= price;
     s.outfit.top = 0;
     return tell(s,'Die Reinigung dauert 35 Sekunden aktiver Spielzeit.','handover');
   }
   if (shop.service === 'bike' && kind === 'bike') {
-    if (!door || !bikeAt(s,door) || !s.parked.damage || s.money < 9) return '';
-    s.money -= 9;
+    const price=shopPrice(s,9);
+    if (!door || !bikeAt(s,door) || !s.parked.damage || s.money < price) return '';
+    s.money -= price;
     const repaired = Math.min(s.parked.damage,35);
     s.parked.damage -= repaired;
     if (!s.parked.damage) delete s.parked.crush;
@@ -185,8 +189,10 @@ export function serveShop(s, room, action, { door, outfit, clothes } = {}) {
     return tell(s,outfit[item.key][index]+' angezogen.');
   }
   const item = products[shop.service]?.find(([id]) => id === kind);
-  if (!item || s.money < item[2] || productStatus(s,kind)) return '';
-  s.money -= item[2];
+  if (!item || productStatus(s,kind)) return '';
+  const price=shopPrice(s,item[2]);
+  if (s.money < price) return '';
+  s.money -= price;
   applyProduct(s,kind);
   return tell(s,item[1]+' · '+item[3],carried[kind] || kind === 'bouquet' ? 'collect' : undefined);
 }
@@ -209,18 +215,21 @@ export function renderHighStreet(t, context) {
   body.append(caption((opens === 0 && closes === 24 ? 'Rund um die Uhr geöffnet' : clock(opens)+'–'+clock(closes)+' Uhr')+' · Guthaben $'+s.money));
   if (!openShop(shop,s.hour)) { body.append(line('Geschlossen','Komm ab '+clock(opens)+' Uhr wieder.')); return; }
   if (!s.life.unlocked || s.stars > 0) { body.append(line('Bedienung gerade nicht möglich')); return; }
+  const discount=shopDiscount(s);
   function order(action) {
+    if(discount!==shopDiscount(s))return panel('high-street');
     const text = serveShop(s,room,action,{ door:point(room.id), outfit, clothes });
     if (!text) return message('Prüfe das Guthaben und die Bedingungen am Tresen.');
     if (text === 'Prüfe den Auftrag noch einmal.') return message(text);
     panel('high-street');
     changed(text);
   }
-  for (const [id,title,price,effect] of products[shop.service] || []) {
+  for (const [id,title,base,effect] of products[shop.service] || []) {
+    const price=shopPrice(s,base);
     const unavailable = productStatus(s,id);
     const buy = button('Kaufen · $'+price,()=>order(id));
     buy.disabled = !!unavailable || s.money < price;
-    body.append(line(title,unavailable || effect,buy));
+    body.append(line(title,(unavailable || effect)+savingLabel(base,price),buy));
   }
   const style = styles[shop.service];
   if (style) {
@@ -228,23 +237,25 @@ export function renderHighStreet(t, context) {
     for (const index of style.options) {
       const worn = s.outfit[style.key] === index;
       const owned = s.clothes[style.key].includes(index);
-      const price = owned ? 0 : prices[style.key];
+      const price = owned ? 0 : shopPrice(s,prices[style.key]);
       const pick = button(worn ? 'Aktiv' : owned ? 'Anziehen' : 'Kaufen · $'+price,()=>order('wear:'+index));
       pick.disabled = worn || s.money < price || style.key === 'top' && s.highStreet?.laundry?.top === index;
-      body.append(line(outfit[style.key][index],null,pick));
+      body.append(line(outfit[style.key][index]+(owned?'':savingLabel(prices[style.key],price)),null,pick));
     }
   }
   if (shop.service === 'bike') {
     const available = bikeAt(s,point(room.id));
-    const fix = button('Reparieren · $9',()=>order('bike'));
-    fix.disabled = !available || !s.parked?.damage || s.money < 9;
-    body.append(line('Pannenservice',available ? 'Bis zu 35 Schadenspunkte reparieren.' : 'Stell dein Velo oder Motorrad vor den Laden.',fix));
+    const price=shopPrice(s,9);
+    const fix = button('Reparieren · $'+price,()=>order('bike'));
+    fix.disabled = !available || !s.parked?.damage || s.money < price;
+    body.append(line('Pannenservice'+savingLabel(9,price),available ? 'Bis zu 35 Schadenspunkte reparieren.' : 'Stell dein Velo oder Motorrad vor den Laden.',fix));
   }
   if (shop.service === 'laundry') {
     const waiting = Math.max(0,Math.ceil((progress.laundry?.ready ?? s.time)-s.time));
-    const wash = button(progress.laundry ? 'Abholen' : 'Abgeben · $12',()=>order('laundry'));
-    wash.disabled = progress.laundry ? waiting > 0 : s.outfit.top === 0 || s.money < 12;
-    body.append(line('Jackenreinigung',progress.laundry ? waiting ? `Fertig in ${waiting} s Spielzeit.` : 'Deine Jacke liegt bereit.' :
+    const price=shopPrice(s,12);
+    const wash = button(progress.laundry ? 'Abholen' : 'Abgeben · $'+price,()=>order('laundry'));
+    wash.disabled = progress.laundry ? waiting > 0 : s.outfit.top === 0 || s.money < price;
+    body.append(line('Jackenreinigung'+(progress.laundry?'':savingLabel(12,price)),progress.laundry ? waiting ? `Fertig in ${waiting} s Spielzeit.` : 'Deine Jacke liegt bereit.' :
       s.outfit.top ? 'Du bekommst für die Wartezeit deine Kurierjacke.' : 'Zieh für diesen Service eine gekaufte Jacke an.',wash));
   }
   if (room.id === post || room.id === print) {

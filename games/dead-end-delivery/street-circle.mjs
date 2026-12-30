@@ -35,7 +35,7 @@ export function localTopic(s,a,b) {
   return local.reduce((old,t)=>recent.indexOf(t.id)<recent.indexOf(old.id)?t:old);
 }
 
-function occupied(s) {
+export function occupied(s) {
   return !s.neighbours || s.film?.scene!=='free' || s.film?.talking || s.film?.keypad ||
     s.stars || s.customCast || s.interior || s.onRoof || s.inCar || s.onTrain || s.busRide ||
     s.ferry || s.seat || s.climb || s.swimming || s.jail || s.aiming || s.scoped ||
@@ -45,7 +45,7 @@ function occupied(s) {
     s.rating==='brutal' && ['pistol','sniper','compact','mg','grenade'].includes(s.life?.item);
 }
 
-function alarmed(s,a) {
+export function alarmed(s,a) {
   const t=s.time;
   return !a.visible || a.interior || a.pose==='down' || a.impact || a.counter || a.fleeUntil>t ||
     a.resistUntil>t || a.bumpUntil>t || a.followUpUntil>t || a.witnessed?.callUntil>t ||

@@ -85,6 +85,7 @@ export function createSearchBeam(pc,app,parent,source,Geometry,art) {
   return (s,vehicles,quality)=>{
     const light=s.police?.light, air=s.police?.air;
     if (air && !s.interior && !s.customCast) vehicles.push(air);
+    if (s.police?.airWreck && !s.interior && !s.customCast) vehicles.push(s.police.airWreck);
     if (air?.damage || burn) aftermath(s,air);
     if(!light?.strength || s.interior || s.customCast || Math.hypot(light.x-s.x,light.z-s.z)>125){
       if(beam?.enabled)beam.enabled=false;

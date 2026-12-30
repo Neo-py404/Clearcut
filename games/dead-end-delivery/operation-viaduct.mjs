@@ -1,5 +1,5 @@
 // The only moving part of the scenery is the visibility window. One batch
-// per 64 metres keeps a two-kilometre road out of the tablet's draw list.
+// per 64 metres keeps a four-kilometre road out of the tablet's draw list.
 import {profile,tunnel,hazards} from './operation-route.mjs';
 
 const ink=0x1a2039,steel=0x50586c,rail=0xa4a4ab,white=0xffefda,red=0xff493d,
@@ -202,10 +202,36 @@ function toll(g,z,p){
   }
 }
 
+function breakwater(g,z,p){
+  const m=z+32;
+  for(const s of sides){
+    g.box(14*s,-15,m,8,13,64,0x45475d);
+    for(let i=0;i<9;i++){
+      const k=z+3+i*7;
+      g.box(18*s,-12,k,6+pick(k)*7,9+pick(i)*2,7,0x525769);
+      g.floor((26+pick(k)*26)*s,-11.93,k,5+pick(i)*8,.81,p.glint);
+    }
+  }
+  if(z<-2496){
+    // Fixed beacons mark the protected side of the shipping channel.
+    const x=z%128?-15:15;
+    g.box(x,-2,m,1.6,7,1.6,red);
+    g.box(x,2,m,1.69,1.5,1.69,white);
+    g.box(x,5,m,2,.24,2,ink);
+    g.box(x,5.24,m,1.31,.77,1.31,gold);
+    g.box(x,6,m,1.59,.24,1.59,red);
+  }else{
+    const x=z%128?-37:37;
+    g.box(x,-12,m,1.9,34,1.9,rail);
+    g.box(x,21,m,2.52,2.27,5.3,white);
+    g.box(x,21.32,m-3.48,1.84,1.47,1.42,red);
+  }
+}
 function roadSection(Mesh,z,p){
   const g=new Mesh();
   for(let k=z;k<z+size;k+=4)surface(g,k,p);
-  if(z<-1536)harbour(g,z,p);
+  if(z>=-3008&&z<-1984)breakwater(g,z,p);
+  else if(z<-1536)harbour(g,z,p);
   else if(z<-1088){
     for(let k=z;k<z+size;k+=8)if(tunnel(k))bore(g,k);
     if(!tunnel(z)||!tunnel(z+size-1))ridge(g,z);
@@ -216,7 +242,8 @@ function roadSection(Mesh,z,p){
       g.floor(x,-17,z+5+n*10,4+pick(x)*8,1.1,n%3?p.glint:0xd99e83);
     }
   }else if(z<-64)toll(g,z,p);
-  for(const [k,text] of [[-1938,'A7 INVER'],[-1584,'NORD'],[-1392,'MAX 95'],[-1112,'A7 INVER'],
+  for(const [k,text] of [[-3986,'A7 INVER'],[-3552,'KAI'],[-3032,'DEICH'],[-2930,'MAX 95'],[-2480,'WINDPARK'],
+    [-1938,'A7 INVER'],[-1584,'NORD'],[-1392,'MAX 95'],[-1112,'A7 INVER'],
     [-853,'INVER'],[-558,'ZOLL'],[-444,'MAX 95'],[-82,'STOP']]){
     if(k>=z&&k<z+size)gantry(g,k,text,text==='MAX 95');
   }
@@ -253,11 +280,12 @@ function roadSection(Mesh,z,p){
 
 export function viaduct(Mesh,show,p){
   const active=new Map();
-  return d=>{
+  return (d,loose,still)=>{
     // The chase eye trails by 10 m. Beyond the 174 m fog limit allow for
     // 20 m of road paint, or the full 64 m cable leading into a bridge tower.
     // Keep the two exit pieces for the reverse shot after dismounting.
-    const from=d?Math.min(-128,Math.floor((d.z-24)/size)*size):-128;
+    const behind=Math.abs(d?.head)>1?195:24;
+    const from=d?Math.min(-128,Math.floor((d.z-behind)/size)*size):-128;
     const ahead=d&&d.z>=-1280&&d.z<-640?240:195;
     const to=d?Math.min(-64,Math.floor((d.z+ahead)/size)*size):-64;
     for(const [z,entity] of active){
@@ -266,6 +294,14 @@ export function viaduct(Mesh,show,p){
     }
     for(let z=from;z<=to;z+=size){
       if(!active.has(z))active.set(z,show(roadSection(Mesh,z,p),'A7 · '+z));
+      if(!loose||z< -2496||z>=-1984)continue;
+      const m=z+29,road=profile(m),x=road.x+(z%128?-37:37),y=road.y+22;
+      for(let i=0;i<3;i++){
+        const angle=pick(z)*6.28+i*Math.PI*2/3+(still?0:d.age*.73);
+        const dx=Math.cos(angle),dy=Math.sin(angle);
+        loose.beam(x,y,m,x+dx*14,y+dy*14,m,.86,white);
+        loose.beam(x+dx*14,y+dy*14,m,x+dx*16,y+dy*16,m,.72,red);
+      }
     }
   };
 }

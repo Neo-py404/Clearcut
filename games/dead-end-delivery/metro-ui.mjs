@@ -89,12 +89,14 @@ export function metroHud(element,s){
   const service=t?.service||metroLine(metroStop(s.interior));
   const target=s.interior==='metro:air'&&m.arrived?' · Check-in':'';
   const end=m.ride?.path.at(-1),label=end?.id==='metro:air'?south.name:end?.label;
+  const more=t&&t.next!==end?m.ride.path.length-m.ride.path.indexOf(t.next):0;
   const hint=t?service.id+' → '+(t.next===end?label:t.next.label):
-    s.z<-8.82&&!m.arrived?'↓  Zum Zug · Treppe hinunter':
+    m.boarding?'Einsteigen …':
     m.arrived?(aboard?'Türen offen  ·  Aussteigen':'↑  Zum Ausgang'+target):
-    aboard?'Fahrziel wählen':'↑  Durch die mittlere Tür';
+    s.z< -1.2?'↑  Zum Zug · Treppe hinunter':
+    aboard?'Fahrziel wählen':Math.abs(s.x)>1.35?'Zur mittleren Tür':'↑  Durch die offene Tür';
   const k=t?t.ratio:m.arrived?(8.44-s.z)/18.88:(s.z+10.69)/17;
-  const destination=t?(t.next===end?'':'\nZiel · '+label)+' · '+t.seconds+' s':'';
+  const destination=t?(more?' · '+more+' Halte\nZiel · '+label:'')+' · '+t.seconds+' s':'';
   routeBar(element,hint+destination,swatch(service),k);
 }
 function routeBar(element,hint,color,k){

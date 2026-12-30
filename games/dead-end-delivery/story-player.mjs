@@ -1,8 +1,18 @@
+import { showFeed } from './caller-feed.mjs';
 import { renderSpeech } from './speech-text.mjs';
 import { sleepFilm } from './sleep-film.mjs';
 import { filmText } from './story-captions.mjs';
 
+// The Pages bundle fills these hashes at build time. Keep local film
+// URLs unmodified so the authoring server can swap a take directly.
+const filmTags=import.meta.westkaiFilms;
+function filmSource(id){
+  const tag=filmTags?.[id];
+  return './assets/story-'+id+'.mp4'+(tag?'?v='+tag:'');
+}
+
 export const scenes = {
+  skyline:['00  /  Westkai', 28, '[Die Stadt erwacht]', '[Marktgasse 17]'],
   ward: ['01  /  Marktgasse 17 · Wohnung 101', 2.9,
     'Sieben Dollar. Mehr ist nicht da.',
     'Hundertachtzig bis morgen früh. Sonst flieg ich raus.'],
@@ -11,9 +21,13 @@ export const scenes = {
   decision: ['01  /  Die Entscheidung', 2.62,
     'Dreimal hab ich um Kredit gebeten.',
     'Gut. Dann frag ich eben nicht mehr.'],
-  bank: ['02  /  Stadtbank · Spätschicht', 2.22,
+  bank: ['02  /  Stadtbank · Spätschicht', 6.8,
     'Geld holen. Raus.',
     'Mist. Ausgerechnet Juri.'],
+  draw:['02  /  Schalter zwei', 2.7,
+    '[Der Reissverschluss öffnet sich]', 'Hände hoch, Juri.'],
+  witness:['02  /  Stiller Alarm', 2,
+    '[Freizeichen]', 'Polizei? In der Bank ist ein Mann mit einer Waffe!'],
   dispatch: ['02  /  Leitstelle Westkai', 2.08,
     'Bankalarm. Westkai.', 'Wagen dreizehn ist unterwegs.'],
   charge: ['02  /  Der letzte Ausweg', 1,
@@ -35,6 +49,8 @@ export const scenes = {
     'Die Strasse war doch leer …', 'Polizei! Machen Sie auf!'],
   warning: ['04  /  Tobi ruft an', 2,
     'Die Polizei kennt deine Adresse.', 'Nimm dein Auto. Über die A7 nach Inver!'],
+  checkpoint:['04  /  Kontrollstelle A7', 5,
+    'Das ist er. Milo!', 'Hier spricht die Polizei! Steigen Sie aus. Sie sind festgenommen!'],
   backseat: ['04  /  Auf der Rückbank', 1.375,
     'Unter der Jacke!', 'Die ist von Kira.'],
   contract: ['05  /  Der erste Auftrag', 1.708,
@@ -97,7 +113,9 @@ const bothModes=['poppy','line13','gala13','projector','broadcast'];
 const neutral=[...bothModes,'airstrip'];
 const endings=[...bothModes,'ladle','gavel','courtyard','waltz'];
 export const dispatchFilms=['receipt','silence','pulse','vacant','bounced','sleeve'];
+export const leadIn={checkpoint:2};
 export const speakers={
+  witness:['Liv','Liv'],draw:['Milo','Milo'],checkpoint:['Polizei','Polizei'],
   arrival:['Milo','Kira'],cancelled:['Vera','Vera'],vanish:['Liv','Liv'],barred:['Liv','Liv'],
   nordglas:['Kira','Kira'],tracker:['Milo','Milo'],airstrip:['Kira','Kira'],
   notice:['Milo','Vera'],dispatch:['Leitstelle','Polizei'],warning:['Tobi','Tobi'],
@@ -110,7 +128,7 @@ export const speakers={
   broadcast:['Enna','Enna'],ladle:['Sofia','Milo'],gavel:['Auktion','Milo'],
   courtyard:['Mara','Milo'],waltz:['Milo','Mara']
 };
-const extras=['arrival','cancelled','vanish','barred','tracker','airstrip','nordglas','notice','dispatch','warning','backseat','contract','charge','blast','spark','echo','parcel','knock','inver','reprise','drain','hatch',...dispatchFilms,...endings];
+const extras=['skyline','draw','witness','checkpoint','arrival','cancelled','vanish','barred','tracker','airstrip','nordglas','notice','dispatch','warning','backseat','contract','charge','blast','spark','echo','parcel','knock','inver','reprise','drain','hatch',...dispatchFilms,...endings];
 export const isEpilogue=id=>endings.includes(id);
 export const filmHistory=data=>Array.isArray(data)?extras.filter(id=>data.includes(id)):[];
 export function storyInsert(s,id,play=true) {
@@ -222,7 +240,7 @@ export function dispatchPlayer(routeFilm,speak,stopVoice,captionLanguage) {
     label.textContent=subtitles[0].split('  /  ')[0];
     frame();
     video.muted=true;
-    video.src='./assets/story-'+showing+'.mp4';
+    video.src=filmSource(showing);
     if(sound)routeFilm(video);
     video.play()?.catch(()=>{
       if(stamp!==generation)return;
@@ -243,9 +261,10 @@ export function availableFilms(s) {
   const {scene,sawPatrol}=s.film, clips=[];
   if(s.rating==='brutal'&&scene!=='shift') {
     clips.push('ward');
-    if(!['ward','letter','promise'].includes(scene))clips.push('decision');
-    if(!['ward','letter','promise','bag'].includes(scene))clips.push('bank');
-    if(sawPatrol||['home','inver','landing','profession','dealer','pay','end','free'].includes(scene))clips.push('lookout');
+    if(!s.film.peaceful&&!['ward','letter','choice','promise'].includes(scene))clips.push('decision');
+    if(!s.film.peaceful&&!['ward','letter','choice','promise','approach'].includes(scene)&&
+      (scene!=='bag'||s.film.directed))clips.push('bank');
+    if(!s.film.peaceful&&(sawPatrol||['home','inver','landing','profession','dealer','pay','end','free'].includes(scene)))clips.push('lookout');
     clips.push(...filmHistory(s.film.reels));
   }else clips.push(...filmHistory(s.film.reels).filter(id=>neutral.includes(id)));
   if(s.life.showerDay>0)clips.push('shower');
@@ -262,15 +281,17 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   const heading=panel.querySelector('h2');
   const buffer=document.getElementById('film-buffer'),status=buffer.querySelector('span');
   const retry=document.getElementById('film-retry'),leave=document.getElementById('film-resume');
-  let streamError=false,wantsSound=false;
+  const travel=document.getElementById('film-journey');
+  const medal=document.getElementById('film-medal');
+  let streamError=false,wantsSound=false,feed;
   let scene, subtitles, line, watchdog, paused, bedroom, session=0;
   // Only a deliberate skip can leave a film. Short story inserts play to the
   // end, even if the player still has a thumb or the interaction key down.
-  const brief=new Set(['arrival','cancelled','vanish','barred','tracker','airstrip','nordglas','notice','charge','blast','spark','echo','dispatch','backseat','parcel','knock','hatch','drain','warning','lookout','contract','bank']);
+  const brief=new Set(['draw','witness','checkpoint','arrival','cancelled','vanish','barred','tracker','airstrip','nordglas','notice','charge','blast','spark','echo','dispatch','backseat','parcel','knock','hatch','drain','warning','lookout','contract','bank']);
   let protectedFilm=false, replaying=false, returning=false;
   // A location change or gallery replay must not show the destination
   // early. Local inserts can hold the last rendered pose until decode.
-  const localCuts=new Set(['notice','decision','charge','blast','spark','echo','lookout',
+  const localCuts=new Set(['draw','witness','checkpoint','notice','decision','charge','blast','spark','echo','lookout',
     'arrival','parcel','knock','warning','backseat','contract','shower','nordglas','tracker','barred']);
   function awaitPicture(name){
     panel.classList.add('waiting-frame');
@@ -320,6 +341,8 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   function release(natural){
     if(natural!==true)stopVoice();
     panel.hidden=true;
+    feed?.dispose();
+    feed=null;
     panel.classList.remove('waiting-frame','hold-scene');
     dismissBuffer();
     if(bedroom){
@@ -345,6 +368,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   }
   function stalled(failed=false){
     if(!active()||returning||bedroom)return;
+    feed?.pause();
     clearTimeout(watchdog);
     const en=captionLanguage?.()==='en';
     streamError=failed;
@@ -364,10 +388,21 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   }
   function follow() {
     if (!active() || returning || paused || bedroom || document.hidden || streamError || video.readyState<2) return;
-    if(!buffer.hidden){dismissBuffer();holdVoice?.(false);}
+    if(!buffer.hidden){dismissBuffer();holdVoice?.(false);feed?.play();}
     skip.disabled=!skippable();
     // A final WebKit timeupdate can briefly report zero before ended.
     // These clips have no seeking. Never restart the first cue after the cut.
+    const id=panel.dataset.movie;
+    if(id==='skyline'&&Number.isFinite(video.duration)){
+      // Tie the place cards to the film clock. Pausing or rebuffering must
+      // not skip the address, and the first half ends with a full bar.
+      const t=video.currentTime;
+      travel.value=Math.min(1,t/scene[1]);
+      if(t>=scene[1]+.45)travel.hidden=true;
+      const card=t>=1.7&&t<9.7?'title':t>=34&&t<42?'address':'';
+      if(panel.dataset.card!==card)panel.dataset.card=card;
+    }
+    if(leadIn[id]&&video.currentTime<leadIn[id]){watch();return;}
     const second=line===scene[3]||video.currentTime>=scene[1];
     const next=scene[second?3:2];
     if(line!==next) {
@@ -379,7 +414,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
       if(caption.textContent!==display)renderSpeech(caption,display);
       const actor=speakers[panel.dataset.movie]?.[second?1:0]||'Milo';
       const end=second?video.duration:scene[1];
-      speak(line,actor,Number.isFinite(end)?end-video.currentTime:0,continues);
+      if(!line.startsWith('['))speak(line,actor,Number.isFinite(end)?(end-video.currentTime)/video.playbackRate:0,continues,id);
     }
     watch();
   }
@@ -400,6 +435,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   }
   function freeze() {
     paused=true;
+    feed?.pause();
     if(bedroom)bedroom.pause();
     else video.pause();
     clearTimeout(watchdog);
@@ -422,7 +458,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
     line=null;
     dismissBuffer();
     awaitPicture(panel.dataset.movie);
-    renderSpeech(caption,subtitles[1]);
+    renderSpeech(caption,leadIn[panel.dataset.movie]?'':subtitles[1]);
     video.load();
     play(wantsSound);
     panel.focus({preventScroll:true});
@@ -430,11 +466,12 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   video.addEventListener('ended',()=>{if(!bedroom)finish(true);});
   video.addEventListener('error',()=>{if(video.hasAttribute('src'))stalled(true);});
   video.addEventListener('loadeddata',revealPicture);
-  video.addEventListener('playing',()=>{revealPicture();follow();});
+  video.addEventListener('playing',()=>{revealPicture();if(!paused)feed?.play();follow();});
   video.addEventListener('timeupdate',follow);
   document.addEventListener('visibilitychange',()=>{
     if(!active()||returning)return;
     if(document.hidden){
+      feed?.pause();
       if(bedroom)bedroom.pause();
       else video.pause();
       clearTimeout(watchdog);
@@ -455,7 +492,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   },true);
   return {
     active,
-    start(name,sound,replay=false) {
+    start(name,sound,replay=false,rentReady=false) {
       if(name!=='sleep'&&!Object.hasOwn(scenes,name) || active())return;
       session++;
       pause();
@@ -463,6 +500,18 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
       wantsSound=sound;
       replaying=replay;
       panel.dataset.movie=name;
+      delete panel.dataset.card;
+      travel.hidden=name!=='skyline';
+      travel.value=0;
+      medal.hidden=name!=='parcel'||replay||!rentReady;
+      if(name==='warning'||name==='contract')feed=showFeed(panel,speakers[name][0]);
+      const english=captionLanguage?.()==='en';
+      if(name==='skyline'){
+        document.querySelector('#film-address span').textContent=english?'Flat 101':'Wohnung 101';
+        travel.setAttribute('aria-label',english?'Approach to Westkai':'Anflug auf Westkai');
+      }
+      medal.querySelector('b').textContent=english?'Rent money secured':'Genügend Geld gesammelt';
+      medal.querySelector('small').textContent=english?'Achievement':'Erfolg freigeschaltet';
       protectedFilm=brief.has(name)&&!replay;
       skip.hidden=protectedFilm;
       skip.disabled=name!=='sleep';
@@ -483,8 +532,9 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
         heading.lang=caption.lang=text.lang;
         subtitles=text.lines;
         heading.textContent=subtitles[0];
-        renderSpeech(caption,subtitles[1]);
-        video.src='./assets/story-'+name+'.mp4';
+        renderSpeech(caption,leadIn[name]?'':subtitles[1]);
+        video.defaultPlaybackRate=name==='warning'?.59:name==='contract'?.78:1;
+        video.src=filmSource(name);
       }
       play(sound);
       // Avoid granting the next Enter (including a held menu key) to Skip.

@@ -129,7 +129,7 @@ function lesson(s, next, actor, objective, point) {
   if (scene==='return'||(scene==='vault' && next?.alternate)){
     const front=bankSearchLevel(s,false),side=bankSearchLevel(s,true);
     return [(next?(fine?'E · ':'')+'Halle '+ '★'.repeat(front)+'  '+(fine?'X · ':'')+'Gang '+'★'.repeat(side):'Zur Stahltür'),
-      s.film.bloodless?'Haupteingang 2 Sterne · Personalgang vor Ablauf 1, danach 3':'Schüsse oder Knall · Beide Ausgänge 3 Sterne','exit'];
+      s.film.bloodless?'Fahndung · Halle 2 Sterne · Gang vor Ablauf 1, danach 3':'Fahndung · Nach Schüssen oder Knall 3 Sterne an beiden Ausgängen','exit'];
   }
   if (scene==='leave')return [point.label,point.detail+' · Wechsel an der anderen Tür möglich','exit'];
   if (scene==='service')return [point.label,point.detail+' · Am Eingang geht es zurück','exit'];
@@ -156,7 +156,7 @@ function lesson(s, next, actor, objective, point) {
   if (scene === 'dealer' && !s.interior && age < 15) return ['Nachtmarkt', fine ? 'M für die Karte · P für das Taxi' : 'Folge der Route oder ruf über das Handy ein Taxi'];
   if (scene==='pay'&&!deferRentGuide(s)) {
     if(s.film.rentCancelled)return ['Abrechnung lesen',next?use:s.interior===HOME_ID?'Küchentisch · Wohnung 101':'Marktgasse 17 · Keine Zahlung nötig','pay'];
-    if(s.money<180)return ['Noch $'+(180-s.money)+' für die Miete','Verdiene Geld bei Sofia oder unter Missionen'];
+    if(s.money<180)return ['Noch $'+(180-s.money)+' für die Miete',s.film.peaceful?'Zu Sofia oder Handy → Beruf → Einsatz starten':'Verdiene Geld bei Sofia oder unter Missionen'];
     if(s.interior===HOME_ID){
       if(s.unit==='suite:1:1')return ['Miete überweisen',next?use:'Neben dem Handy liegt die Rechnung','pay'];
       return ['Wohnung 101',s.unit==='lobby'?'Rechts am Empfang „Zu mir“ wählen':'Erster Stock · Tür 101'];
@@ -237,7 +237,7 @@ export function updateHints(s, world, next, actor, objective, point, cue, inside
   const indoor=!point&&inside;
   const target = point || indoor || (post?objective:null) || (Number.isFinite(next?.x) ? next : next?.prop) ||
     (!s.interior && next && objective && distance(s,objective) <= 6 ? objective : null);
-  const ready = !post && next && (indoor?next.id===indoor.action:!point || next.id === 'film:' + s.film.scene);
+  const ready = !post && next && (indoor?next.id===indoor.action:!point || next.id===point.action || next.id === 'film:' + s.film.scene);
   const small=innerWidth<610 || innerHeight<520;
   // The thumb button already shows both the takeover action and its count.
   // On short screens the projected car marker could cover that very button.
@@ -257,7 +257,8 @@ export function updateHints(s, world, next, actor, objective, point, cue, inside
     label(marker.lastElementChild, post?'Post · '+objective.name:data.label || data.name || 'Ziel');
     focusPicture(marker.lastElementChild,s,point,ready?next:null,indoor?.icon);
     const entrance=ready&&!s.interior&&!point&&next.id.startsWith('enter-');
-    const height=ready&&next.siteIcon?worldHeight(s)+next.pinHeight:entrance?worldHeight(s)+2.24:
+    const landing=point?.markerOnly&&(point.action==='exit-building'||point.action?.startsWith('visit:'));
+    const height=landing?2.37:ready&&next.siteIcon?worldHeight(s)+next.pinHeight:entrance?worldHeight(s)+2.24:
       post || next?.id.startsWith('claim-') || ['counter','till','letter','dealer'].includes(s.film.scene) ||
       s.film.scene==='hideout'&&point&&!s.film.lostBag ? 2.24 : 1.45;
     const smallPin=!!indoor||!ready && !!point && !guide.hidden && (!tip.hidden||s.film.firstSteps&&small) && !!marker.lastElementChild.firstElementChild;

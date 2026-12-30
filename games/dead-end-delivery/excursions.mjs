@@ -1,4 +1,5 @@
 import { trainAt, trainStops, trainPeriod } from './island.mjs';
+import { marketStalls } from './underpass.mjs';
 import { railDelay, railMotion } from './rail-incident.mjs';
 import { cut } from './moments.mjs';
 import { cabAction, driveTrain, enterCab, leaveTrain } from './transit.mjs';
@@ -290,14 +291,18 @@ export function specialActors(s) {
       add('tob-garage','Tobi','Fahrer',-3.64,.3,1,'phone',1.24);
     }
     if (type === 'night') {
-      add('dealer','Nela','Händlerin',0,3.98,5,'work',Math.PI);
-      add('velvet','Elio','Türsteher',-1.39,-2.48,12,'phone',2.21);
-      add('quartz','Quarz','Sammler',1.92,-2.36,9,'read',-2.09);
+      for(const stall of marketStalls)add(stall.id,stall.name,stall.role,stall.x,stall.z+1.08,stall.variant,'work',Math.PI);
+      add('velvet','Elio','Aufpasser',-2.53,-2.91,12,'phone',2.21);
+      add('quartz','Quarz','Sammler',2.99,-2.36,9,'read',-2.09);
+      add('market-fox','Asche','Kurierin',-4.93,-.72,6,'read',.07);
+      add('market-mole','Motten','Pfandleiher',5.18,-1.66,4,'phone',-1.88);
+      add('market-seal','Silber','Fälscherin',-3.66,-4.46,3,'phone',.74);
       for(const a of actors){
         a.storyActor=a.id==='dealer';
         a.unit='night';
         a.initialPose=a.pose;
-        if(a.id==='velvet')a.personality='wortkarg';
+        if(['velvet','market-mole','market-fog'].includes(a.id))a.personality='wortkarg';
+        if(a.id==='market-brass'||a.id==='market-fog')a.reception=roomLayout(s.interior,s.unit)?.fixtures.find(f=>f.tag===a.id)?.id;
       }
     }
     if (type === 'museum') add('guide','Astrid','Kuratorin',3.8,0,11,'wave',-Math.PI/2);

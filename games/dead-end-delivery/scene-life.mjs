@@ -13,7 +13,8 @@ import { canalDepth, inLicht } from './licht.mjs';
 import { alpineSnow } from './street-art.mjs';
 import { helipad } from './inver.mjs';
 import { maskProgress,carryingTake } from './campaign.mjs';
-import { atWarehouse, holdingDoor, openingDoor } from './warehouse.mjs';
+import { atWarehouse, refuge, gateTravel } from './warehouse.mjs';
+import { shutterPanel } from './chapter-art.mjs';
 import { directFigures, liveReactions, createAccents } from './moment-art.mjs';
 import { currentVoyage, voyageStage } from './voyage.mjs';
 import { castFrustum, createCast, GESTURE_DURATION, priorityFigure } from './cast-art.mjs';
@@ -21,13 +22,16 @@ import { sightDrop } from './focus.mjs';
 import { carriedSupply, supplyGesture } from './inventory.mjs';
 import { createFleetArt } from './fleet-art.mjs';
 import { doorRoutePoint } from './moments.mjs';
+import { crewFigures } from './coop.mjs';
 import { createTransitArt, drivingLine } from './transit-art.mjs';
 import { ghostPose } from './nordring.mjs';
 import { journeyGate } from './journeys.mjs';
 import { bookcase } from './district-life.mjs';
 import { createPopulation } from './population.mjs';
 import {hasSignal} from './crosswalk.mjs';
-import { createTraffic, driverProfile, driverSeat, types, isEmergency, isRider, isVessel, redLight, inverPriority } from './fleet.mjs';
+import { parkourPose } from './parkour.mjs';
+import { wearingHeadset } from './radio.mjs';
+import { riderBailPose, reactToShot, createTraffic, driverProfile, driverSeat, types, isEmergency, isRider, isVessel, redLight, inverPriority } from './fleet.mjs';
 import { worldHeight, roomFor, distance, nearbyProps, clamp } from './habitat.mjs';
 
 const degrees = 180 / Math.PI;
@@ -207,7 +211,7 @@ export function playerFigure(state) {
     footwork:state.footwork, stumble:stumbleMix(state),
     loot:!inCar&&!seat&&!komet&&!state.arrest&&!state.emergency&&carryingTake(state),
     cover:!komet&&(pose==='idle'||pose==='walk'||pose==='run')?state.coverMix||0:0,
-    mask:state.rating==='brutal'&&['bank','vault','service'].includes(state.unit)&&
+    mask:state.rating==='brutal'&&state.film?.scene==='approach'?1:state.rating==='brutal'&&['bank','vault','service'].includes(state.unit)&&
       ['bag','counter','till','fuse','unlocked','vault','return','leave','service'].includes(state.film?.scene)?maskProgress(state):null,
     komet, kometLoad: rescued === 'Mohn' ? 'cat' : rescued ? 'medic' : undefined,
     suit:komet?state.voyage.league?.suit:undefined,
@@ -227,7 +231,9 @@ export function playerFigure(state) {
     emotion: emotion && time - emotion.since < 1.9 ? emotion.name : 'neutral', emotionAge: time - (emotion?.since ?? 0) };
   if(pose==='climb' && state.climb)figure.climbBeat=state.climb.beat;
   if(pose==='dig')figure.digPhase=digBeat(state.jail);
-  if(state.rating==='brutal'&&!state.pizzaTarget&&!state.outfit?.accessory&&state.life?.outfitName!=='custom')figure.outfit={...state.outfit,accessory:1};
+  if(wearingHeadset(state)){
+    if(state.outfit?.accessory!==1)figure.outfit={...state.outfit,accessory:1};
+  }else if(state.outfit?.accessory===1&&state.radio?.headset===false)figure.outfit={...state.outfit,accessory:4};
   if(masked(state))figure.outfit={...state.outfit,top:state.police.disguise.top,accessory:2};
   if((call||hangup)&&pose==='phone'){
     figure.heading=state.film.callHeading??state.heading;
@@ -300,6 +306,8 @@ export function playerFigure(state) {
       figure.supplyPhase = use?.t ?? 0;
     }
   }
+  riderBailPose(state,figure);
+  parkourPose(state,figure);
   return figure;
 }
 
@@ -618,6 +626,10 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
   doorShape.box(0.675, 0.68, 0, 1.14, 1.57, 0.097, 0x47818c, 0.59);
   doorShape.box(1.11, 0.89, 0, 0.083, 0.39, 0.17, 0xffc25b);
   const door = doorShape.render(pc, app, root, 'Hinged entry', material);
+  const depotShape=new Geometry();
+  shutterPanel(depotShape);
+  const depotDoor=depotShape.render(pc,app,outdoors,'Kanalhof · Aussentor',material);
+  depotDoor.setLocalEulerAngles(0,180,0);
   // Use the same moving leaf up close and at a distance. A static leaf
   // baked into the facade would remain visible behind an open door.
   const streetDoors = [door,...Array.from({length:5},()=>door.clone())];
@@ -627,6 +639,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
   let previousDoor = null, doorAngle = 0;
   function updateDoor(state, dt) {
     const room = roomFor(state), event = state.doorAnimation;
+    depotDoor.enabled=false;
     const elapsed = event ? state.time - event.at : 100;
     const swing = (id, target) => {
       doorAngle = previousDoor !== id ? target : doorAngle + (target - doorAngle) * (1 - Math.exp(-13 * dt));
@@ -636,15 +649,13 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     if (room) {
       doorX=Infinity;
       for(let i=1;i<streetDoors.length;i++) streetDoors[i].enabled=false;
-      if (room.noDoor || !room.exit) { door.enabled = false; return; }
+      if (room.noDoor || !room.exit || atWarehouse(state)) { door.enabled = false; return; }
       door.enabled = true;
       door.setLocalPosition(-0.675, 0, -room.d / 2 + 0.11);
-      // Swing the warehouse entrance flush with the wall so the thin edge
-      // cannot bisect the first officer or close through a fallen actor.
-      const breach=holdingDoor(state),after=atWarehouse(state)&&state.warehouseAfter;
-      const open = breach?Number(openingDoor(state)):after?1:
-        Math.max(clamp(1 - elapsed * 1.65, 0, 1), clamp(2.3 - distance(state, room.exit), 0, 1));
-      door.setLocalEulerAngles(0, (breach||after?-168:-85) * swing('in-' + room.id, open), 0);
+      // Inside, let the leaf fold right back to the wall. A right-angle
+      // stop hides the player from a camera looking across the landing.
+      const open=Math.max(clamp(1 - elapsed * 1.65, 0, 1),clamp(2.72-distance(state,room.exit),0,1));
+      door.setLocalEulerAngles(0,-178*swing('in-'+room.id,open),0);
       return;
     }
     const b = elapsed < 0.9 && !event.entering ? buildingFor(event.id) : null;
@@ -653,6 +664,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
       const cx = Math.floor(state.x / BLOCK), cz = Math.floor(state.z / BLOCK);
       const candidates=[];
       for(let i=cx-1;i<=cx+1;i++) for(let j=cz-1;j<=cz+1;j++) for (const house of doorsFor(i, j)) {
+        if(house.civic==='nightMarket')continue;
         const d=distance(state,house.door);
         if (d<52 && state.z-house.door.z<12) candidates.push({house,d});
       }
@@ -669,6 +681,12 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
       const angle=old+(target-old)*(1-Math.exp(-13*dt));
       doorAngles.set(house.id,angle);
       const slide=house.kind==='warehouse',opening=easeInOut(angle);
+      if(house.id===refuge){
+        leaf.enabled=false;
+        depotDoor.enabled=true;
+        depotDoor.setLocalPosition(house.door.x-gateTravel*opening,(house.baseY??0)+.08,house.door.z+.58);
+        continue;
+      }
       leaf.setLocalPosition(house.door.x-.675-(slide?1.42*opening:0),(house.baseY??0)+.08,house.door.z+.67);
       leaf.setLocalEulerAngles(0,slide?0:86*opening,0);
     }
@@ -1037,7 +1055,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
       for (const vehicle of [state.parked, ...state.fleet]) {
         if (distance(vehicle, state) > (quality < 0.7 ? 45 : 80)) continue;
         const own = vehicle === state.parked, moving = own && state.inCar;
-        if (moving && (first || drivingLine(state))) continue;
+        if (moving && ((first && !state.leaning) || drivingLine(state))) continue;
         const id = vehicle.vehicleId ?? 'starter';
         if(id==='starter')starterType=vehicle.rideType;
         const groundY = surfaceHeight(vehicle.x, vehicle.z);
@@ -1053,6 +1071,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
           towing: own && !!state.towId, towed: id === state.towId, braking: moving && state.braking,
           emergency: moving && isEmergency(vehicle.rideType) && state.lights,
           animateWheels: moving, steering: moving ? state.steering : 0, driverOutfit: moving ? state.outfit : null,
+          finish:own&&quality>=1,
           jacket:moving && state.film?.scene==='inver' && !state.film.inver?.bridge,
           bank: moving ? state.bank : 78*fall, tilt: moving ? state.tilt : 0,
           doorSide:own&&transfer?transfer.side:1,
@@ -1095,6 +1114,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     deliverySign(fleet.getMount('starter'),starterType,model);
     let player=takeover;
     showPatients(state,people);
+    for(const actor of people)reactToShot(state,actor);
     if(state.unit==='metro'&&state.metro)figures.push(...metroRiders(state));
     if(takeover)figures.push(takeover);
     const inSurgery=state.emergency?.phase==='surgery'||state.emergency?.phase==='sleep';
@@ -1144,6 +1164,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
     const device=app.graphicsDevice;
     // The rear-facing camera has a different frustum. Keep the nearby cast
     // eligible for the engine's per-camera pass while the mirror is open.
+    figures.push(...crewFigures(state,dt,playerFigure));
     cast.update(figures,state.time,camera,state.mirror?null:castFrustum(lens,device.width/device.height),state.scoped);
     updateDoor(state, dt);
     updateEffects(state,camera);

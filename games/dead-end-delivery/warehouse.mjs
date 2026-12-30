@@ -16,7 +16,19 @@ export const atWarehouse=s=>s.interior===refuge && !s.jail;
 export const holdingDoor=s=>atWarehouse(s)&&['stand','raid'].includes(s.film?.scene);
 const elapsed=s=>s.time-s.film.raid.at;
 const notice=(s,text,speaker='Milo')=>s.events.push({type:'subtitle',text,speaker});
-export const openingDoor=s=>s.film?.scene==='raid'&&!!s.film.raid&&(elapsed(s)>.48||s.film.raid.hits>0);
+export const gateWidth=3.08,gateHeight=2.73,gateTravel=3.34;
+// The clock stops under both films. Only the initial entry moves the leaf.
+// The second officer has an independent clock and never recloses the gate.
+export function shutterProgress(s){
+  if(!atWarehouse(s))return 0;
+  if(s.warehouseAfter||s.film?.scene==='home')return 1;
+  const r=s.film?.raid;
+  if(!r||s.film.scene!=='raid')return 0;
+  if(r.hits)return 1;
+  const t=clip((elapsed(s)-.13)/.695);
+  return t*t*(3-2*t);
+}
+export const openingDoor=s=>shutterProgress(s)>0;
 
 export function loadRaid(data,time) {
   if(!data)return null;
@@ -67,7 +79,7 @@ export function warehouseCast(s) {
   if(s.film.scene!=='raid'||!s.film.raid)return [];
   const {hits}=s.film.raid;
   const actors=squad.slice(0,hits).map((_,i)=>officer(s,i,true));
-  if(hits<2 && elapsed(s)>=.86)actors.push(officer(s,hits,false));
+  if(hits<2 && elapsed(s)>=.86 && shutterProgress(s)===1)actors.push(officer(s,hits,false));
   return actors;
 }
 
@@ -108,7 +120,7 @@ export function respondToShot(s,actor) {
     s.events.push({type:'notification',text:'Für diese Begegnung brauchst du die Pistole.'});
     return true;
   }
-  if(actor.id!=='kanal-'+raid.hits)return true;
+  if(actor.id!=='kanal-'+raid.hits||shutterProgress(s)<1||elapsed(s)<.86)return true;
   raid.drops[raid.hits]=clip((elapsed(s)-.86)/1.84);
   delete raid.shotAt;
   // The next silhouette steps in sooner on an airborne hit. There is still

@@ -23,10 +23,22 @@ export function standing(s){
 export const trusted=s=>trustScore(s)>=60;
 export const wary=s=>trustScore(s)<35;
 
+// Shop prices and player funds use whole dollars. Round the saving once,
+// after any story contribution, and never make a paid item free.
+export function shopDiscount(s){
+  const score=trustScore(s);
+  return score>=80?20:score>=60?10:0;
+}
+export function shopPrice(s,base){
+  return base<=1?base:base-Math.round(base*shopDiscount(s)/100);
+}
+export function savingLabel(base,price){
+  return price<base?' · SC-Rabatt −$'+(base-price)+' (statt $'+base+')':'';
+}
 export function trustBenefit(s){
   const points=trustScore(s);
   if(points<35)return {icon:'heart',next:35,label:'Neue Kontakte sind vorsichtig',benefit:'Offeneres Kennenlernen'};
-  if(points<60)return {icon:'heart',next:60,label:'Du lernst die Leute im Viertel kennen',benefit:'Wasser teilen und Jacke leihen'};
-  if(points<80)return {icon:'water',next:80,label:'Wasser bei Durst und geliehene Jacken',benefit:'Ein Imbiss bei Hunger'};
-  return {icon:'meal',next:100,label:'Imbiss, Wasser und geliehene Jacken',benefit:'Höchster Ruf'};
+  if(points<60)return {icon:'heart',next:60,label:'Du lernst die Leute im Viertel kennen',benefit:'10 % Rabatt, Wasser und Leihjacken'};
+  if(points<80)return {icon:'water',next:80,label:'10 % Rabatt, Wasser bei Durst und Leihjacken',benefit:'20 % Rabatt und ein Imbiss bei Hunger'};
+  return {icon:'meal',next:100,label:'20 % Rabatt, Imbiss, Wasser und Leihjacken',benefit:'Höchster Ruf'};
 }

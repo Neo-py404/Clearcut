@@ -64,6 +64,7 @@ export function restoreProfession(raw,time=Infinity,rating,loadingSave=false){
     mistakes:active?int(raw.mistakes,99):0,best:int(raw?.best,999999),rounds:int(raw?.rounds,9999)};
 }
 function allowed(s,k){
+  if(s.film.peaceful&&s.film.scene==='pay'&&k!=='courier')return false;
   return (s.rating==='brutal'||k==='courier') && ['profession','free','pay','end'].includes(s.film.scene) && !s.jail && !s.arrest && !s.defeat;
 }
 export function join(s,k){
@@ -178,7 +179,7 @@ export const specialBriefs=[...Object.values(oldJobs),...Object.values(storms)];
 
 export const missions={
   courier:[
-    mission('Noch warm','Die erste Schachtel ist für Lu. Fahr damit zum Kanal.',28,take('pizzeria','Margherita abholen'),drop('delivery','Lu die Pizza übergeben')),
+    mission('Noch warm','Hol die Margherita bei mir ab und bring sie Lu am Kanal.',28,take('pizzeria','Margherita abholen'),drop('delivery','Lu die Pizza übergeben')),
     mission('Vier Käse, zwei Türen','Die Werkstatt macht Pause. Teile die Bestellung am Kiosk auf.',38,take('pizzeria','Familienpizza abholen'),time('tea-kiosk','Stücke gleichmässig teilen'),drop('garage','Dem Team servieren')),
     mission('Das fehlende Basilikum','Mein Basilikum ist alle. Frag Ari am letzten Marktstand.',46,take('market','Basilikum holen'),time('pizzeria','Teig schwenken'),drop('cafe','Zur Mittagspause liefern')),
     mission('Schichtwechsel','Die Leitstelle wartet auf sechs Kartons. Bring einen Wagen mit.',55,take('pizzeria','Grossbestellung einladen'),drive('police','Zur Wache fahren'),drop('police','Schichtleiterin beliefern')),

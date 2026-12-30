@@ -22,6 +22,17 @@ export function assignment(index,night=true){
   return {author,title:run?title+' · Schicht '+(run+1):title,subject,answer,place};
 }
 
+// Explain the action at the same place players make the decision. The
+// physical PC and handheld shortcut reference the same active assignment.
+export function signalPurpose(s,assignmentForJob=null){
+  if(assignmentForJob)return {label:'Beruf',reason:'Signal reparieren und den Auftrag fortsetzen'};
+  if(s.film?.scene==='pay'&&!s.film.rentCancelled&&s.money<180)
+    return {label:'Miete',reason:'Noch $'+(180-s.money)+' bis zur Miete. Jede Reparatur bringt Geld.'};
+  if(!s.desk?.cleared&&s.rating==='brutal'&&!s.film?.peaceful&&['home','inver'].includes(s.film?.scene))
+    return {label:'Tipp zur A7',reason:'Schalte die Kamera frei. Kira verrät, was dich erwartet.'};
+  return {label:'Nebenjob',reason:'Netz reparieren und einen Tipp aus der Stadt bekommen'};
+}
+
 export function computerSite(room) {
   if(!room||room.id===SCHOOL_ID)return null;
   if(room.id===HOME_ID && room.unit==='suite:1:1')return room.fixtures.find(f=>f.kind==='table');
@@ -33,7 +44,7 @@ export function computerAction(s,room){
   if(s.jail||s.aiming||s.jumpAge||s.seat||s.defeat||s.arrest||s.inCar||!s.life.unlocked)return null;
   const f=computerSite(room);
   if(!f||Math.hypot(s.x-(f.x+.25),s.z-f.z)>2.23)return null;
-  return {id:'desk',label:'Computer benutzen',detail:'Raster 86 · '+assignment(s.desk?.cleared||0,s.rating==='brutal').title,x:f.x+.25,z:f.z};
+  return {id:'desk',label:'Computer benutzen',detail:'Raster 86 · '+assignment(s.desk?.cleared||0,s.rating==='brutal'&&!s.film?.peaceful).title,x:f.x+.25,z:f.z};
 }
 
 export function computerModel(g){

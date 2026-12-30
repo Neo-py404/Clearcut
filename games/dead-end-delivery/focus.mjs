@@ -87,5 +87,17 @@ export function sightDrop(s){
 export function aimHeight(s,d,base){
   return base+1.61+jumpLift(s)-((.48+s.aimPitch*9)/13.89+sightDrop(s))*(d-.11);
 }
+// Third-person ground targeting uses the broad street cone. When the player
+// looks up at a patrol, zero the sight on a fixed plane downrange. The
+// shoulder camera can retract near a wall, so its slider alone is not a ray.
+// Never use an aircraft position to alter the player's shot.
+export function overheadPitch(s,base,eye,forward){
+  const horizontal=Math.hypot(forward.x,forward.z);
+  if(horizontal<.01||forward.y<=horizontal*.09)return;
+  const range=46;
+  const behind=((s.x-eye.x)*forward.x+(s.z-eye.z)*forward.z)/horizontal;
+  const y=eye.y+(behind+range)*forward.y/horizontal;
+  return ((base+1.61-y)*13.89/(range-.11)-.48)/9;
+}
 export const focusStrength=s=>s.leap?Math.sin(Math.PI*clamp(s.leap.elapsed/focusSpan)):0;
 export const dodgingShot=s=>!!s.leap&&s.jumpY>.69&&s.leap.elapsed<=focusSpan;

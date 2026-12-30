@@ -35,7 +35,7 @@ function arm(c,kind,mode){
 export function openCounter(r,e,kind,scripted,rays){
   const c={id:e.id,side:(r.serial++%2?1:-1),scripted,elapsed:0,
     heading:Math.atan2(e.x-r.x,e.z-r.z),distance:Math.hypot(e.x-r.x,e.z-r.z)};
-  if(r.inver)c.windowScale=1-.19*r.inver.difficulty+.06*Math.min(r.inver.escapes,3);
+  if(r.inver)c.windowScale=1.36-.22*r.inver.difficulty+.08*Math.min(r.inver.escapes,3);
   if(rays)c.salvo={rays,index:0,count:salvoRounds(e),low:e.commander==='Roth'};
   arm(c,kind,r.mode);
   r.reflex=c;

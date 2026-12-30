@@ -5,7 +5,7 @@ import { cellPoster, drainProps } from './underworks-art.mjs';
 import { HOME_ID } from './map.mjs';
 import {computerSite,computerModel} from './desk.mjs';
 import { deskPhone, missedCallPulse } from './premises.mjs';
-import { refuge, lineZ, doorZ } from './warehouse.mjs';
+import { refuge, lineZ, doorZ, gateWidth, gateHeight, gateTravel, shutterProgress } from './warehouse.mjs';
 import { packingTime, charger } from './campaign.mjs';
 import {safePickups} from './moment-shots.mjs';
 const ink=0x172338, gold=0xffb451, mint=0x6be6be, paper=0xffedcb, clay=0xb35448;
@@ -326,6 +326,34 @@ export function environmentDetails(g,room) {
   }
 }
 
+// One continuous slab behind the ribs seals the doorway at every camera
+// height. The outer face uses the same steel, rollers and locking bar.
+export function shutterPanel(g){
+  const w=gateWidth+.16,h=gateHeight+.025,steel=0x23384b;
+  g.box(0,0,0,w,h,.153,steel,.66);
+  for(let i=0;i<13;i++){
+    const y=.066+i*.202;
+    g.box(0,y,.086,w-.16,.177,.057,i===4?0xcb702d:0x366079,.69);
+    g.box(0,y+.154,.118,w-.17,.015,.013,i===4?0xffc55b:0x6892a2);
+  }
+  for(const side of [-1,1]){
+    const x=side*(w/2-.071);
+    g.box(x,0,.093,.139,h,.085,steel);
+    g.box(x,.045,.139,.038,h-.09,.026,0x8aa0a7);
+    for(let i=0;i<5;i++)g.box(x,.186+i*.574,.155,.057,.057,.022,0xbdc7c4);
+    g.box(x,gateHeight-.061,.03,.225,.144,.157,ink);
+  }
+  g.box(0,0,.104,w,.085,.102,ink);
+  g.box(1.057,.827,.141,.294,.722,.055,steel);
+  for(const y of [.912,1.37])g.box(1.057,y,.201,.098,.077,.139,gold);
+  g.box(1.057,.902,.26,.082,.55,.075,gold);
+  // Two pale directional chevrons on the orange belt.
+  for(const x of [-.36,-.075])for(const dy of [-1,1]){
+    g.quad([x,.955,.131],[x+.112,.955,.131],[x+.234,.955+dy*.135,.131],
+      [x+.121,.955+dy*.135,.131],paper);
+  }
+}
+
 export function chapterArt(pc,app,parent,material,Geometry,room) {
   function prop(paint,x,y,z,tag) {
     const g=new Geometry();
@@ -337,7 +365,21 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
   const pcDesk=computerSite(room);
   const laptop=pcDesk&&prop(computerModel,pcDesk.x+.25,pcDesk.h+.004,pcDesk.z,'Raster 86');
   if(room.id===refuge) {
+    const front=-room.d/2;
+    const shutter=prop(shutterPanel,0,0,front+.183,'Kanalhof · Schiebetor');
     prop(g=>{
+      // Recessed service passage and guide rails. The closed wall behind
+      // the threshold also hides the empty world when the gate is open.
+      g.box(0,0,front-1.83,gateWidth+.73,3.16,.19,0x142033);
+      g.floor(0,.012,front-.91,gateWidth+.41,2.02,0x344153);
+      g.floor(0,gateHeight,front-.91,gateWidth+.41,2.02,ink);
+      for(const side of [-1,1]){
+        g.box(side*(gateWidth/2+.078),0,front-.82,.178,2.9,1.87,0x233747);
+        for(let i=0;i<3;i++)g.box(side*(gateWidth/2-.018),0,front-.3-i*.65,.082,2.77,.059,0x475870);
+      }
+      g.box(-1.68,gateHeight+.044,front+.238,6.94,.154,.168,ink);
+      g.box(-1.68,gateHeight+.088,front+.334,6.84,.044,.032,0x93a6a4);
+      g.floor(-1.68,.024,front+.235,6.94,.115,0x485463);
       const wood=0x5e3635,brass=0xe6ac54,trim=0x201b28;
       // Marquetry, green baize, counted notes, ledger, coasters and a brass
       // lamp are a single static mesh, even on the lowest quality profile.
@@ -386,20 +428,24 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
     // Each lamp grazes its own side of the service entrance. Colours only,
     // without a screen flash or another light pass on tablet GPUs.
     const beacons=[-1,1].map(side=>prop(g=>{
-      const edge=side*.83;
-      g.box(edge,.04,0,.055,2.21,.047,0x6dbfff);
-      g.box(side*.42,2.213,0,.841,.04,.044,0x96deff);
+      const edge=side*(gateWidth/2-.044);
+      g.box(edge,.04,0,.055,gateHeight-.082,.047,0x6dbfff);
+      g.box(side*gateWidth/4,gateHeight-.048,0,gateWidth/2,.04,.044,0x96deff);
       g.quad([side*.25,.018,.26],[side*.8,.018,.26],
         [side*2.52,.018,1.84],[side*.75,.018,1.84],0x517daa,0x454d71);
       for(let j=-1;j<=1;j++) {
+        // The shutter parks over the left window during the breach.
+        if(side<0)continue;
         const x=side*4.22+j*.965;
         g.quad([x-.45,1.55,0],[x+.45,1.55,0],
           [x+.45,2.2,0],[x-.45,2.2,0],0x3579cb,0x508eac);
       }
     },0,0,doorZ-.515,'Light through the frame'));
     return s=>{
+      const progress=shutterProgress(s);
+      shutter.setLocalPosition(-gateTravel*progress,0,front+.183);
       mark.enabled=s.film.scene==='stand'||s.film.scene==='raid'&&!s.life.ammo;
-      const active=s.film.scene==='raid', phase=s.time%1.73;
+      const active=s.film.scene==='raid'&&progress>.36, phase=s.time%1.73;
       beacons[0].enabled=active&&(s.stillCuts||phase<.61);
       beacons[1].enabled=active&&(s.stillCuts||phase>.7&&phase<1.31);
     };
@@ -733,10 +779,10 @@ export function chapterArt(pc,app,parent,material,Geometry,room) {
         const stage=s.film.scene;
         charging.enabled=!!s.film.firstSteps;
         if(charging.enabled)charging.setLocalEulerAngles(26,5,Math.sin(s.time*16)*3);
-        pack.enabled=stage==='ward'||stage==='letter'||stage==='promise';
+        pack.enabled=stage==='ward'||stage==='letter'||stage==='choice'||stage==='promise';
         note.enabled=pack.enabled||stage==='pay'||stage==='end';
         if(laptop)laptop.enabled=!note.enabled;
-        phone.enabled=note.enabled&&!s.film.firstSteps&&!s.handsetOpen&&!(stage==='ward'&&s.film.talking)&&
+        phone.enabled=note.enabled&&(!s.film.directed||stage==='pay'||stage==='end')&&!s.film.firstSteps&&!s.handsetOpen&&!(stage==='ward'&&s.film.talking)&&
           !(s.moment?.shot.id==='farewell'&&s.time-s.moment.at<s.moment.shot.seconds);
         if(phone.enabled)phone.setLocalEulerAngles(0,-12+(missedCallPulse(s)?3*Math.sin(s.time*51):0),0);
       }

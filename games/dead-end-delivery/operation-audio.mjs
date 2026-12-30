@@ -4,6 +4,7 @@ import {createScore} from './score.mjs';
 import {focusStrength} from './focus.mjs';
 import {inverFlight} from './operation-camera.mjs';
 import {tunnel} from './operation-route.mjs';
+import {createRadio} from './radio.mjs';
 
 const range=(x,a,b)=>Math.min(b,Math.max(a,x));
 const themes={inver:'viaduct',posten:'lockstep',werft:'dockyard',linie:'current',express:'viaduct',dach:'downdraft',zentrale:'switchboard'};
@@ -18,14 +19,18 @@ function at(r,point){
 export function createOperationMix(sound,profile){
   let stage,score,records,index=0,warning=-5,nearMiss=-3,lastReport=-9;
   const radio=profile?.radio;
+  const tuner=createRadio(globalThis,sound.radioOutput);
+  let tuned=false;
   const fight={film:{scene:'raid'},radio},wrap={film:{scene:'landing'},radio},loss={defeat:true,radio};
   function pause(){
+    if(tuned){tuner.pause();tuned=false;}
     if(!stage)return;
     score.stop();stage.dialogue(false,false);stage.stop();
     records?.pause();
     stage=null;score=null;
   }
   function update(r,events,speaking=false){
+    for(const event of events)if(event.type==='horn')sound.play('horn',profile?.parked?.horn||0);
     const output=sound.radioOutput();
     if(stage&&output?.stage!==stage)pause();
     if(!output)return;
@@ -44,7 +49,15 @@ export function createOperationMix(sound,profile){
     const pitch=1-.39*slow;
     const id=r.site.id;
     const cue=r.phase==='won'?'home':r.phase==='lost'?'lost':r.leap||r.reflex?'hangtime':r.health<23?'pursuit':themes[id];
-    const soundtrack=(id==='inver'||radio?.music?.mode==='tape') && records?.update(r.phase==='won'?wrap:r.phase==='lost'?loss:fight,
+    const onAir=!!(r.drive&&!r.drive.stopped&&radio?.station);
+    if(onAir!==tuned){
+      if(onAir)records?.pause();else tuner.pause();
+      tuned=onAir;
+    }
+    // The shared station plays while the city programme and its timed
+    // questions remain paused. Never start a second music bed over it.
+    if(onAir)tuner.update(profile,0,{sound:true},true);
+    const soundtrack=onAir||(id==='inver'||radio?.music?.mode==='tape') && records?.update(r.phase==='won'?wrap:r.phase==='lost'?loss:fight,
       r.phase==='lost'?'lost':'alarm',slow);
     score.update(soundtrack?null:cue);
     stage.dialogue(speaking,false);
@@ -94,6 +107,7 @@ export function createOperationMix(sound,profile){
       const w=at(r,e.e||e.from||('x' in e?e:null));
       const v=index++%3;
       switch(e.type){
+        case 'equip':play('cloth1',.36,-.27,.94);play('bolt',.45,0,1,.17);break;
         case 'breath':play('swell',.28,-.21,.59);play('wince'+v,.32,0,.74,.12);break;
         case 'checkpoint':play('panel',.23,.15,1.06);play('switch',.18,-.12,1.41,.16);break;
         case 'wire':play('switch',.31,w.pan);play('panel',.27,-w.pan,e.id==='blue'?.92:1.47,.08);break;

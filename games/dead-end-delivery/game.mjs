@@ -1,12 +1,15 @@
+import { createParkUI } from './park-ui.mjs';
+import { createCoop } from './coop.mjs';
 import { beltItem, quickKeys } from './quick-slots.mjs';
 import { injuryHint } from './injuries.mjs';
 import { createGameSession, bindStudyReturn } from '../shared/session.mjs';
 import { diveHud, isSubmerged, tapDive } from './dive.mjs';
-import { worldChooser, worldName, difficultyOf } from './world-slots.mjs';
+import { worldChooser, worldName, difficultyOf, preferredWorld, recentKey } from './world-slots.mjs';
 import { createTitleShow } from './title-show.mjs';
 import { createGameVoice } from './voice-player.mjs';
 import { connectStick } from '../shared/touch-stick.mjs';
 import { footAxes, scaleFootStick, walkInView, wrapView } from './on-foot.mjs';
+import { showFeed } from './caller-feed.mjs';
 import { storyPlayer, storyInsert, dispatchPlayer, isEpilogue } from './story-player.mjs';
 import { cuffTiming, slipCuffs } from './arrest.mjs';
 import { configureCuts, interruptCut, framing } from './moments.mjs';
@@ -20,7 +23,8 @@ import { localDistrict } from './outskirts.mjs';
 import { drawDistrictMap, navigationRoute } from './district-map.mjs';
 import { nearbyPerson, canTalkTo, pickUpCash } from './street.mjs';
 import { createDialogue } from './dialogue.mjs';
-import { createGameState, updateGame, interact, getInteraction, getObjective, serializeGame, drainEvents, localStop, refreshCast, availableActions,landFromInver } from './simulation.mjs';
+import { rentChoice } from './opening-choice.mjs';
+import { decideRent, createGameState, updateGame, interact, getInteraction, getObjective, serializeGame, drainEvents, localStop, refreshCast, availableActions,landFromInver } from './simulation.mjs';
 import {atInver,inverMilestones,motorwayEntry} from './inver.mjs';
 import { distance, timeLabel, clamp, roomFor } from './habitat.mjs';
 import {beachName} from './strand.mjs';
@@ -32,8 +36,8 @@ import { mountDuel } from './duel.mjs';
 import { settleStreetDuel } from './street-duels.mjs';
 import { chamber, magazines, roundsLeft } from './rounds.mjs';
 import {metroHud} from './metro-ui.mjs';
-import { fireWeapon, firearm, arm, lowerWeapon, gearNames, readyToAim, reloadTime } from './equipment.mjs';
-import { roadVehicle, canLean, enterWindow, leaveWindow, leaning, vehicleIntegrity } from './vehicle-sight.mjs';
+import { fireWeapon, firearm, shotActors, arm, lowerWeapon, gearNames, readyToAim, reloadTime } from './equipment.mjs';
+import { roadVehicle, canLean, enterWindow, leaveWindow, panWindow, leaning, vehicleIntegrity } from './vehicle-sight.mjs';
 import { displayTarget, drivingWaypoint, paintFuelGuide, useFuelGuide } from './road-view.mjs';
 import { stuntLabel } from './handling.mjs';
 import { venueFor } from './venues.mjs';
@@ -45,7 +49,7 @@ import { terrainHeight } from './island.mjs';
 import { canLaunch, launch } from './tether.mjs';
 import { createEffects } from './audio.mjs';
 import { mixDefaults, mixValue } from './sound-stage.mjs';
-import { createRadio } from './radio.mjs';
+import { createRadio,toggleCarRadio } from './radio.mjs';
 import { decorate, icon } from './ui-art.mjs';
 import { ALBUM_KEY, loadAlbum, photoStop, savePicture, snapshot, stamp } from './city-pass.mjs';
 import { finishPhoto } from './walks.mjs';
@@ -53,6 +57,7 @@ import { createFrameReport, createDeliveryMeter, frameProfile, loadReports, repo
 import { filmPoint, filmCue, inOpening, newCampaign, equipItem, tellerReply, scenes as storyChapters } from './campaign.mjs';
 import { myRoom,sites,streetExit } from './premises.mjs';
 import { updateHints, inputHint, toggleHint, paintTravel } from './handset.mjs';
+import { paintParkour } from './parkour.mjs';
 import {contractRoom,focusPicture,paintWorkTrail,paintWorkReceipt} from './shift-guide.mjs';
 import {workIcon} from './shift-art.mjs';
 import { nearbyGames } from './side-games.mjs';
@@ -156,7 +161,7 @@ const pressed = new Set(), hold = new Set(), input = { moveX: 0, moveY: 0 };
 let gunPointer=null;
 const keyBindings = { w: 'forward', arrowup: 'forward', s: 'backward', arrowdown: 'backward',
   a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right', shift: 'sprint', i: 'up', k: 'down' };
-let app, world, phone, dialogue, vaultUI, updateCityUI;
+let app, world, phone, coop, dialogue, vaultUI, updateCityUI;
 let resize = () => {};
 let elapsed = 0, messageEnds = 0, toastEnds = 0, receiptEnds = 0, lastHud = 0, lastSave = 0, lastRadar = -1;
 const followUpLines = [];
@@ -195,7 +200,9 @@ function readLine(text,actor,options={}){
   }
   return playback;
 }
-const filmLine=owner=>(text,actor,seconds,continueLine)=>readLine(text,actor,{seconds,continueLine,owner});
+const filmLine=owner=>(text,actor,seconds,continueLine,shot)=>readLine(text,actor,{
+  seconds,continueLine,owner,...(shot==='warning'?{tempo:prefs.speechTempo*.91}:{})
+});
 const captionLanguage=()=>prefs.captionLanguage;
 let landingDelay = 0;
 function returnToScene(id, natural) {
@@ -221,7 +228,10 @@ const cutaway=dispatchPlayer(sound.routeFilm,filmLine('cutaway'),()=>voice.stop(
 let speakerActor,callPortrait;
 function syncLips(){
   if(callPortrait){
-    if(elapsed>=messageEnds||!callPortrait.face.isConnected)callPortrait=null;
+    if(elapsed>=messageEnds||!callPortrait.face.isConnected){
+      callPortrait.feed?.dispose();
+      callPortrait=null;
+    }
     else if(!callPortrait.face.parentElement.hidden && elapsed>=callPortrait.next){
       const t=elapsed-callPortrait.since;
       const level=voice.speaking?voice.level():!prefs.voice&&t<4.8?.34+.32*Math.sin(23*t):0;
@@ -235,14 +245,38 @@ function syncLips(){
   speakerActor=actor;
   if(actor)actor.speechLevel=voice.level();
 }
-function running() { return !ops && entered && !graphicsLost && !menu.open && !quickDialog.open && !document.hidden && !movie.active(); }
+const choiceDialog=byId('rent-choice');
+const openRentChoice=rentChoice(choiceDialog,path=>{
+  if(!decideRent(state,path))return;
+  choiceDialog.close();
+  clearInput();
+  sound.play('select');
+  lookOffset=pitch=0;
+  world.setView(0,0,prefs.zoom);
+  done();
+  resume();
+});
+function running() { return !choiceDialog.open && !ops && entered && !graphicsLost && !menu.open && !quickDialog.open && !document.hidden && !movie.active(); }
 function showScene() {
-  if(!state.storyClip || !running())return false;
+  if(!running())return false;
+  if(!state.storyClip){
+    if(state.film.scene!=='choice')return false;
+    if(document.pointerLockElement)document.exitPointerLock();
+    pause();
+    messageEnds=0;
+    byId('subtitle').hidden=true;
+    openRentChoice();
+    return true;
+  }
   const clip=state.storyClip;
   delete state.storyClip;
   if(state.nextStoryClip){
     state.storyClip=state.nextStoryClip;
     delete state.nextStoryClip;
+  }
+  if(clip==='decision'||clip==='bank'||clip==='draw'){
+    lookOffset=pitch=0;
+    world.setView(0,0,prefs.zoom);
   }
   if(clip==='knock' && state.film.scene==='raid'){
     // takePosition has already lined up Milo with the doorway.
@@ -256,7 +290,7 @@ function showScene() {
   save();
   report.pause();
   landingDelay = clip==='inver' ? .5 : 0;
-  movie.start(clip,prefs.sound);
+  movie.start(clip,prefs.sound,false,state.film.entrusted>=180);
   return true;
 }
 function setText(element, text) {
@@ -281,7 +315,15 @@ function save(retry = false) {
   // could not be read at launch. Only an explicit retry may replace it.
   if (saveFailed && retry !== true) return false;
   const ok = (!unreadableSlot || retry === true) && session.save();
-  if (ok) unreadableSlot = false;
+  if (ok) {
+    unreadableSlot=false;
+    if(rememberedSlot!==key&&slots.value!=='archive'){
+      try{
+        localStorage.setItem(recentKey(slotMode),slots.value);
+        rememberedSlot=key;
+      }catch{ /* A full preferences store does not invalidate a world save. */ }
+    }
+  }
   if (!ok && !saveFailed) say({ type: 'notification', text: 'Speichern pausiert · Sichere deinen Stand unter Handy → Speichern als Datei.' });
   saveFailed = !ok;
   return ok;
@@ -307,6 +349,7 @@ function restore(imported = null) {
     next.rating = state.rating;
     next.stars=Math.min(next.stars,maxStars(next));
     if (!saveFailed) localStorage.setItem(key, JSON.stringify(serializeGame(next)));
+    coop?.leave();
     for (const k of Object.keys(state)) delete state[k];
     Object.assign(state, next);
     configureCuts(state,prefs.cuts,matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -463,9 +506,7 @@ const quickSettings=createSettings({prefs,defaults,apply:applySettings,pause,res
   report,reports,startQuickTest(){if(menu.open)phone.close();startReport(true);},
   entered:()=>entered,readout:()=>({width:canvas.width,height:canvas.height,backend:renderLabel})});
 if(params.get('mode')==='friendly')document.querySelector('[name=rating][value=friendly]').checked=true;
-// Old city bookmarks now select the regular fourth story without bypassing the prologue.
-const requestedSlot = params.get('slot') || (params.get('stadt') === 'lichtbrueck' ? '4' : '1');
-if (/^[1-4]$/.test(requestedSlot)) slots.value = requestedSlot;
+let slotMode,rememberedSlot;
 const startLabel = () => hasSave ? 'Weiterspielen' : 'Spielen';
 function slotKey(night, number) {
   const prefix = baseKey + (night ? '-afterdark' : '');
@@ -502,11 +543,16 @@ function selectSlot(force=false) {
   startup.classList.toggle('afterdark', night);
   setText(byId('rating-detail'), night ? 'Mietschulden & Banküberfall · sichtbares Blut' : 'Pizzaschicht bei Sofia · Treffer ohne Blut');
   listSlots(night);
+  if(slotMode!==night){
+    slotMode=night;
+    slots.value=preferredWorld(params,night,slotKey,k=>localStorage.getItem(k));
+  }
   const selected = slotKey(night, slots.value);
   if (selected === key && force!==true) return;
   key = selected;
   backupKey = key + '-manual';
   session = createGameSession(key, restoreOrStart, serializeGame, () => state);
+  coop?.leave();
   for (const k of Object.keys(state)) delete state[k];
   Object.assign(state, session.state);
   titleShow.choose(night,state.film);
@@ -544,6 +590,7 @@ worldChooser({opener:newWorld,dialog:worldDialog,slots,slotKey,scenes:storyChapt
 function presentLine(event) {
   const target = byId('subtitle');
   dialogue?.speaker(event);
+  callPortrait?.feed?.dispose();
   renderSpeech(target,event.text,event.speaker ? event.speaker + ' · ' : '');
   callPortrait=null;
   if(event.caller==='tobi'){
@@ -552,8 +599,11 @@ function presentLine(event) {
     face.setAttribute('aria-hidden','true');
     target.prepend(face);
     const draw=portrait(face,1,event.caller);
-    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
-      callPortrait={face,draw,since:elapsed,next:elapsed};
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      const feed=showFeed(target,'Tobi');
+      callPortrait={face,draw,feed,since:elapsed,next:elapsed};
+      feed.play();
+    }
   }
   target.hidden = false;
   messageEnds = elapsed + Math.max(4, event.text.length / 13);
@@ -726,7 +776,7 @@ function action(requested) {
         selected.id.startsWith('activity:') && ['portrait', 'voices', 'steam', 'birds'].includes(subject) &&
         /Foto|fotografieren|Auslöser|aufnehmen/.test(selected.label)) takePhoto();
     const transition = wasInside !== state.interior || wasInCar !== state.inCar || state.unit !== oldUnit;
-    if(selected.id==='metro:alight'||selected.id==='metro:choose'){
+    if(selected.id==='metro:alight'||selected.id==='metro:choose'||selected.id==='metro:board'){
       resetStick();
       walkTo=null;
       lookOffset=-viewOffset();
@@ -819,7 +869,7 @@ function switchCamera() {
   sound.play('select');
 }
 function currentObjective() {
-  if(state.swing?.course||state.crossing||state.downhill)return getObjective(state);
+  if(state.film.scene==='approach'||state.film.directed&&!state.film.arrived&&['evade','hideout'].includes(state.film.scene)||state.swing?.course||state.crossing||state.downhill)return getObjective(state);
   return (state.trialIndex === null ? drivingWaypoint(state) : null) || getObjective(state);
 }
 function updateNavigation(next) {
@@ -868,9 +918,10 @@ function updateNavigation(next) {
   }
   if (prefs.radar && !room && elapsed - lastRadar >= 0.22) {
     lastRadar = elapsed;
-    drawDistrictMap(byId('mini'), state, goal, { compact: true, route: getObjective(state) });
+    drawDistrictMap(byId('mini'), state, goal, { compact: true, route: getObjective(state),crew:coop?.positions() });
   }
   show('travel', state.inCar);
+  paintParkour(state,byId('travel'),touchMode,prefs.uiLanguage==='en');
   paintFuelGuide(state,byId('fuel-guide'),prefs.uiLanguage==='en');
   stick.classList.toggle('pull-out',!!(state.inCar&&state.westMerge&&Math.abs(state.speed)<1.5));
   if (state.inCar) {
@@ -1021,7 +1072,11 @@ function statusOverlays() {
   }
   lastNeed=warn?need:'';
   const guard=custodyProgress(state);
-  undergroundHud(state,guard,name=>sound.play(name));
+  undergroundHud(state,guard,name=>sound.play(name),()=>{
+    if(!running()||world.insertActive||state.storyClip||state.film.talking)return false;
+    phone.open('inventory',byId('sewer-plan'),'sewerPlan');
+    return menu.open;
+  });
   show('cell-watch',!!(guard?.guardClock||guard?.hint));
   if(guard?.guardClock||guard?.hint) {
     const box=byId('cell-watch');
@@ -1146,6 +1201,7 @@ function refreshHud() {
   show('stop-options',folded);
   const next=folded?null:offer;
   const inside=updateNavigation(next);
+  coop?.paint(locked||state.inCar||state.jail||state.arrest||state.defeat||state.police.interview||state.parkRound||state.downhill);
   alternate.hidden = !next?.alternate;
   alternate.disabled=!!next?.alternate?.disabled;
   show('action-list',!!next?.more?.length);
@@ -1205,15 +1261,16 @@ function refreshHud() {
   show('up', seaControls || !!rig || driving && isAir(state.rideType));
   show('down', seaControls || !!rig || driving && isAir(state.rideType));
   show('brake', driving||!!state.swing?.free||!!state.downhill);
-  show('jump', state.unit!=='metro' && !riding && !driving && !rig && !state.busRide && !state.onTrain && !state.climb && !state.swimming && !state.seat);
+  show('jump', canBail()||state.unit!=='metro' && !riding && !driving && !rig && !state.busRide && !state.onTrain && !state.climb && !state.swimming && !state.seat);
   const loaded=focusReady(state);
   byId('jump').classList.toggle('focus-ready',!!loaded);
-  byId('jump').setAttribute('aria-label',loaded?'Zeitlupensprung':'Springen');
+  byId('jump').setAttribute('aria-label',canBail()?'Abspringen und abrollen':loaded?'Zeitlupensprung':'Springen');
   show('sprint', !riding && !driving && !state.busRide && !state.onTrain && !state.climb && !state.seat);
   const tools=roadVehicle(state)&&!locked&&!riding&&!state.police.interview;
   byId('hud').classList.toggle('at-wheel',!!tools);
   show('road-tools',tools);
-  show('mirror-toggle',tools);
+  show('mirror-toggle',tools&&!state.leaning);
+  show('window-side',tools&&state.leaning);
   show('lean-toggle',tools&&canLean(state));
   setPressed('mirror-toggle',!!state.mirror);
   setPressed('lean-toggle',!!state.leaning);
@@ -1242,6 +1299,9 @@ function refreshHud() {
   show('shoot',exposed&&(state.aiming||gun));
   show('lights', driving && !isRider(state.rideType));
   show('horn', driving && state.rideType !== 'skate');
+  const hasRadio=driving&&!isRider(state.rideType)&&!isVessel(state.rideType)&&!isAir(state.rideType)&&!state.leaning;
+  show('car-radio',hasRadio);
+  if(hasRadio)setPressed('car-radio',!!state.radio.station);
   setPressed('lights', state.lights);
   setPressed('sprint', sprint);
   setPressed('equip', state.aiming);
@@ -1362,12 +1422,14 @@ function holdControl(id) {
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, () => hold.delete(id));
 }
+function canBail(){return state.inCar&&!state.downhill&&(state.rideType==='bike'||state.rideType==='motorcycle');}
 function jump() {
   if(state.skateSession && state.jumpAge){
     if(boardTrick(state))sound.play('jump');
     return;
   }
-  if (state.wheelUntil>state.time || state.inCar || state.jumpAge || state.swimming || state.climb || state.downhill) return;
+  if (state.wheelUntil>state.time || state.inCar&&!canBail() ||
+    state.jumpAge&&!state.jumpGround?.run?.wall || state.swimming || state.climb || state.downhill) return;
   jumpQueued = true;
   sound.play('jump');
 }
@@ -1380,6 +1442,7 @@ function toggleWindow(){
     if(!canLean(state))return;
     interruptCut(state,true);
     if(!enterWindow(state,lookOffset))return;
+    lookOffset=state.windowYaw;
     dialogue.clear();
     state.aimPitch=pitch;
     sound.play('strap');
@@ -1389,6 +1452,12 @@ function toggleWindow(){
 }
 function toggleMirror(){
   if(!running()||!roadVehicle(state)||lockedView())return;
+  if(state.leaning){
+    lookOffset=panWindow(state,0,true);
+    world.setView(lookOffset,pitch,prefs.zoom);
+    sound.play('strap');
+    return;
+  }
   state.mirror=!state.mirror;
   sound.play('select');
   refreshHud();
@@ -1467,7 +1536,7 @@ function fire(automatic=false) {
     dialogue.clear();
     // Resolve against the same visible reticle as the preceding frame.
     // Changing to the narrower first-person cone early could lose the lock.
-    state.aimPitch=cameraMode==='first'||state.scoped||state.leap||state.leaning?pitch:undefined;
+    state.aimPitch=cameraMode==='first'||state.scoped||state.leap||state.leaning?pitch:world.airSight(state);
   }
   if (fireWeapon(state, world.people, world.ambient)) {
     if(gun&&!state.leap&&!state.inCar&&cameraMode!=='first')enterSight();
@@ -1488,6 +1557,16 @@ function honk() {
     say({ type: 'notification', text: state.rideType === 'bike' ? 'Klingeling!' : 'Hup, hup!' });
   }
 }
+function carRadio(){
+  if(byId('car-radio').hidden)return;
+  const preset=toggleCarRadio(state);
+  if(preset===undefined)return;
+  setPressed('car-radio',!!preset);
+  const audible=broadcast.configure(state,prefs);
+  if(audible)sound.play('tuned');
+  const title=preset?preset.frequency.toFixed(1)+' FM · '+preset.name+(audible?'':' · Stumm'):'Autoradio aus';
+  say({type:'notification',text:title});
+}
 function headlights() {
   if (byId('lights').hidden) return;
   state.lights = !state.lights;
@@ -1496,6 +1575,7 @@ function headlights() {
 }
 
 control('interact', () => action());
+control('crew-target',()=>coop?.deliver());
 control('file-pulse',()=>action('cell:file'));
 control('break-free',attemptEscape);
 function fightOfficer(){
@@ -1598,10 +1678,12 @@ control('sidegames', () => {
 });
 control('nearby', () => phone.open(byId('nearby').dataset.page, byId('nearby')));
 control('horn', honk);
+control('car-radio',carRadio);
 control('lights', headlights);
 control('equip', aim);
 control('scope', scope);
 control('mirror-toggle',toggleMirror);
+control('window-side',toggleMirror);
 control('fuel-guide',()=>{
   if(!useFuelGuide(state))say({type:'notification',text:'Halte zum Tanken an und prüfe dein Guthaben.'});
   else {sound.play('select');done();}
@@ -1825,8 +1907,7 @@ function dragAim(event){
   if (!state.onTrain && !state.busRide && !state.inCar && (state.aiming || cameraMode === 'first' && !state.seat)) {
     state.heading -= dx;
   } else {
-    lookOffset = Math.atan2(Math.sin(lookOffset - dx), Math.cos(lookOffset - dx));
-    if(state.leaning)state.windowYaw=lookOffset;
+    lookOffset = state.leaning ? panWindow(state,-dx) : Math.atan2(Math.sin(lookOffset - dx), Math.cos(lookOffset - dx));
   }
   world.setView(lookOffset, pitch, prefs.zoom);
 }
@@ -1840,7 +1921,7 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.
 });
 const shortcuts = { m: 'map', j: 'missions', p: 'phone', b: 'inventory', t: 'bus', n:'voyage' };
 window.addEventListener('keydown', event => {
-  if(ops||quickDialog.open)return;
+  if(ops||quickDialog.open||choiceDialog.open)return;
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   if(event.key==='F2'&&!event.repeat&&!worldDialog.open&&!graphicsLost&&(!entered||running())){
     event.preventDefault();
@@ -1907,7 +1988,7 @@ window.addEventListener('keydown', event => {
     event.preventDefault();
     if(event.repeat&&!pressed.has(k))return;
     pressed.add(k);
-    if (k === ' ' && !event.repeat && !state.inCar) jump();
+    if (k === ' ' && !event.repeat && (!state.inCar||canBail())) jump();
     return;
   }
   if (event.repeat) return;
@@ -1928,6 +2009,7 @@ window.addEventListener('keydown', event => {
     fire(pressed.has('r'));
   }
   else if (k === 'h') honk();
+  else if (k === '5') carRadio();
   else if (k === 'l') headlights();
   else if (k === 'escape') {
     if(document.pointerLockElement===canvas){document.exitPointerLock();return;}
@@ -2042,6 +2124,7 @@ window.addEventListener('pagehide', exit);
 window.addEventListener('pageshow', e => { if (e.persisted) resume(); });
 bindStudyReturn(byId('study-return'), exit);
 bindStudyReturn(byId('quick-return'), exit);
+bindStudyReturn(byId('rent-return'), exit);
 bindStudyReturn(document.querySelector('.dialog-return'), exit);
 
 function beginPlay(prepared=false) {
@@ -2257,8 +2340,8 @@ function playFrame(dt) {
   }
   show('reticle', state.aiming&&!world.insertActive);
   if (state.aiming) {
-    state.aimPitch=cameraMode==='first'||state.scoped||inFlight||state.leaning?pitch:undefined;
-    const target = firearm(state.life.item) ? aimTarget(state, world.people, world.ambient) : null;
+    state.aimPitch=cameraMode==='first'||state.scoped||inFlight||state.leaning?pitch:world.airSight(state);
+    const target = firearm(state.life.item) ? aimTarget(state, shotActors(state, world.people, world.ambient), world.ambient) : null;
     if(inFlight)updateAirClock(target);
     if (target !== armedFocus) {
       armedFocus = target;
@@ -2434,9 +2517,9 @@ async function initialise() {
           save();
         },
         seatFilm:(enabled,soundOn)=>{
-          storyInsert(state,'backseat',false);
+          storyInsert(state,'checkpoint',false);
           save();
-          if(enabled)movie.start('backseat',soundOn);
+          if(enabled)movie.start('checkpoint',soundOn);
         },
         checkpoint:n=>{
           const road=state.film.inver;
@@ -2460,7 +2543,8 @@ async function initialise() {
       console.error(error);
     }
   };
-  phone = createPhone({ state, world, prefs, radio:broadcast, save, done, say, refresh: refreshHud, applySettings, pause, resume, handset,
+  coop = createCoop({state,save,say,world});
+  phone = createPhone({ state, world, coop, prefs, radio:broadcast, save, done, say, refresh: refreshHud, applySettings, pause, resume, handset,
     deviceSettings:quickSettings.open,
     openOperation,
     chooseAction:action,effect:(cue,variant)=>{
@@ -2484,7 +2568,9 @@ async function initialise() {
   vaultUI=createVaultUI({state,save,refresh:refreshHud,done,
     speak:(text,actor,person)=>readLine(text,actor,{person,owner:'vault'}),stopVoice:()=>voice.stop('vault'),
     voiceLevel:()=>voice.person==='landlord'?voice.level():0});
-  updateCityUI=createCityUI({state,phone,done,sound,bindAction});
+  const updateCity=createCityUI({state,phone,done,sound,bindAction});
+  const updatePark=createParkUI({state,done,sound,bindAction});
+  updateCityUI=()=>{updateCity();updatePark();};
   resize = () => {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;

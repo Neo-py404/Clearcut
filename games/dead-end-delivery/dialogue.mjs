@@ -1,4 +1,5 @@
 import {renderSpeech} from './speech-text.mjs';
+import {marketStalls} from './underpass.mjs';
 import {workIcon} from './shift-art.mjs';
 import {contactPicture} from './city-symbols.mjs';
 import {coatAction, takeCoat} from './pursuit.mjs';
@@ -52,15 +53,15 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
   const reply=get('speech-line'), name=get('speech-name'), job=get('speech-role');
   const local=get('local-use');
   const captions=get('subtitle');
-  const bubbles=createBubbles(s,world,get('hud'));
   talk.prepend(workIcon('talk'));
   talk.setAttribute('aria-keyshortcuts','F');
   const touchAreas=[get('interact')?.closest?.('.interaction-group'),get('sidegames')?.closest?.('.extra-actions'),
     get('belt'),get('jump')?.closest?.('.round-actions'),get('sprint'),get('joystick'),
     captions,get('incoming')].filter(Boolean);
-  const guide=get('lesson');
-  const overhead=[guide,get('study-return'),get('radar'),get('objective')?.parentElement,
+  const guide=get('lesson'),navigation=get('objective')?.parentElement;
+  const overhead=[guide,get('study-return'),get('radar'),navigation,
     get('camera-mode')?.parentElement,get('health')?.parentElement].filter(Boolean);
+  const bubbles=createBubbles(s,world,get('hud'),[...overhead,...touchAreas],jobForPerson);
   let partner=null, status='', key='', ending=0, first=true;
   let framed, framedRight, anchor, challenge, joined;
   const quickRow=get('sidegames')?.closest('.extra-actions');
@@ -294,6 +295,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
         return;
       }
       const option=roleAction(a,s);
+      const stall=s.unit==='night'&&marketStalls.find(item=>item.id===a.id);
       if (a.stall && !unsettled(a) && !distant(a)) {
         actions.append(choice(a.stall+' · $2',()=>{
           if(s.money<2) { showText('Dir fehlen noch $'+(2-s.money)+'.'); return; }
@@ -306,7 +308,9 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
         },'',a.stall==='Apfelsaft'?'bottle':'bread'));
       } else if(a.lichtHost?.service==='games' && !unsettled(a) && !distant(a))
         actions.append(choice('Minispiele',()=>phone.open('sidegames',talk,'local')));
-      else if (a.id==='dealer' && !distant(a) && s.life.unlocked && s.film.scene!=='dealer') actions.append(choice('Schwarzmarkt',()=>phone.open('market',talk)));
+      else if (stall && !unsettled(a) && !distant(a) && s.rating==='brutal' && s.life.unlocked && s.film.scene!=='dealer'){
+        actions.append(choice(stall.id==='dealer'?'Schwarzmarkt':stall.shelf+' kaufen',()=>phone.open('market',talk,stall.shelf)));
+      }
       else if (vendor && !unsettled(a) && !distant(a) &&
           (a.retail || s.life.unlocked && ['shop','shopping','station','cafe','restaurant','pizzeria'].includes(a.roomKind)))
         actions.append(choice('Einkaufen',()=>phone.open(a.retail || (foodFor(s)?'food':'market'),talk)));
@@ -390,11 +394,13 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
       const title = document.createElement('span');
       title.className='offer-title';
       title.textContent=offer.title+' · '+offer.detail;
-      more.append(title,choice('Annehmen',()=>{
+      const accept=choice('Annehmen',()=>{
         if (!canContinue(a) || !doActivity(s,offer.action)) return;
         s.journal.waypoint=null;
         clear();done();
-      },'highlight'));
+      },'highlight');
+      if(bubbles.called(a,offer.id))more.prepend(title,accept);
+      else more.append(title,accept);
     }
     if (a.id==='cinema' && available) more.append(choice('Zur Filmgeschichte',()=>phone.open('missions',talk,'Geschichte')));
     for (const item of available || repair ? socialOptions(s,a) : []) {
@@ -684,13 +690,14 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     const p=world.projectSpot(partner,partner.animal?.64:1.53);
     const w=cloud.offsetWidth,h=cloud.offsetHeight;
     const rowH=quickRow?.offsetHeight||0,rowW=quickRow?.offsetWidth||0;
+    const navH=navigation?.offsetHeight||0;
     const left=clamp(p.x*innerWidth,0,innerWidth), high=p.y*innerHeight;
     // Avoid chasing head bob, a turning camera and the first steps of a
     // passer-by. Resize, a substantial move or another menu may re-anchor.
     if(!first && anchor && anchor.w===w && anchor.h===h && anchor.phase===status &&
         anchor.width===innerWidth && anchor.height===innerHeight && anchor.guide===guide?.hidden &&
         (status!=='near'||cloud.matches(':hover')&&matchMedia('(hover:hover)').matches||
-         anchor.quiet===captions?.hidden&&anchor.rowH===rowH&&anchor.rowW===rowW&&Math.abs(left-anchor.left)<Math.min(115,innerWidth*.13) && Math.abs(high-anchor.high)<66))return;
+         anchor.quiet===captions?.hidden&&anchor.navH===navH&&anchor.rowH===rowH&&anchor.rowW===rowW&&Math.abs(left-anchor.left)<Math.min(115,innerWidth*.13) && Math.abs(high-anchor.high)<66))return;
     // Keep the character's face clear without covering the nearby speaker.
     const close=s.talkTarget && Math.hypot(s.x-partner.x,s.z-partner.z)<1.8;
     const gap=s.talkTarget && innerWidth>=740?(close && innerWidth>=900?108:85):35;
@@ -749,12 +756,14 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
       if(!receipt.hidden)ceiling=Math.max(top,receipt.getBoundingClientRect().bottom+5);
     }
     let y=clamp(edge?top:high-h*.46,Math.min(ceiling,Math.max(12,bottom-h)),Math.max(12,bottom-h));
-    if(status==='near'&&!edge&&(innerHeight<=570||innerWidth<=600)){
+    // Tablet passers-by can also sit against the radar and obscure a
+    // delivery step or the new team handoff. Place those against a free edge.
+    if(status==='near'){
       [x,y]=freeSpot(x,y,w,h,controls);
       right=x+w/2>left;
     }
     const id=Math.round(x)+','+Math.round(y);
-    anchor={x,y,left,high,w,h,rowH,rowW,width:innerWidth,height:innerHeight,phase:status,quiet:captions?.hidden,guide:guide?.hidden};
+    anchor={x,y,left,high,w,h,rowH,rowW,navH,width:innerWidth,height:innerHeight,phase:status,quiet:captions?.hidden,guide:guide?.hidden};
     if (first || cloud.dataset.xy!==id || cloud.classList.contains('left')===right) {
       cloud.dataset.xy=id;
       cloud.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0)';

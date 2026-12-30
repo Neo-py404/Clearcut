@@ -18,6 +18,8 @@ const chapters=[
 export function storyBeats(s,point){
   const scene=s.film.scene;
   if(scene==='ward'&&s.film.firstSteps)return {ids:['phone','letter','pack'],stage:0};
+  if(scene==='approach')return {ids:['pack','door','walk','safe'],stage:s.interior?1:2};
+  if(scene==='pay'&&s.film.peaceful&&point?.markerOnly)return {ids:['door','walk','food'],stage:0};
   if(scene==='pay'&&s.film.rentCancelled)return {ids:['home','letter'],stage:1};
   if(scene==='vault'&&point?.label?.endsWith('raus'))return {ids:['theft','door'],stage:1};
   if(scene==='evade'&&point)return {ids:['door','quiet','radio'],stage:Math.min(2,s.film.cover||0)};
@@ -97,6 +99,10 @@ export function fillPictures(parent,route){
 // Use the same destination as the arrows on the floor. A room shown on
 // the way out (after finishing a task) must never point back to the PC.
 export function contractRoom(s,room,goal){
+  if(goal?.teamHome&&room&&s.interior===HOME_ID&&!s.seat&&!s.jail&&!s.arrest&&
+      (s.unit==='lobby'||s.unit==='stairs:1')){
+    return {...roomDestination(s,room,goal),label:'Wohnung 101',icon:'home',action:'visit:suite:1:1'};
+  }
   if(room&&goal?.branch&&!s.seat&&!s.jail&&!s.arrest){
     if(goal.inside)return goal;
     if(s.unit?.startsWith('suite:'))return {...room.exit,label:'Ins Treppenhaus',icon:'stairs',action:'visit:stairs:'+s.unit.split(':')[1]};

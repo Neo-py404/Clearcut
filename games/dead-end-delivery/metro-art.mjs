@@ -50,6 +50,20 @@ function kiosk(g,p){
     g.box(0,3.053,0,1.51,1.08,.22,navy);
     g.box(0,4.13,0,1.53,.05,.25,gold);
     for(const side of [-1,1])flights(g,0,3.553,side*.127,.094,ice);
+  }else{
+    // The street-facing words disappear side-on. A four-sided beacon
+    // carries the same M over traffic from every approach.
+    g.box(0,3.03,0,.23,.57,.23,steel);
+    g.box(0,3.5,0,1.08,1.04,1.08,navy);
+    g.box(0,4.54,0,1.13,.077,1.13,color);
+    for(const face of [-1,1])for(const side of [-1,1]){
+      g.box(side*.324,3.65,.55*face,.139,.72,.031,ice);
+      g.box(.55*face,3.65,side*.324,.031,.72,.139,ice);
+      for(const i of [0,1]){
+        g.box(side*(.18-i*.137),4.066-i*.138,.55*face,.154,.16,.031,color);
+        g.box(.55*face,4.066-i*.138,side*(.18-i*.137),.031,.16,.154,color);
+      }
+    }
   }
   for(const side of [-1,1]){
     const junction=p.lines.length>1;
@@ -191,8 +205,8 @@ function concourse(g,p,color){
 }
 
 function carriage(g,color){
-  g.floor(0,.05,7.975,24.9,5.1,shade);
-  g.floor(0,.055,7.975,24.89,1.91,steel);
+  g.floor(0,.016,7.975,24.9,5.1,shade);
+  g.floor(0,.019,7.975,24.89,1.91,steel);
   g.box(0,3.45,7.975,25,.27,5.27,navy);
   g.box(0,3.35,7.975,25,.145,5.23,tile);
   for(const n of [-1,1]){
@@ -204,8 +218,7 @@ function carriage(g,color){
       g.box(0,0,12.79,25,8,.18,night);
       g.box(0,1.22,12.62,25,.06,.11,steel);
       g.box(0,2.2,12.62,25,.06,.11,ocean);
-      g.box(0,2.792,z-.14,3.72,.31,.16,black);
-      sign(g,0,2.835,z-.228,'WESTKAI',.046,color);
+      g.box(0,2.611,z-.14,4.83,.61,.16,black);
     }
     for(let index=-4;index<=4;index++){
       const x=index*2.54;
@@ -215,7 +228,7 @@ function carriage(g,color){
     }
     for(const side of [-1,1]){
       const x=6.78*side;
-      g.box(x,.061,z-n*.49,7.77,.44,.84,ocean);
+      g.box(x,.016,z-n*.49,7.77,.485,.84,ocean);
       for(let i=0;i<8;i++){
         const u=(3.421+.961*i)*side,c=i%3===2?0x318d94:0x31628a;
         g.box(u,.491,z-n*.47,.923,.121,.81,c);
@@ -233,9 +246,11 @@ function carriage(g,color){
       g.box(2.75*side,.05,z-n*.77,.069,3.3,.073,gold);
     }
     g.box(0,3.271,z-n*1.17,24.69,.081,.28,ice);
-    g.box(0,2.83,z-n*1.27,24.72,.083,.081,gold);
+    for(const side of [-1,1]){
+      g.box(side*9.24,2.83,z-n*1.27,6.12,.083,.081,gold);
+    }
     for(let i=-7;i<=7;i++){
-      if(!i)continue;
+      if(Math.abs(i)<5)continue;
       const x=1.52*i;
       g.box(x,2.5,z-n*1.27,.047,.35,.045,steel);
       g.box(x,2.4,z-n*1.27,.247,.098,.091,white);
@@ -251,11 +266,56 @@ function carriage(g,color){
       g.box(x-side*.21,.28,z,.051,.35,.9,color);
       g.box(x-side*.224,1.16,z,.044,.048,.73,edge);
     }
-    g.box(x-side*.12,2.941,7.93,.08,.169,1.32,ice);
+    g.box(x-side*.12,2.941,7.93,.08,.169,3.28,ice);
+    for(const n of [-1,1]){
+      g.box(x-side*.11,1.11,7.93+n*1.64,.094,1.59,.93,navy);
+      for(const [i,line] of metroLines.entries()){
+        const y=1.39+i*.257;
+        g.box(x-side*.17,y,7.93+n*1.64,.04,.07,.84,line.color);
+        for(let j=0;j<3;j++)g.box(x-side*.19,y-.025,7.93+n*(1.36+j*.285),.027,.11,.104,ice);
+      }
+    }
   }
-  g.box(0,2.88,5.48,3.45,.51,.21,navy);
-  sign(g,0,2.936,5.361,'EINSTEIGEN',.076,gold);
-  g.floor(0,.064,5.517,3.33,.36,color);
+  // Keep overhead lettering out of the trailing camera's sightline.
+  g.box(0,3.17,5.48,3.45,.22,.21,navy);
+  g.box(0,3.21,5.36,3.17,.11,.035,color);
+  for(const side of [-1,1]){
+    g.box(side*4.17,2.57,5.334,4.17,.67,.136,navy);
+    sign(g,side*4.17,2.713,5.255,'EINSTEIGEN',.076,ice);
+    for(let i=0;i<3;i++)for(const v of [-1,1])
+      g.box(side*(2.196+i*.091),2.864+v*i*.091,5.248,.098,.098,.022,gold);
+  }
+  // Flush steel bridge between platform tiles and the train's floor.
+  g.floor(0,.021,5.4,3.33,.91,edge);
+  for(let i=-14;i<=14;i++)g.floor(.11*i,.023,5.4,.049,.59,steel);
+  for(const z of [5.045,5.75])g.floor(0,.025,z,3.31,.084,color);
+}
+
+// Rebuild one small mesh only on a station or service change. The hanging
+// boards face down the aisle, and the window panel faces the doorway.
+function nextStopBoard(Geometry,stop,line){
+  const g=new Geometry(),name=label(stop.label);
+  const lines=line?[line]:stop.lines.map(id=>metroLines.find(item=>item.id===id));
+  const extra=(lines.length-1)*.954;
+  const cell=Math.min(.084,(3.48-extra)/(4*name.length-1)),base=2.911-cell*2.5;
+  const face=(target,z,side)=>{
+    lines.forEach((service,i)=>{
+      const badge=(-1.798+i*.954)*side;
+      target.quad([badge-.442,2.668,z],[badge+.442,2.668,z],
+        [badge+.442,3.154,z],[badge-.442,3.154,z],service.color);
+      sign(target,badge,2.721,z+side*.012,service.id,.076,black,side);
+    });
+    sign(target,(.497+extra/2)*side,base,z,name,cell,ice,side);
+  };
+  face(g,10.145,-1);
+  for(const side of [-1,1]){
+    const board=side*6.121;
+    g.box(board,2.575,7.93,.131,.666,4.77,black);
+    const swap=([x,y,z])=>[board+z,y,7.93-x];
+    const target={quad:(a,b,c,d,color)=>g.quad(swap(a),swap(b),swap(c),swap(d),color)};
+    face(target,-side*.08,-side);
+  }
+  return g;
 }
 
 export function metroPlatform(pc,app,root,Geometry,material,room){
@@ -291,8 +351,16 @@ export function metroPlatform(pc,app,root,Geometry,material,room){
     caneArt.box(.356,.08+i*.062,.92-i*.061,.049,.092,.1,i>11?navy:i<3?0xe64637:0xfff4d8);
   }
   const cane=caneArt.render(pc,app,node,'Fietes Stock',material);
+  let stopBoard,shownStop,shownLine;
   return {node,update:s=>{
     const timing=metroTiming(s);
+    const next=timing?.next||room.stop,line=timing?.service;
+    if(next!==shownStop||line!==shownLine){
+      stopBoard?.destroy();
+      stopBoard=nextStopBoard(Geometry,next,line).render(pc,app,node,'Haltestelle',material);
+      shownStop=next;
+      shownLine=line;
+    }
     for(const [i,door] of doors.entries())door.setLocalPosition((i*2-1)*(2.56-1.73*(timing?.doors||0)),0,0);
     const t=timing?.ratio||0;
     const track=(t*t*(3-2*t)*(s.metro?.ride?.duration||0)*9)%5.58;

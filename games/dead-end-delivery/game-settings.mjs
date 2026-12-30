@@ -426,6 +426,18 @@ export function createSettings({prefs,defaults,apply,pause,resume,sound,voice,en
   }
   titleButton.addEventListener('click',()=>open(titleButton));
   hudButton.addEventListener('click',()=>open(hudButton));
+  // A camera drag or a second finger on the stick can suppress the browser's
+  // compatibility click. A released finger still belongs to its original target.
+  hudButton.addEventListener('touchend',event=>{
+    event.preventDefault();
+    const r=hudButton.getBoundingClientRect();
+    for(const touch of event.changedTouches){
+      if(touch.clientX>=r.left&&touch.clientX<=r.right&&touch.clientY>=r.top&&touch.clientY<=r.bottom){
+        open(hudButton);
+        break;
+      }
+    }
+  },{passive:false});
   function finish(){
     if(dialog.open||!origin)return;
     sound.previewEnd();

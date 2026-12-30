@@ -1,18 +1,23 @@
-// The toll plaza shares its origin with the combat bridge. As the camera
-// looks down +Z, left is +X.
+// The toll plaza shares its origin with the combat bridge. Looking +Z, left is +X.
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
-export const start=-1989,stop=-5;
+export const start=-4037,stop=-5;
 export const stretches=[
   {z:start,name:'Hafenring',pace:32},
-  {z:-1536,name:'Felsentunnel',pace:35},
-  {z:-1088,name:'Nordbrücke',pace:39},
-  {z:-576,name:'Grenzweg',pace:42}
+  {z:-3520,name:'Containerkai',pace:34},
+  {z:-3008,name:'Deichkurve',pace:36},
+  {z:-2496,name:'Windpark',pace:37},
+  {z:-1984,name:'Güterhafen',pace:38},
+  {z:-1536,name:'Felsentunnel',pace:40},
+  {z:-1088,name:'Nordbrücke',pace:42},
+  {z:-576,name:'Grenzweg',pace:44}
 ];
 export const tunnel=z=>z>=-1408&&z<-1184;
 
 // Smooth grades with a flat landing at the join. A shared profile keeps the
 // road, tires, safety rails, approaching traffic and eye line in agreement.
 const bends=[
+  [-4352,0,0],[-3980,0,0],[-3730,22,4],[-3480,-14,2],[-3210,16,9],
+  [-2930,2,5],[-2680,-33,12],[-2390,9,16],[-2200,22,5],
   [-2048,-3,0],[-1810,20,0],[-1620,-22,5],[-1460,1,12],[-1250,17,16],
   [-1030,-14,10],[-786,14,16],[-530,-12,4],[-321,19,1],[-100,0,0]
 ];
@@ -24,42 +29,141 @@ export function profile(z){
   return {x:x+(X-x)*q,y:y+(Y-y)*q,dx:(X-x)*s,dy:(Y-y)*s};
 }
 
-// Lane changes start with 4–5 s of room and end with 1.7 s on hard. Blue
-// tunnel gates check the driver's actual speed. There is no random obstacle
-// just beyond a blind bend and no two simultaneous compulsory lane changes.
+// Trucks enter beyond the fog. Each travels on its own clock and comes to
+// a stop at the tail of its queue if the player hangs back. The stopping
+// positions leave a clear lane between vehicles even at minimum speed.
 export const hazards=[
-  [-1816,-6,'work'],[-1668,-2,'freight'],
-  [-1524,-6,'load'],[-1392,0,'speed'],[-1276,-2,'work'],[-1164,-6,'freight'],
-  [-1044,-2,'load'],[-935,-6,'work'],[-828,-6,'freight'],[-728,-2,'load'],[-631,-6,'work'],
-  [-537,-2,'freight'],[-444,0,'speed'],[-356,-6,'load'],[-274,-2,'work'],[-194,-6,'freight'],[-118,-2,'load']
-].map(([z,lane,kind])=>({z,lane,kind}));
+  [-3680,-6,'freight',13],[-3390,-2,'freight',14],[-3150,-6,'freight',15],
+  [-2930,0,'speed'],[-2750,-2,'freight',15],[-2520,-6,'freight',16],
+  [-2300,-2,'freight',16],[-2110,-6,'freight',15],[-1940,-2,'work'],
+  [-1770,-6,'freight',15],[-1580,-2,'load'],[-1392,0,'speed'],[-1276,-6,'work'],
+  [-1158,-2,'load'],[-1030,-6,'work'],[-918,-2,'freight',16],[-752,-6,'load'],
+  [-644,-2,'work'],[-537,-6,'load'],[-444,0,'speed'],[-356,-2,'work'],
+  [-274,-6,'load'],[-194,-2,'work'],[-118,-6,'load']
+].map(([z,lane,kind,pace])=>({z,lane,kind,pace}));
 export function obstacleZ(block,d){
-  // A slower freight truck advances with the convoy. Its rear and the lane
-  // check both reach the same spot, also when the player slows down.
-  return block.kind==='freight'?block.z+3.3+clamp((d.z-block.z+2.4)*.28,-76,35):block.z;
+  return d.trucks[block.z]?.z??block.z;
 }
-export function motorway(entrySpeed){
+export function motorway(entrySpeed,difficulty=0,inspection){
+  const trucks={};
+  for(const b of hazards)if(b.pace)trucks[b.z]={z:b.z-118,speed:b.pace};
   return {z:start,lane:-6,speed:clamp(entrySpeed||16,10,32),steer:0,braking:false,age:0,
-    section:0,closed:0,hitAt:[],bonus:0,stopped:false,notice:'',until:0};
+    limit:[149,130,116][difficulty+1],trucks,passed:0,clean:0,section:0,closed:0,hitAt:[],bonus:0,
+    stopped:false,notice:'',until:0,look:0,tilt:0,head:0,pitch:0,hornAt:-10,seat:null,
+    ...(inspection?{speed:0,z:stop,stopped:true,stoppedAt:-2,seat:'search',lane:inspection.lane,
+      bonus:inspection.bonus,section:stretches.length-1,closed:hazards.length}:{})};
 }
+export const interior=d=>d.seat!=null||Math.abs(d.head)>.001||Math.abs(d.look)>.001||Math.abs(d.pitch)>.001||Math.abs(d.tilt)>.001;
+export const lookingAway=d=>!d.seat&&(Math.abs(d.look)>.03||Math.abs(d.tilt)>.03);
+export const facingRear=d=>Math.abs(d.head)>2.49;
+export const canExit=d=>d.seat==='armed'&&d.age-d.takenAt>=.93;
 export function drivingHint(d,touch){
-  if(d.stopped)return 'Kiras Jacke · Rückbank';
+  if(d.seat==='armed')return canExit(d)?'Waffe bereit · Raus aus dem Wagen!':'M50 · Ausrüsten';
+  if(d.seat==='search')return facingRear(d)?'Auf Kiras Jacke · M50':
+    (touch?'Wische zur Rückbank oder tippe unten':'B oder ziehen · Schau auf die Rückbank');
+  if(d.stopped)return 'Polizeikontrolle · Inver';
   if(d.z>-100)return d.braking?'Bis zur Haltelinie':touch?'Schranke! Stick zurück':'Schranke! Mit S bremsen';
-  const block=hazards[d.closed],distance=block?.z-d.z;
-  if(block&&distance<(block.lane?Math.max(66,d.speed*2.25):101)){
-    if(!block.lane)return d.speed*3.6<=95?'Tempo halten · 95 km/h':touch?'Stick zurück · Max. 95 km/h':'S bremsen · Max. 95 km/h';
-    const left=block.lane===-6;
-    return (left?'←  Links':'Rechts  →')+'  ·  '+Math.ceil(distance)+' m';
+  const b=hazards[d.closed],gap=b&&obstacleZ(b,d)-d.z;
+  if(d.age-d.hitAt[d.closed]<.85)return d.notice;
+  if(b&&gap<(b.lane?Math.max(66,d.speed*2.25):110)){
+    if(!b.lane)return d.speed*3.6<=95?'Tempo halten · 95 km/h':touch?'Stick zurück · Max. 95 km/h':'S bremsen · Max. 95 km/h';
+    const direction=b.lane===-6?'←  Links':'Rechts  →';
+    if(b.pace&&d.trucks[b.z].signal>d.age)return direction+' · LKW bremst';
+    if(b.pace&&gap<14)return direction+' · '+(Math.abs(d.lane-b.lane)<2.3?'LKW überholen':'Spur halten');
+    return direction+'  ·  '+Math.ceil(gap)+' m'+(b.pace?' · LKW':'');
   }
   if(d.age<d.until)return d.notice;
+  if(lookingAway(d))return touch?'Nach vorn · Zurück zur Strasse':'B · Zurück zur Strasse';
   return touch?'Stick vor · Seitlich lenken':'W Gas · A / D lenken · S bremsen';
 }
-
-export function stepMotorway(r,input,dt){
+function lookAround(d,input,dt,still){
+  if(input.rear){
+    d.look=lookingAway(d)?0:d.head>.5?Math.PI:-2.89;
+    d.tilt=d.look?-.43:0;
+  }
+  if(input.lookX||input.lookY){
+    d.look=clamp(d.look+(input.lookX||0),-Math.PI,Math.PI);
+    d.tilt=clamp(d.tilt+(input.lookY||0),-.68,.3);
+    if(d.seat&&Math.abs(d.look)>2.49){
+      d.look=d.look>0?Math.PI:-2.89;d.tilt=-.43;
+    }
+  }
+  const blend=still?1:1-Math.exp(-8*dt);
+  d.head+=(d.look-d.head)*blend;d.pitch+=(d.tilt-d.pitch)*blend;
+}
+function dismount(r,input,dt){
+  const d=r.drive,press=input.use&&!d.holding;
+  d.holding=!!input.use;
+  if(!d.seat){
+    if(d.age-d.stoppedAt>=.9){
+      d.seat='search';d.look=d.head=d.tilt=d.pitch=0;
+      r.events.push({type:'inspection'});
+    }
+    return false;
+  }
+  if(d.seat==='search'){
+    lookAround(d,input,dt,r.stillCuts);
+    if(press&&facingRear(d)){
+      d.seat='armed';d.takenAt=d.age;
+      r.events.push({type:'equip'});
+    }
+    return false;
+  }
+  if(r.stillCuts||d.age-d.takenAt>.48)d.look=d.tilt=0;
+  lookAround(d,{},dt,r.stillCuts);
+  return press&&canExit(d);
+}
+function encounter(r,dt){
   const d=r.drive;
-  d.age+=dt;
-  if(d.stopped)return d.age-d.stoppedAt>=1.08;
-  if(input.view)r.first=!r.first;
+  for(const b of hazards){
+    if(!b.pace)continue;
+    const truck=d.trucks[b.z];
+    if(truck.z-d.z>190||truck.z<d.z-184)continue;
+    const target=b.pace*(truck.signal>d.age?.64:1);
+    const rolling=truck.speed+clamp(target-truck.speed,-4*dt,2.4*dt);
+    truck.speed=Math.min(rolling,Math.sqrt(Math.max(0,b.z+63-truck.z)*9));
+    truck.z=Math.min(b.z+63,truck.z+truck.speed*dt);
+  }
+  const b=hazards[d.closed];
+  if(!b)return;
+  const truck=d.trucks[b.z],z=obstacleZ(b,d),gap=z-d.z;
+  const reach=truck?5.55:b.kind==='work'?2.65:2.85;
+  const clearance=truck?2.27:2.49;
+  if(b.lane&&Math.abs(gap)<reach&&Math.abs(b.lane-d.lane)<clearance){
+    if(d.hitAt[d.closed]===undefined){
+      d.hitAt[d.closed]=d.age;
+      d.speed*=truck?.43:.5;
+      d.notice=truck?'Auffahrunfall · Spur wechseln':'Kollision · Tempo verloren';
+      d.until=d.age+1.4;
+      r.events.push({type:'slam'});
+    }
+    if(truck){
+      if(gap>reach-1){
+        d.z=z-reach;
+        d.speed=Math.min(d.speed,truck.speed);
+      }else{
+        // Do not let the driver cut through the trailer halfway through a pass.
+        d.lane=b.lane+(b.lane===-6?1:-1)*clearance;
+      }
+    }
+  }
+  if(gap>(b.lane?-reach:0))return;
+  const hit=d.hitAt[d.closed]!==undefined;
+  d.closed++;
+  if(truck)d.passed++;
+  if(hit)return;
+  const clean=b.lane||d.speed*3.6<=95;
+  if(clean){
+    d.clean++;
+    d.notice=truck?'LKW überholt':b.lane?'Sauber vorbei':'Tempo stimmt';
+    if(d.bonus<17){d.notice+=' · Schutz +1';d.bonus++;}
+  }else{d.notice='Geblitzt · Tempo verloren';d.speed*=.73;}
+  d.until=d.age+1.17;
+  r.events.push({type:clean?'pass':'siren'});
+}
+
+function drive(r,input,dt){
+  const d=r.drive;
   const throttle=clamp(input.forward||0,-1,1);
   const brake=throttle<-.25||input.brake;
   const steer=clamp((input.strafe||0)-(input.turn||0),-1,1);
@@ -68,32 +172,45 @@ export function stepMotorway(r,input,dt){
   const pace=stretches[d.section].pace+2*r.inver.difficulty;
   const target=brake?9:20+Math.max(0,throttle)*(pace-20);
   d.steer+=(steer-d.steer)*(1-Math.exp(-12*dt));
-  d.lane=clamp(d.lane-7.75*d.steer*dt,-7,-1);
-  if(Math.abs(steer)<.08){
-    // Letting go of a touch stick recovers to the nearer lane only. The
-    // driver still chooses a side and must react to the next obstruction.
-    d.lane+=((d.lane>-4?-2:-6)-d.lane)*(1-Math.exp(-3*dt));
-  }
+  d.lane=clamp(d.lane-7.75*d.steer*dt,-6.94,-1.35);
+  if(Math.abs(steer)<.08)d.lane+=((d.lane>-4?-2:-6)-d.lane)*(1-Math.exp(-3*dt));
   d.speed+=clamp(target-d.speed,-dt*(brake?19:6),dt*10);
   if(distance<95&&brake)d.manual=true;
   if((brake||distance<49)&&!d.braking)r.events.push({type:'brake'});
   d.braking=brake||distance<49;
   d.speed=Math.min(d.speed,Math.sqrt(Math.max(0,distance)*32));
   d.z=Math.min(stop,d.z+d.speed*dt);
-  const block=hazards[d.closed];
-  if(block&&d.z>=block.z-2.4){
-    const clean=block.lane?Math.abs(block.lane-d.lane)>=2.4:d.speed*3.6<=95;
-    d.closed++;d.until=d.age+1.18;
-    if(clean){d.bonus++;d.notice=(block.lane?'Sauber vorbei':'Tempo stimmt')+' · Schutz +1';}
-    else if(!block.lane){d.notice='Geblitzt · Kein Bonus';d.speed*=.78;}
-    else {d.hitAt[d.closed-1]=d.age;d.speed*=.52;d.notice='Streifschaden';}
-    r.events.push({type:clean?'pass':block.lane?'slam':'siren'});
-  }
+  encounter(r,dt);
   if(d.z>=stop-.05){
-    d.speed=0;d.z=stop;d.stopped=true;d.stoppedAt=d.age;
+    d.speed=0;d.z=stop;d.stopped=true;d.stoppedAt=d.age;d.holding=!!input.use;
     if(d.manual)d.bonus+=3;
     r.armor=Math.min(65,r.armor+d.bonus);
     r.events.push({type:'siren'});
+  }else if(d.age>=d.limit){
+    r.phase='lost';d.speed=0;
+    r.events.push({type:'siren'});
+  }
+}
+export function stepMotorway(r,input,dt){
+  const d=r.drive;
+  if(r.phase!=='active')return false;
+  if(d.stopped){
+    d.age+=dt;
+    return dismount(r,input,dt);
+  }
+  if(input.view){r.first=!r.first;d.look=d.head=d.tilt=d.pitch=0;}
+  lookAround(d,input,dt,r.stillCuts);
+  if(input.horn&&d.age-d.hornAt>.45){
+    d.hornAt=d.age;r.events.push({type:'horn'});
+    const truck=d.trucks[hazards[d.closed]?.z];
+    if(truck&&truck.speed>0&&truck.z>d.z&&truck.z-d.z<66)truck.signal=d.age+1.9;
+  }
+  // Keep bumper and side-contact tests continuous on lower frame-rate devices.
+  const steps=Math.ceil(dt*60);
+  for(let i=0;i<steps&&!d.stopped&&r.phase==='active';i++){
+    const tick=Math.min(dt/steps,d.limit-d.age);
+    d.age+=tick;
+    drive(r,input,tick);
   }
   return false;
 }

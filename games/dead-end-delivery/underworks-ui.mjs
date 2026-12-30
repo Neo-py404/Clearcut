@@ -3,12 +3,22 @@ import { drainStart, galleries, junctionAt, junctions, shafts } from './underwor
 const el=id=>document.getElementById(id);
 const label=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
 
-export function undergroundHud(state,guard,play){
+const opened=new WeakSet();
+export function undergroundHud(state,guard,play,showPlan){
   const plan=el('sewer-plan');
   el('hud').classList.toggle('drain-shot',state.jail?.transition?.kind==='burrow'||
     state.unit==='tunnel'&&(!!state.jail?.transition||!!state.shaftMove));
   plan.hidden=state.unit!=='tunnel' || !!state.jail?.transition || !!state.shaftMove;
   if(!plan.hidden){
+    livePlan(plan,state);
+    const custody=state.jail;
+    if(custody && showPlan && !opened.has(custody)){
+      opened.add(custody);
+      // Wait for both the escape film and any still insert to release input.
+      queueMicrotask(()=>{
+        if(state.jail===custody && state.unit==='tunnel' && !state.jail.transition && !showPlan())opened.delete(custody);
+      });
+    }
     const ref=junctionAt(state)?.code||'';
     if(plan.dataset.code!==ref) {
       plan.dataset.code=ref;
@@ -52,6 +62,34 @@ export function fileHud(s,active) {
 const ink='#263e4b',water='#13616c',crimson='#b52935',ochre='#f9bb44';
 const W=762,H=640,unit=47;
 const point=p=>[W/2-p.x*unit/14,H/2-(p.z+6)*unit/14];
+let paper,lastPosition;
+function livePlan(plan,s){
+  let canvas=plan.querySelector('canvas');
+  if(!canvas){
+    canvas=document.createElement('canvas');
+    canvas.width=360;canvas.height=224;
+    canvas.setAttribute('aria-hidden','true');
+    plan.prepend(canvas);
+    paper=document.createElement('canvas');
+    paper.width=2*W;paper.height=2*H;
+    drawPaper(paper,{},null,false);
+  }else if(lastPosition && Math.abs(s.x-lastPosition.x)+Math.abs(s.z-lastPosition.z)<.045 &&
+    Math.abs(s.heading-lastPosition.heading)<.015)return;
+  lastPosition={x:s.x,z:s.z,heading:s.heading};
+  // The crop uses precisely the printed coordinates and ink of the folded map.
+  // No route finder, destination arrow or guard position is shared with it.
+  const [x,y]=point(s),w=248,h=154;
+  const left=Math.min(W-w,Math.max(0,x-w/2)),top=Math.min(H-h,Math.max(0,y-h/2));
+  const g=canvas.getContext('2d');
+  g.drawImage(paper,2*left,2*top,2*w,2*h,0,0,canvas.width,canvas.height);
+  g.save();
+  g.translate((x-left)*canvas.width/w,(y-top)*canvas.height/h);
+  g.rotate(-s.heading);
+  g.lineWidth=4;g.strokeStyle='#fffae9';g.fillStyle=crimson;
+  g.beginPath();g.moveTo(0,-22);g.lineTo(-10,-4);g.lineTo(10,-4);g.closePath();g.fill();g.stroke();
+  g.beginPath();g.arc(0,0,10,0,Math.PI*2);g.fill();g.stroke();
+  g.restore();
+}
 function drawPaper(canvas,s,chosen,zoom){
   const g=canvas.getContext('2d');
   const inside=s.unit==='tunnel',centre=point(chosen|| (inside?s:drainStart));

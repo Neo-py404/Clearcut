@@ -1,0 +1,43 @@
+#rent-choice {
+  color:#fff3da;background:linear-gradient(140deg,#26203a,#15192e 55%,#14213a);
+  border:1px solid #63556b;box-shadow:0 24px 65px #090a20b0;
+  border-radius:20px;width:min(720px,93vw);max-height:94dvh;
+  box-sizing:border-box;padding:clamp(15px,3.2vw,30px);text-align:left;
+}
+#rent-choice::backdrop{background:#0809179e}
+#rent-choice small{display:block;font:700 clamp(10px,1.25vw,13px) ui-monospace,monospace;
+  color:#f2b76f;letter-spacing:.105em}
+#rent-choice h2{line-height:1.1;font-size:clamp(23px,4vw,37px);letter-spacing:-.038em;
+  margin:.32em 0 .68em;outline:0}
+.rent-options{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.rent-options button{
+  text-align:left;font:inherit;border-radius:13px;touch-action:manipulation;min-width:0;
+  border:1px solid #624660;color:#ffe0cb;overflow:hidden;padding:0 0 14px;
+  background:#211c36;cursor:pointer;transition:border-color .16s,transform .16s;
+}
+.rent-options button+button{background:#1a2339;border-color:#426253;color:#9ef3d7}
+.rent-options button:focus-visible,.rent-options button:hover{
+  border-color:currentColor;outline-offset:3px;transform:translateY(-2px)
+}
+.rent-options .shift-art{display:block;width:100%;height:auto;aspect-ratio:8/3;image-rendering:pixelated}
+.rent-options strong,.rent-options span{display:block;margin:0 14px;line-height:1.25}
+.rent-options strong{margin-top:12px;font-size:clamp(17px,2.3vw,22px);letter-spacing:-.02em}
+.rent-options span{margin-top:5px;color:#e4dfed;font-size:clamp(13px,1.7vw,15px)}
+#rent-return{color:#bbd6fc;display:inline-flex;gap:7px;align-items:center;min-height:40px;
+  margin-top:6px;margin-bottom:-9px;text-decoration:none;font-size:13px;font-weight:700}
+#rent-return svg{width:15px;height:15px}
+@media (max-width:510px) and (min-height:491px){
+  .rent-options{grid-template-columns:1fr}
+  .rent-options .shift-art{max-height:17dvh;object-fit:cover}
+}
+@media (max-height:500px){
+  #rent-choice{padding:14px 19px;width:min(82vw,600px)}
+  .rent-options .shift-art{max-height:24dvh;object-fit:cover}
+  .rent-options button{padding-bottom:9px}
+  .rent-options strong{margin-top:7px}
+  #rent-choice h2{font-size:24px;margin:.24em 0 .48em}
+}
+@media(prefers-reduced-motion:no-preference){
+  #rent-choice[open]{animation:rent-in .28s both ease-out}
+  @keyframes rent-in{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+}

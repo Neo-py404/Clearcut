@@ -35,6 +35,27 @@
   min-height:46px; font-weight:800; padding:8px 12px;
   color:#ffebbd; background:#1d2940ee; border-color:#e9c57b99;
 }
+#hud #sewer-plan:not([hidden]):has(canvas) {
+  display:grid;
+  gap:4px;
+  padding:5px;
+  left:var(--side);
+  top:calc(var(--top) + 66px);
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+}
+#sewer-plan canvas {
+  width:clamp(120px,18vw,183px);
+  height:auto;
+  border-radius:6px;
+  border-bottom:2px solid #967350;
+}
+#sewer-plan:has(canvas)>:not(canvas,span) {display:none;}
+#hud:has(#sewer-plan:not([hidden])) :is(#district,#lesson) {display:none;}
+@media(max-height:520px) {
+  #sewer-plan canvas {width:clamp(96px,26vh,126px);}
+  #hud #sewer-plan:not([hidden]):has(canvas) {top:calc(var(--top) + 54px);font-size:12px;}
+}
 #cell-watch.guard-alert {box-shadow:inset 3px 0 #ff7052;}
 #cell-watch.guard-alert strong {color:#ffbd84;}
 /* At the wall the watch and the actual command replace the route hint. */

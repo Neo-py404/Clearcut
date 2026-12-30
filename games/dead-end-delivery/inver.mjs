@@ -13,9 +13,12 @@ for(const n of inverRoster)inverMilestones.push(inverMilestones.at(-1)+n);
 export const inverTotal=inverMilestones.at(-1);
 export function readInver(data,scene){
   const cleared=inverMilestones.includes(data?.cleared)?data.cleared:0;
+  const seat=data?.inspection;
   return {cleared,foot:scene==='inver'&&data?.foot===true,
     // Foot saves from before the A7 already reached the bridge.
     ...(scene==='inver'&&!cleared&&typeof data?.bridge==='boolean'?{bridge:data.bridge}:{}),
+    ...(scene==='inver'&&!cleared&&data?.bridge===false&&Number.isFinite(seat?.lane)&&Number.isInteger(seat.bonus)?
+      {inspection:{lane:Math.min(-1.35,Math.max(-6.94,seat.lane)),bonus:Math.max(0,Math.min(20,seat.bonus))}}:{}),
     done:scene==='landing'||(scene!=='inver'&&data?.done===true),extra:data?.extra===true};
 }
 export const inverRoute=s=>s.rating==='brutal'&&s.film?.scene==='inver';
@@ -25,11 +28,13 @@ const onGround=s=>!s.interior&&!s.inCar&&!s.jail&&!s.onRoof&&!s.seat&&!s.arrest&
   !s.swing&&!s.parkRound&&!s.detained&&!s.construction?.operating&&!s.police?.interview&&s.knockedAt==null&&s.health>0;
 export const atInver=s=>inverRoute(s)&&onGround(s)&&s.film.inver.foot&&distance(s,checkpoint)<15;
 export function missedInver(s){
-  return s.rating==='brutal'&&s.film?.scene==='free'&&s.film.chosen==='care'&&!s.film.inver?.done&&
+  return s.rating==='brutal'&&s.film?.scene==='free'&&s.film.chosen==='care'&&!s.film.peaceful&&!s.film.inver?.done&&
     !s.film.reels?.includes('inver');
 }
 export function canCatchUp(s){
-  return missedInver(s)&&!s.stars&&onGround(s)&&distance(s,homeGarage)<5.7;
+  // Keep the optional offer at the garage. The front door next to it has
+  // a 2.35 m interaction zone that includes the taxi drop-off.
+  return missedInver(s)&&!s.stars&&onGround(s)&&distance(s,homeGarage)<2.65;
 }
 export function isRoadCar(s){
   return s.inCar&&['car','van','taxi','truck','police'].includes(s.rideType)&&!s.towId;
@@ -59,7 +64,7 @@ export function inverObjective(s){
 }
 function bridgeLabel(s){
   const {bridge,cleared}=s.film.inver;
-  return cleared===inverTotal?'Zum Helikopter':bridge===false?'Auf die A7':'Sperre durchbrechen';
+  return cleared===inverTotal?'Zum Helikopter':s.film.inver.inspection?'Zurück zur Kontrolle':bridge===false?'Auf die A7':'Sperre durchbrechen';
 }
 export function roadAction(s){
   if(canCatchUp(s))return {id:'inver:late',label:'Fahrt nach Inver',detail:'Tobi · Noch ein Auftrag'};
