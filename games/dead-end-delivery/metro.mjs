@@ -260,7 +260,8 @@ export function departMetro(s,to,roll=Math.random,via){
 export function saveMetro(s){
   if(s.unit!=='metro'||!s.metro)return null;
   const {ride,arrived,guest}=s.metro;
-  return {to:ride?.path.at(-1).id,start:ride?.start,via:ride?.via,arrived,guest:guest?.status};
+  return {to:ride?.path.at(-1).id,start:ride?.start,via:ride?.via,arrived,guest:guest?.status,
+    enteredAt:s.metro.enteredAt};
 }
 export function restoreMetro(s,data){
   // Older bookmarks hold coordinates from before the kiosks moved off
@@ -276,7 +277,8 @@ export function restoreMetro(s,data){
   const guest=(ride||arrived)&&['waiting','following','guided'].includes(data?.guest)
     ?guestAt(s.z<5.6?0:1.6,Math.min(8.12,s.z+1.82),data.guest):null;
   s.metro={ride,arrived,guest};
-  if(!ride&&!arrived&&s.z< -1.2)s.metro.enteredAt=s.time;
+  if(Number.isFinite(data?.enteredAt))s.metro.enteredAt=Math.max(0,Math.min(s.time,data.enteredAt));
+  else if(!ride&&!arrived&&s.z< -1.2)s.metro.enteredAt=s.time;
 }
 export function metroTiming(s){
   const ride=s.metro?.ride;
@@ -287,6 +289,16 @@ export function metroTiming(s){
   return {next:path[index],from:path[index-1],service:metroLink(path,index,ride.via),ratio,
     seconds:Math.ceil(Math.max(0,duration-elapsed)),
     doors:Math.max(0,Math.min(1,elapsed/.62,(duration-elapsed)/.72))};
+}
+
+// The carriage and its seated passengers use one braking curve. The first
+// walker does not cross the threshold until both doors have slid apart.
+export function metroArrival(s){
+  const m=s.metro;
+  if(!m||m.ride||m.arrived||!Number.isFinite(m.enteredAt)||s.z>=4.4)return null;
+  const age=Math.max(0,s.time-m.enteredAt);
+  if(age>=1.96)return null;
+  return {x:age<1.51?-25*(1-age/1.51)**2:0,doors:Math.min(1,(1.96-age)/.45)};
 }
 const tell=(s,text)=>s.events.push({type:'notification',text});
 export const fieteLines=[
@@ -487,6 +499,8 @@ export function metroRiders(s){
   ].map(([x,z,variant],i)=>riderAct(s,{id:'metro:rider'+i,kind:'person',variant,x,z,y:.02,
     pose:'sit',seated:true,heading:z>8?Math.PI:0,speed:0},Math.sign((z-8)*x),i,variant===5,!s.metro?.ride));
   commuter(s,actors[2]);
+  const arrival=metroArrival(s);
+  if(arrival)for(const actor of actors)actor.x+=arrival.x;
   actors.push(boardingRider(s));
   const g=s.metro?.guest;
   if(g)actors.push({...g,id:'metro:fiete',kind:'person',variant:11,y:metroFloor(g.z),

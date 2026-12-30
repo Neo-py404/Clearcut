@@ -5,9 +5,12 @@ export const films=[
    source:'https://caminandes.com/'},
   {id:'spring',title:'Spring',button:'Spring · 7:44',file:'spring-2019.mp4',walkIn:66,
    display:'7:44',bookmark:'springTime',credit:'Andy Goralczyk · © Blender Foundation · CC BY 4.0',license:'by/4.0',
-   source:'https://studio.blender.org/projects/spring/pages/about/'}
+   source:'https://studio.blender.org/projects/spring/pages/about/'},
+  {id:'eilpaket',title:'Das Eilpaket',button:'Das Eilpaket · 0:32',file:'eilpaket.mp4',walkIn:0,
+   display:'0:32',bookmark:'parcelTime',credit:'Stummfilm · Eine Komödie aus Westkai'}
 ];
 export const showing=city=>films.find(f=>f.id===city?.cinemaFilm)||films[0];
+export const nextFilm=city=>films[(films.indexOf(showing(city))+1)%films.length];
 // WebKit may report the requested time during a seek, then expose the
 // initial frame for one event before presenting the requested frame. The
 // projector and the transport have their own clocks and their own guards.

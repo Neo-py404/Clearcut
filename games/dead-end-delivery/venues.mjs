@@ -432,7 +432,7 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
       routeFilm?.(video);
       canvas.replaceWith(video);
       title.textContent=f.title;
-      status.textContent=f.credit+' · Bild und Ton komprimiert';
+      status.textContent=f.credit+(f.license?' · Bild und Ton komprimiert':'');
       score.textContent=f.display;
       actions(['Programm','Von Anfang'],index=>{
         if(index===0)return programmeList();
@@ -440,13 +440,15 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
         rewindPrint(state.city,f,video);
         video.play()?.catch(()=>{if(!disposed)score.textContent='▶ zum Abspielen';});
       });
-      const credit=add('a','credit','Lizenz',controls);
-      credit.href='https://creativecommons.org/licenses/'+f.license+'/';
-      const source=add('a','credit','Original',controls);
-      source.href=f.source;
-      for(const link of [credit,source]){
-        link.target='_blank';
-        link.rel='noopener';
+      if(f.license){
+        const credit=add('a','credit','Lizenz',controls);
+        credit.href='https://creativecommons.org/licenses/'+f.license+'/';
+        const source=add('a','credit','Original',controls);
+        source.href=f.source;
+        for(const link of [credit,source]){
+          link.target='_blank';
+          link.rel='noopener';
+        }
       }
       video.onloadedmetadata=()=>{
         if(video!==projection||disposed)return;
@@ -466,7 +468,7 @@ export function mountVenue(container, state, { complete, close, routeFilm }) {
       };
       video.play().catch(()=>{if(!disposed&&video===projection)score.textContent='▶ zum Abspielen';});
     }
-    if(state.interior)screenFilm(showing(state.city));
+    if(state.interior&&!state.seat?.number)screenFilm(showing(state.city));
     else programmeList();
   }
   return dispose;

@@ -9,7 +9,7 @@ import {metroGates,metroPlatform} from './metro-art.mjs';
 import {metroFloor,metroStops} from './metro.mjs';
 import {fittingStage} from './boutique.mjs';
 import {pressStage} from './bench-press.mjs';
-import {projector} from './projection.mjs';
+import {projector,seatView} from './projection.mjs';
 import { streetRescueLens } from './emergency.mjs';
 import { gateX, inverRoute, helipad } from './inver.mjs';
 import { operations, operationPoint } from './operation-sites.mjs';
@@ -64,12 +64,14 @@ import { distantAlps } from './alpen-art.mjs';
 import { craneTarget, isFelled, propCondition } from './construction.mjs';
 import { createConstruction } from './construction-art.mjs';
 import { createHands, createThrowEffects } from './first-person.mjs';
-import { focusStrength, sightDrop, overheadPitch } from './focus.mjs';
+import { focusStrength, sightDrop, overheadPitch, sightPitch } from './focus.mjs';
 import { getObjective } from './simulation.mjs';
 import { cashSpots } from './street.mjs';
 import { objectiveProp, buildObjectiveProp } from './objective-art.mjs';
 import { buildCabin, buildDashboard, vehicleStage } from './fleet-art.mjs';
 import { chaseLens } from './vehicle-camera.mjs';
+import {drawHarborSpan} from './harbor-span.mjs';
+import { drawParking } from './parking.mjs';
 import { drawJumpLanes } from './handling.mjs';
 import { createMirror } from './road-view.mjs';
 import { createSurfaceRays } from './surface-rays.mjs';
@@ -353,8 +355,10 @@ function street(g, x, z, coast, detail) {
     }
   }
   if (coast) {
-    g.box(COAST+.29,-1.1,z+30,.58,1.17,BLOCK,z<360 ? 0xe8b687 : 0xf5c682);
+    const start=z===0?6.2:0, end=z===-60?53.8:60;
+    g.box(COAST+.29,-1.1,z+(start+end)/2,.58,1.17,end-start,z<360 ? 0xe8b687 : 0xf5c682);
     if (!edge && z<360) for (let i=4;i<BLOCK;i+=8) {
+      if(Math.abs(z+i)<6.2)continue;
       g.box(COAST+.5,0,z+i,.65,.91,.65,INK);
       g.box(COAST+.5,.91,z+i,.72,.18,.72,CREAM);
     }
@@ -399,6 +403,11 @@ function street(g, x, z, coast, detail) {
       continue;
     }
     if (!lane) continue;
+    if(coast&&horizontal&&cz===0){
+      for(let i=33;i<53;i+=7)line(i,3.3,.18,.018,0xffce7e);
+      for(const s of [-1,1])rect(41.5,s*4.59,23,.14,.021,0xe5d1a7);
+      continue;
+    }
     if (edge) {
       if(!horizontal && ((x===420 && z===60) || (x===300 && z===420))) {
         ridgeSegment(g,x,z,detail);
@@ -819,6 +828,7 @@ export function makeBlock(cx, cz, detail, state,rayLight=false) {
   if(rayLight)g.rayStep=detail?(rayLight==='deep'?1.6:2.5):6;
   g.lights = new Geometry();
   if(lichtBlock(cx,cz)){
+    drawParking(g,cx,cz,detail);
     drawLichtBlock(g,cx,cz,detail,state);
     return g;
   }
@@ -830,6 +840,7 @@ export function makeBlock(cx, cz, detail, state,rayLight=false) {
   concourses(g,cx,cz,detail);
   drawStreetDetails(g, cx, cz, detail);
   drawJumpLanes(g,cx,cz,detail);
+  drawParking(g,cx,cz,detail);
   addNeighbourhood(g,cx,cz,detail,state);
   for (const stop of busStops) if (Math.floor(stop.x / BLOCK) === cx && Math.floor(stop.z / BLOCK) === cz) {
     const { x, z } = stop;
@@ -1195,7 +1206,7 @@ export function cameraDistance(x, z, dx, dz, distance, height, baseY, state, cha
   }
   if(z< -325)for(const p of nearbyFixtures(state,x,z,distance+3))clip(p,p.w,p.d,p.y+p.h,p.y);
   if(x>523&&x<659&&z>270&&z<445)clipCabins(x,z,limit,clip);
-  if(x>140&&x<400&&z>270&&z<440)clipPark(x,z,limit,clip);
+  if(x>140&&x<400&&z>270&&z<440)clipPark(x,z,limit,clip,state);
   if(Math.abs(z-hut.z)<limit+4&&Math.abs(x-hut.x)<limit+4){
     const y=terrainHeight(hut.x,hut.z);
     clip(hut,hut.w,hut.d,y+hut.apex,y+hut.eave-.1);
@@ -1546,6 +1557,10 @@ export function createWorld(pc, app) {
   const daylight = celestial(false).render(pc, app, outdoors, 'Sun', skyLights);
   const starlight = celestial(true).render(pc, app, outdoors, 'Moon and stars', skyLights);
   makeSea().render(pc, app, outdoors, 'Sea', material);
+  const harborSteel=new Geometry(),harborBeacons=new Geometry();
+  drawHarborSpan(harborSteel,harborBeacons);
+  const spanRoad=harborSteel.render(pc,app,outdoors,'Inver · road bridge',material);
+  const spanLights=harborBeacons.render(pc,app,outdoors,'Inver · bridge lights',lights);
   const ripples = seaRipples().render(pc, app, outdoors, 'Waves', material);
   const wake = bowWave().render(pc, app, outdoors, 'Foam', material);
   const buoy = signalBuoy().render(pc, app, outdoors, 'Tide station', lights);
@@ -1676,6 +1691,7 @@ export function createWorld(pc, app) {
   let footPhase = 0, footWeight = 0;
   let style = 'sunset', bearing = 0, lastState, roomNode, renderedRoom = null, updateChapter, insertActive=false;
   let cameraMode = 'third', orbit = 0, elevation = 0, zoom = 1, quality = 1, viewDistance = 0, stickBearing;
+  let eyePitch=0, lensZoom=0;
   let lightKey = '', waypoint = null;
   const roomClear = new pc.Color(0.12, 0.13, 0.17);
   function setCameraMode(next,draw=true) {
@@ -2104,7 +2120,7 @@ export function createWorld(pc, app) {
       markerBelow.setEulerAngles(0,state.heading*DEG,0);
     }
     const craft = wide || offshore;
-    bearing = stickBearing ?? ((first ? seat?.heading ?? state.heading : heading) + (pixel && !room && !first && !state.aiming && !craft ? 0.32 : 0) +
+    bearing = stickBearing ?? ((first ? seat?.heading ?? state.heading : heading) + (pixel && !room && !first && !state.aiming && !inCar && !craft ? 0.32 : 0) +
       (first && !inCar && !seat ? 0 : orbit));
     if(atWindow)bearing=state.heading+state.windowYaw;
     const dx = Math.sin(bearing), dz = Math.cos(bearing);
@@ -2289,7 +2305,8 @@ export function createWorld(pc, app) {
     } else if (state.ferry) {
       const yaw=orbit+.95+.22*Math.sin(state.ferry.phase*5.86);
       const range=(first?3.42:9.9)*zoom;
-      const camY=first?2.5:Math.max(2,4.3+elevation*6);
+      const clearance=Math.max(0,Math.min(1,(Math.abs(z)-18)/22));
+      const camY=first?2.5:Math.max(2,Math.min(3.12+clearance*8,4.3+elevation*6));
       camera.camera.fov=first?68:53+9*portrait;
       camera.setPosition(x-Math.sin(yaw)*range,camY,z-Math.cos(yaw)*range);
       camera.lookAt(x,1.13,z);
@@ -2326,15 +2343,20 @@ export function createWorld(pc, app) {
       }
       const eyePos=camera.getPosition();
       first=Math.hypot(eyePos.x-px,eyePos.z-pz)<1.83;
-      const fall=(.48+elevation*9)/13.89+sightDrop(state);
+      const fall=(.48+eyePitch*9)/13.89+sightDrop(state);
       camera.camera.fov=65+10*portrait-5*arc;
       camera.lookAt(px+dx*aimD,eyeY-fall*(aimD-.11),pz+dz*aimD);
       if(arc)camera.rotateLocal(0,0,-arc*state.leap.side*4.8);
+    } else if (seat&&room?.kind==='cinema'&&!state.handsetOpen) {
+      const shot=seatView(room.fixtures.find(f=>f.kind==='screen'),seat,first,device.width/device.height,innerHeight);
+      camera.camera.fov=shot.fov;
+      camera.setPosition(...shot.eye);
+      camera.lookAt(...shot.aim);
     } else if (first&&atWindow) {
       const edge=firingPoint(state),eye=height+1.61;
       camera.camera.fov=67+portrait*10;
       placeEye(edge.x+dx*.11,eye,edge.z+dz*.11,false);
-      camera.lookAt(edge.x+dx*14,eye-.48-elevation*9,edge.z+dz*14);
+      camera.lookAt(edge.x+dx*14,eye-.48-eyePitch*9-sightDrop(state)*13.89,edge.z+dz*14);
     } else if (first) {
       camera.camera.fov = state.scoped && state.aiming ?
         (state.life.item==='sniper'?12.55+2.48*portrait:36.6+6.9*portrait) : 67 + 10 * portrait;
@@ -2351,7 +2373,7 @@ export function createWorld(pc, app) {
       const motion = inCar && !craft ? (state.rideLift || 0) + (state.stillCuts ? 0 :
         ((state.rideBounce || 0) - (state.rideLift || 0))*.56) : 0;
       placeEye(px + dx * front, eyeY + step + motion, pz + dz * front, false);
-      camera.lookAt(px + dx * 14, eyeY + motion + lean - 0.48 - elevation * 9 - sightDrop(state)*13.89, pz + dz * 14);
+      camera.lookAt(px + dx * 14, eyeY + motion + lean - 0.48 - eyePitch * 9 - sightDrop(state)*13.89, pz + dz * 14);
       if(weight>.01)camera.translateLocal(sway,0,0);
       if(frameView?.eyeLevel) {
         const dip=Math.sin(Math.PI*frameView.t)**2;
@@ -2396,6 +2418,7 @@ export function createWorld(pc, app) {
       const lens = chaseLens(state,{distance,eye,height,arm,dx,dz,pixel,dt,
         fov:camera.camera.fov, aspect:device.width/device.height},cameraDistance);
       arm = lens.arm;
+      streets.protectView(state.x,lens.centerY,state.z,lens.radius);
       camera.camera.fov=lens.fov;
       camera.setPosition(lens.x,lens.y,lens.z);
       camera.lookAt(lens.aimX,lens.aimY,lens.aimZ,dx,0,dz);
@@ -2408,7 +2431,7 @@ export function createWorld(pc, app) {
       obstructed=closeCameraObstructsAvatar(arm,inCar,seat);
       const lead=!inCar && !seat ? Math.max(0,1.9-arm) : 0;
       const look = arm * (craft ? 0.55 : pixel ? 0.19 + drive * 0.09 : 0.39 + drive * 0.21)+lead;
-      const base = height + state.jumpY * 0.43;
+      const base = height + state.jumpY * 0.43 - (state.seaJump?.y||0)*.43;
       // As the camera pulls in, lower the pixel view on the same arc. A
       // nine-metre eye over a two-metre arm looks straight through shop signs.
       const slope=clamp((arm-1.95)/Math.max(.1,distance-1.95),0,1);
@@ -2431,6 +2454,11 @@ export function createWorld(pc, app) {
       camera.lookAt(px+dx*gaze+((arrival?.x??px)-px)*mix*.19,
         y+((arrival?.y??y)-y)*mix*.43,pz+dz*gaze+((arrival?.z??pz)-pz)*mix*.19);
     }
+    const magnify=!insert&&!focus&&!state.handsetOpen&&!state.rideView&&!state.defeat&&!state.emergency&&!state.arrest;
+    const targetZoom=magnify&&state.viewZoom?1:0;
+    lensZoom+= (targetZoom-lensZoom)*(state.stillCuts||!magnify?1:1-Math.exp(-dt*21));
+    if(Math.abs(targetZoom-lensZoom)<.001)lensZoom=targetZoom;
+    if(lensZoom>0)camera.camera.fov=2*DEG*Math.atan(Math.tan(camera.camera.fov/(2*DEG))/(1+.75*lensZoom));
     const stumble=!insert&&!focus&&!state.stillCuts?stumbleMix(state):0;
     if(stumble && first) {
       camera.translateLocal(0,-.64*stumble,0);
@@ -2462,11 +2490,11 @@ export function createWorld(pc, app) {
     mirror(state,height,!!room||!!insert||!!state.rideView||!!state.storyClip||atWindow||
       first && (Math.cos(orbit)<.76 || Math.abs(elevation)>.52),first);
     updateCockpit(state, first&&!atWindow);
-    hands(state,!wildlifePrint&&first&&state.crossing?.mode!=='flight',driverRig,frameView?.eyeLevel?frameView.t:null);
+    hands(state,!wildlifePrint&&first&&!seat?.number&&state.crossing?.mode!=='flight',driverRig,frameView?.eyeLevel?frameView.t:null);
     if (!room) thrown(state,first);
     // The shutter captures one frame through the player's own lens. Omit
     // Milo's back and guidance overlay without changing bearing or viewpoint.
-    life.update(figureState, dt, camera.getPosition(), first||obstructed||wildlifePrint, quality,frameView,camera);
+    life.update(figureState, dt, camera.getPosition(), first||obstructed||wildlifePrint||!!state.rideView, quality,frameView,camera);
     rescueLine(state,life.kometSocket());
     parkArt(state);
     gardens(state);
@@ -2534,14 +2562,15 @@ export function createWorld(pc, app) {
     updateOuter(state,first,position);
     updateIsland(state,radius+(state.crossing?.mode==='flight'?94:0),quality>1&&!compactReflections);
     updateSummit(state);
-    fins(state);
+    fins(state,quality>1&&!compactReflections);
     underwater(state);
     metroSigns(state);
+    spanRoad.enabled=spanLights.enabled=x<65&&x>-890&&Math.abs(z)<460;
     ripples.enabled = !diving && (x < COAST + 48 || x > 480 || z < -420 || z > 480);
     if (ripples.enabled) ripples.setPosition(Math.round(x / 70) * 70 + Math.sin(time * 0.84) * 0.38,
       -0.861, Math.round(z / 70) * 70 + Math.cos(time * 0.62) * 0.27);
     const stroke=state.swimming&&!diving&&Math.abs(state.speed)>.6;
-    wake.enabled = stroke || offshore && under<.18 && Math.abs(state.speed) > 1;
+    wake.enabled = stroke || offshore && !state.seaJump && under<.18 && Math.abs(state.speed) > 1;
     if (wake.enabled) {
       wake.setPosition(x, x < COAST || x > 480 || z < -420 || z > 480 ? -.78 : .16, z);
       wake.setEulerAngles(0, state.heading * DEG + (state.speed < 0 ? 180 : 0), 0);
@@ -2621,6 +2650,7 @@ export function createWorld(pc, app) {
       // from another slot can have the same address and revision number.
       if (!nextState || roomFor(nextState) !== renderedRoom) renderRoom(null);
       arm = Infinity;
+      lensZoom=0;
     },
     projectActor(actor) {
       targetPoint.set(actor.x, (actor.y || 0) + (actor.pose === 'sit' ? 0.78 : 1.15), actor.z);
@@ -2648,6 +2678,7 @@ export function createWorld(pc, app) {
     },
     setView(yaw, pitch, scale, heldBearing) {
       stickBearing = heldBearing;
+      eyePitch=sightPitch(pitch);
       orbit = yaw; elevation = clamp(pitch, -0.95, 1.3); zoom = clamp(scale, 0.64, 1.75);
     },
     setQuality(value,rayLight=false,compact=false,distance=0,surfaceRays=false) {

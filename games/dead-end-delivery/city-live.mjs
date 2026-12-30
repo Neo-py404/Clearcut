@@ -1,7 +1,9 @@
 import { nordCalls,nextOrder } from './nordglas.mjs';
+import { showing } from './screenings.mjs';
 import { pendingShift,shiftCall } from './career-calls.mjs';
 import { branchCalls,branchRing,branchRinging } from './bank-branches.mjs';
 import { buildingFor, cityAttractions, HOME_ID } from './map.mjs';
+import {parkEntrance,parkOffer,parkPrice,parkStation} from './park-entry.mjs';
 import { cut } from './moments.mjs';
 import { board, homeGarage, homeCar, findParkingSpace, usesFuel } from './fleet.mjs';
 import { pumpAt, pumps } from './city-atlas.mjs';
@@ -20,7 +22,7 @@ const address=id=>{const house=buildingFor(id);return {id,...house.door,name:hou
 export const jobs=[
   {id:'rescue',name:'Rauch im Treppenhaus',who:'Leitstelle',text:'Die Rauchmelder schlagen an. Bring die Bewohnerin beim Ausgang in Sicherheit und begleite sie ins Spital Süd.',pay:65,
     stops:()=>[[address('b:0:0:1'),'Bewohnerin am Ausgang abholen'],[site('clinic'),'An die Notaufnahme übergeben']]},
-  {id:'customs',name:'Die letzte Fähre',who:'Hafenzoll',text:'Ein Koffer wartet beim Zoll. Die Besitzerin hat am Riesenrad noch eine Runde Zeit.',pay:42,
+  {id:'customs',name:'Die letzte Fähre',who:'Hafenzoll',text:'Ein Koffer wartet beim Zoll. Die Besitzerin wartet vor dem Eingang zum Lunapark.',pay:42,
     stops:()=>[[site('customs'),'Gepäckschein prüfen'],[site('fair'),'Koffer übergeben']]},
   {id:'courtside',name:'Flutlicht',who:'Lea',text:'Unsere Anzeigetafel ist ausgefallen. Hol den Ersatz im Zollamt und bring ihn zum Basketballplatz.',pay:52,
     stops:()=>[[site('customs'),'Ersatzteil übernehmen'],[court,'Anzeigetafel reparieren']]},
@@ -103,7 +105,7 @@ export function loadCity(raw={},time=0) {
     next:Number.isFinite(d.next)?Math.min(time+180,Math.max(0,d.next)):time+38,
     last:caller(d.last)?.id??'',story:storyMessage(d.story)?.id??'',silent:!!d.silent,filmTime:integer(d.filmTime,146),
     screened:d.screened===true,
-    cinemaFilm:d.cinemaFilm==='spring'?'spring':'caminandes',springTime:integer(d.springTime,464),
+    cinemaFilm:showing(d).id,springTime:integer(d.springTime,464),parcelTime:integer(d.parcelTime,32),
     hoops:integer(d.hoops),best:integer(d.best,5),moneyMark:integer(d.moneyMark),
     owned:Array.isArray(d.owned)?[...new Set(d.owned.filter(k=>/^car-\d{1,2}$/.test(k)))].slice(0,100):[],
     log:(Array.isArray(d.log)?d.log:[]).filter(v=>typeof v==='string').slice(0,18).map(v=>v.slice(0,120))};
@@ -187,7 +189,7 @@ export function cityAction(s){
     if(s.parked.fuel<25)return ['refuel','Tankservice'];
   }
   if(s.inCar || s.aiming || s.stars) return null;
-  if(near(s,site('fair'),6)) return ['wheel','Riesenrad · 24 s'];
+  if(near(s,site('fair'),40))return parkOffer(s);
   if(near(s,court,20)) return ['hoops','Basketball · Preisgeld'];
   return null;
 }
@@ -217,8 +219,21 @@ export function useCity(s,id){
     }
     s.journal.waypoint=null;
     s.saveDue=true;
-  } else if(id==='wheel') {s.wheelUntil=s.time+24;cut(s,'fair',site('fair'));}
-  else if(id==='exit') {s.wheelUntil=0;s.rideView=null;}
+  } else if(id==='park-pass'){
+    if(s.money<parkPrice){notice(s,'Dauerkarte · Dir fehlen noch $'+(parkPrice-s.money)+'.');return false;}
+    s.money-=parkPrice;
+    s.parkPass=true;
+    s.saveDue=true;
+    notice(s,'Dauerkarte · −$'+parkPrice+' · Alle Fahrten inklusive! Folge dem roten Teppich.');
+  } else if(id==='park-way'){
+    Object.assign(s,parkEntrance,{speed:0,heading:0});
+    s.saveDue=true;
+  } else if(id==='park-juice'||id==='park-corn')s.parkMenu=id;
+  else if(id==='wheel') {s.wheelFast=false;s.wheelUntil=s.time+24;cut(s,'fair',parkStation);}
+  else if(id==='exit') {
+    if(s.moment?.shot.id==='fair')s.moment=null;
+    s.wheelUntil=0;s.rideView=null;s.wheelFast=false;
+  }
   else if(id==='treat'){s.health=100;cut(s,'first-aid');tell(s,'Notaufnahme','Das hält. Die nächste Woche machst du langsam, ja?');}
   else if(id==='customs') return acceptJob(s,'customs');
   else return false;

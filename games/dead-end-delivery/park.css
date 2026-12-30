@@ -9,6 +9,14 @@
   font-size:14px;
 }
 #park-ticket { background:#ffc858; color:#2d263c; }
+#city-action[data-id="park-pass"] { background:#ffce71; color:#24233d; }
+.park-modes .game-button, .park-counter .game-button { flex:1; min-height:44px; }
+.park-counter .park-row:first-child .game-button { flex:none; }
+.park-modes [aria-pressed=true], .park-counter .park-row:not(:first-child) .game-button:last-child { background:#7ce7ce; color:#13283d; }
+.park-counter p { color:#ffce71; }
+.park-counter>strong { margin-top:6px; }
+.park-counter .game-button { white-space:normal; }
+#hud:has(.park-board:not([hidden])) :is(#speech,#city-action,#park-ticket,#incoming) { visibility:hidden; pointer-events:none; }
 .park-board {
   z-index:8;
   pointer-events:auto;

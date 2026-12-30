@@ -72,9 +72,10 @@
 @media(min-width:768px) {
   #lesson {
     --right:508px;
-    --room:min(31vw,100vw - 2 * var(--side) - 206px - var(--right));
+    --reserve:var(--lesson-clearance,var(--right));
+    --room:min(33vw,100vw - 2 * var(--side) - 206px - var(--reserve));
     margin-top:var(--top); max-width:var(--room);
-    left:min(45%,100% - var(--side) - var(--right) - var(--room) / 2);
+    left:min(45%,100% - var(--side) - var(--reserve) - var(--room) / 2);
   }
   .mouse-play #lesson { --right:610px; }
 }

@@ -1,6 +1,9 @@
 import { dressWounds } from './injuries.mjs';
-import { distance, roomFor, timeLabel, updateClock, useObject } from './habitat.mjs';
-import { HOME_ID } from './map.mjs';
+import { distance, roomFor, timeLabel, updateClock, useObject, useOutfit } from './habitat.mjs';
+import { HOME_ID, buildingFor, entranceFor } from './map.mjs';
+import { terrainHeight } from './island.mjs';
+import { outfitSet } from './cast-art.mjs';
+import { separated } from './street.mjs';
 import { cut } from './moments.mjs';
 import { myRoom } from './premises.mjs';
 
@@ -74,6 +77,59 @@ export function restaurantStatus(state) {
     dine: 'Dein Essen ist fertig. Such dir einen Platz am Tisch.', done: 'Auftrag abgeschlossen. Du kannst weiterhin von der Karte bestellen.' })[state.lifestyle?.restaurant || 'offer'];
 }
 
+// A living patient always belongs to the rescue interaction. Once dispatch
+// assigns a crew, its treatment and stretcher sequence have sole control.
+export function outfitAction(s) {
+  if (s.rating!=='brutal' || s.film?.scene!=='free' || !onFoot(s) || s.swimming || s.carrying ||
+      s.emergency || s.police?.surrender || s.police?.interview || s.onTrain || s.busRide) return null;
+  let pick=null, nearest=1.85;
+  for (const id in s.down) {
+    const e=s.down[id];
+    if (!e.fatal || !e.outfitId || e.taken || e.transported || e.carried || e.medic || e.vehicle ||
+        e.until<=s.time || e.interior!==s.interior || e.unit!==(s.unit||'') || s.police?.disguise?.id===id ||
+        !e.patient || !['person','worker'].includes(e.patient.kind) || s.locker.sets.includes(e.outfitId)) continue;
+    const gap=distance(s,e);
+    if (gap>nearest || Math.abs(e.height-(s.interior?0:terrainHeight(s.x,s.z)))>1.35 || separated(s,e)) continue;
+    const set=outfitSet(e.outfitId);
+    if (!set) continue;
+    nearest=gap;
+    pick={id:'outfit:take',person:id,label:'Outfit stehlen',detail:set.name+' · In den Kleiderschrank',x:e.x,z:e.z};
+  }
+  return pick;
+}
+
+export function takeOutfit(s,person) {
+  if (!person || outfitAction(s)?.person!==person) return false;
+  const e=s.down[person], locker=s.locker;
+  locker.sets.unshift(e.outfitId);
+  e.taken=true;
+  s.gesture={at:s.time,pose:'work'};
+  s.saveDue=true;
+  s.events.push({type:'notification',text:outfitSet(e.outfitId).name+' im Kleiderschrank'+
+    (locker.sets.length===1?' · Geh nach Hause und zieh das Outfit an.':'')});
+  return true;
+}
+
+export function lockerGoal(s) {
+  if (s.rating!=='brutal' || s.film?.scene!=='free' || !s.locker?.sets.length || s.locker.changed) return null;
+  return {...entranceFor(buildingFor(HOME_ID)),locker:true,label:'Kleiderwechsel · Nach Hause'};
+}
+
+export function wearSet(s,id) {
+  const set=outfitSet(id);
+  if (!set || s.rating!=='brutal' || !s.locker.sets.includes(id) || homeLifestyleAction(s)?.id!=='home:wardrobe' ||
+      s.highStreet?.laundry?.top===set.top) return false;
+  for (const slot of ['top','shoes','accessory']) {
+    if (!s.clothes[slot].includes(set[slot])) s.clothes[slot].push(set[slot]);
+    useOutfit(s,slot,set[slot]);
+  }
+  s.outfit.set=id;
+  if (!s.locker.changed) s.events.push({type:'notification',text:'Kleiderwechsel abgeschlossen · '+set.name+' angezogen'});
+  s.locker.changed=true;
+  s.saveDue=true;
+  return true;
+}
+
 export function homeLifestyleAction(state, room = roomFor(state)) {
   if (!onFoot(state) || !room) return null;
   const service = restaurantStep(state, room);
@@ -83,7 +139,8 @@ export function homeLifestyleAction(state, room = roomFor(state)) {
   const furniture = nearby(state, room.fixtures.filter(f => ['bed', 'wardrobe'].includes(f.kind)), 1.95);
   if (!furniture) return null;
   const { x, z } = furniture;
-  if (furniture.kind === 'wardrobe') return { id: 'home:wardrobe', label: 'Kleiderschrank öffnen', detail: 'Gekaufte Kleidung anziehen', x, z };
+  if (furniture.kind === 'wardrobe') return { id: 'home:wardrobe', label: 'Kleiderschrank öffnen',
+    detail: lockerGoal(state)?'Neues Outfit anziehen':'Kleidung wechseln', x, z };
   const restriction = sleepRestriction(state);
   return { id: 'home:sleep', label: 'Bis 07:30 schlafen', detail: restriction || 'Leben wiederherstellen', x, z,
     disabled: !!restriction };

@@ -305,6 +305,11 @@ export function frameCut(s,frame,y,portrait,clipEye) {
   if(!frame||frame.blocked||frame.eyeLevel)return null;
   const {m}=frame;
   if(m.shot.id==='train-brake'&&s.railIncident)return railShot(s,frame.t,portrait);
+  if(m.shot.id==='fair'&&s.wheelUntil>s.time){
+    // See the wheel above the entrance arch before switching to the cab.
+    const rise=ease(frame.t);
+    return {eye:[257+3*rise,7.6+3.1*rise,321.5],aim:[260,12.5,340],fov:75+portrait*8};
+  }
   // Stay on the street side of the facade. A normal shoulder camera would
   // start inside the blast and miss the entire vertical movement.
   if(m.tower){

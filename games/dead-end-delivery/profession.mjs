@@ -1,7 +1,7 @@
 import { storyInsert } from './story-player.mjs';
 import { roundsLeft } from './rounds.mjs';
 import {skyline,tracks,storms,hasClearance,forestActor,airTarget,airHint,airAction,stormSpeaker,
-  resupply,fieldLines,relayId,villaId,collarSite} from './summit.mjs';
+  resupply,fieldLines,relayId,villaId,collarSite,balconyActors,guardCount,guardsDown,sentryId} from './summit.mjs';
 import {strikeRelay} from './city-damage.mjs';
 import {renderShifts,shiftTime} from './shift-ui.mjs';
 import { places, buildingFor, berths, HOME_ID } from './map.mjs';
@@ -59,6 +59,8 @@ export function restoreProfession(raw,time=Infinity,rating,loadingSave=false){
     retryAt:active && Number.isFinite(raw.retryAt) && raw.retryAt>time?
       Math.min(time+((branch||main).steps[raw.stage].kind==='target'?60:.45),raw.retryAt):0,
     attempt:active?int(raw.attempt,999999):0,
+    ...(active&&main===skyline&&raw.stage===1&&Array.isArray(raw.guards)?
+      {guards:[...new Set(raw.guards.slice(0,guardCount).filter(i=>Number.isInteger(i)&&i>=0&&i<guardCount))]}:{}),
     ...(active&&main===tracks&&raw.stage>=3&&Number.isFinite(raw.beastAt)?
       {beastAt:Math.max(0,Math.min(time,raw.beastAt))}:{}),
     mistakes:active?int(raw.mistakes,99):0,best:int(raw?.best,999999),rounds:int(raw?.rounds,9999)};
@@ -73,7 +75,8 @@ export function join(s,k){
   if(s.city){s.city.workAt=s.time+7;s.city.offered='';}
   s.journal.waypoint=null;
   s.saveDue=true;
-  s.events.push({type:'subtitle',speaker:'Milo',text:accepted[k]});
+  // The first selection cuts directly to Nela's call. Avoid two simultaneous lines.
+  if(s.film?.scene!=='profession')s.events.push({type:'subtitle',speaker:'Milo',text:accepted[k]});
   return true;
 }
 export function renderProfession(tools) {
@@ -278,6 +281,7 @@ const bonusSeconds=(s,m)=>Math.max(0,Math.ceil(timeLimit(m)-(s.profession.stage?
 function resetContract(p){
   p.slot=null;
   delete p.beastAt;
+  delete p.guards;
   Object.assign(p,{active:false,stage:0,branch:false,started:0,mistakes:0,retryAt:0,attempt:0,storm:null,legacy:false});
 }
 function blockedBy(s){
@@ -354,7 +358,8 @@ function hint(s,c){
     if(c.p.retryAt>s.time)return 'Neuer Versuch in '+Math.ceil(c.p.retryAt-s.time)+' s';
     const down=s.down?.[actorId(c)];
     if(down)return 'Neuer Versuch in '+Math.max(1,Math.ceil(down.until+8-s.time))+' s';
-    if(t.tycoon)return s.life.item!=='sniper'?'Sniper wählen':s.scoped?'Goldene Krawatte':'6× antippen';
+    if(t.tycoon)return s.life.item!=='sniper'?'Sniper wählen':!s.scoped?'6× antippen':
+      guardsDown(c.p)<guardCount?'Viktor geschützt':'Goldene Krawatte';
     if(t.range)return !s.life.sniper?'Sniper bei Nela':'Visier ab '+t.range+' m';
     if(!roundsLeft(s))return 'Munition bei Nela';
   }
@@ -381,7 +386,8 @@ export function professionGoal(s){
   const stop=task.air?airTarget(s,task):task.clue==='beacon'?{...task,...collarSite(s)}:
     s.onTrain&&task.kind==='train'?task.arrival:task;
   const shelter=task.at==='refuge-stone';
-  const label=(p.stage+1)+'/'+mission.steps.length+' · '+task.label;
+  const progress=task.tycoon?'Wachen '+guardsDown(p)+'/'+guardCount:(p.stage+1)+'/'+mission.steps.length;
+  const label=progress+' · '+task.label;
   return {x:stop.x,z:stop.z,id:'contract:'+p.role+':'+(c.serial??c.rank)+':'+p.stage,name:stop.name,computer:task.kind==='signal',
     ...(task.air?{air:task.air}:{}),...(task.tycoon?{balcony:true,lookout:skyline.steps[0]}:{}),
     ...(task.beast?{beast:true}:{}),...(shelter?{shelter:true}:{}),
@@ -430,6 +436,13 @@ function finishStep(s,c){
   p.stage++;
   p.retryAt=0;
   p.attempt=0;
+  if(task.tycoon)delete p.guards;
+  if(task.clue==='scope'){
+    // An abandoned attempt may still have patients awaiting evacuation.
+    // Give the replacement detail distinct identities until they clear.
+    const patients=Object.keys(s.down);
+    while(patients.some(key=>key===actorId(c)||key.startsWith(actorId(c)+'-guard-')))p.attempt++;
+  }
   s.journal.waypoint=null;
   s.saveDue=true;
   s.gesture={pose:({take:'collect',drop:'handover',inspect:'survey',rescue:'resuscitate',arrest:'cuff',theft:'pry',timing:'wind'})[task.kind]||'nod',at:s.time};
@@ -565,6 +578,7 @@ export function professionActors(s){
   const id=actorId(c);
   if(s.down?.[id]||mark&&p.retryAt>s.time)return [];
   if(task.beast)return [forestActor(s,task,id)];
+  if(task.tycoon)return balconyActors(s,id);
   const kind=task.kind==='arrest'?'suspect':mark?'target':'resident';
   const contact=task.target || (p.role==='courier' && !rank?'Lu':task.at==='pizzeria'?'Sofia':
     ['Ari','Nora','Dario','Lena','Miro','Liv'][(rank+p.stage)%6]);
@@ -576,8 +590,13 @@ export function professionActors(s){
 }
 export function contractHit(s,actor){
   const c=current(s);
-  if(!c||c.task.kind!=='target'||actor?.id!==actorId(c)||actor.contractKind!=='target'||
+  if(!c||c.task.kind!=='target'||actor?.contractKind!=='target'||actor.protected||c.p.retryAt>s.time||
     s.shot?.hitId!==actor.id||s.shot.at!==s.time||s.lastShot!==s.time||s.interior)return false;
+  const sentry=c.task.tycoon&&guardsDown(c.p)<guardCount;
+  if(sentry){
+    const i=actor.sentry;
+    if(!Number.isInteger(i)||i<0||i>=guardCount||c.p.guards?.includes(i)||actor.id!==sentryId(actorId(c),i))return false;
+  }else if(actor.id!==actorId(c))return false;
   const d=Math.hypot(s.x-actor.x,s.z-actor.z);
   if(c.task.range && (d<c.task.range||s.life.item!=='sniper'||!s.scoped)){
     c.p.mistakes=Math.min(99,c.p.mistakes+1);
@@ -587,6 +606,12 @@ export function contractHit(s,actor){
     c.p.retryAt=s.time+60;
     s.saveDue=true;
     return false;
+  }
+  if(sentry){
+    (c.p.guards??=[]).push(actor.sentry);
+    s.saveDue=true;
+    if(guardsDown(c.p)===guardCount)s.events.push({type:'notification',text:'5/5 Wachen · Viktor ist jetzt ungeschützt.'});
+    return true;
   }
   finishStep(s,c);
   if(actor.beast){

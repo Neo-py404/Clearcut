@@ -74,11 +74,14 @@ function villa(g,b,wall) {
   const side=seed%3?1:-1, floor=y+h*.45, front=z-d/2;
   const tint=seed%3===2?0xa96646:seed%3?0x2d6a69:0x3a5265;
   const rim=0xf2e5c9;
+  const lookout=b.id==='b:land:adler:4';
+  // Separate the panes from their backing at 6× magnification across the ridge.
+  const paneZ=front-(lookout?.16:.07);
   g.box(x,y+.16,z,w-.08,h*.45-.16,d-.08,wall);
   g.box(x,floor,z,w,.27,d,rim);
   for(const s of [-1,1]){
     panel(g,x+s*w*.253,y+.69,front-.05,w*.285,h*.28,dark);
-    for(let i=-1;i<=1;i++) panel(g,x+s*w*.253+i*w*.09,y+.81,front-.07,w*.084,h*.28-.24,glass,highlight);
+    for(let i=-1;i<=1;i++) panel(g,x+s*w*.253+i*w*.09,y+.81,paneZ,w*.084,h*.28-.24,glass,highlight);
     panel(g,x+s*1.3,y+.17,front-.085,.49,h*.4,wood);
     panel(g,x+s*1.3,y+1.64,front-.092,.21,.55,0xffdc89);
     for(let j=0;j<4;j++) panel(g,x+s*w*(.409+j*.023),y+.19,front-.12,.17,h*.387,tint);
@@ -99,16 +102,16 @@ function villa(g,b,wall) {
   g.floor(x-side*w*.24,upper+.15,z-d*.24,w*.371,d*.29,0x53bdc4);
   for(const s of [-1,1]) g.box(x-side*w*.264+s*w*.16,upper,z-d*.405,.16,h*.324,.16,wood);
   for(let n=-2;n<=2;n++) g.box(x-side*w*.256+n*w*.093,upper+h*.324,z-d*.186,w*.048,.15,d*.468,wood);
-  if(b.id==='b:land:adler:4') {
+  if(lookout) {
     // Extend the pool terrace to the street side, with an unobstructed
     // centre and transparent space between the two metal rails.
-    g.box(x,upper-.24,front-1.08,6.4,.24,2.24,rim);
-    g.floor(x,upper-.245,front-1.08,6.4,2.24,wood);
+    g.box(x,upper-.24,front-1.08,17.8,.24,2.24,rim);
+    g.floor(x,upper-.245,front-1.08,17.8,2.24,wood);
     for (const y of [upper+.23,upper+.8]) {
-      g.box(x,y,front-2.17,6.4,.055,.07,dark);
-      for(const s of [-1,1]) g.box(x+3.16*s,y,front-1.08,.07,.055,2.16,dark);
+      g.box(x,y,front-2.17,17.8,.055,.07,dark);
+      for(const s of [-1,1]) g.box(x+8.86*s,y,front-1.08,.07,.055,2.16,dark);
     }
-    for(const i of [-3,-1,1,3]) g.box(x+i*1.05,upper,front-2.17,.07,.81,.07,wood);
+    for(let i=-5;i<=5;i+=2)g.box(x+i*1.77,upper,front-2.17,.07,.81,.07,wood);
     panel(g,x-6.28,upper,front+.12,6.15,.86,glass,highlight);
   } else {
     panel(g,x-side*w*.187,upper,front+.12,w*.58,.86,glass,highlight);

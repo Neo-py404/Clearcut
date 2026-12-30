@@ -127,7 +127,9 @@ function exit(s,why,findLanding,code) {
   const landing=findLanding(base);
   if (!landing) return;
   if (code) {
-    s.emergedAt=s.time;
+    // Street traffic streams back in on the frame after the landing check.
+    // Give the climber the same clearance as a player standing up in traffic.
+    s.lastTrafficHit=s.emergedAt=s.time;
     s.life.finds.sewerPlan=1;
     if (c&&shaftForCode(code).street.id==='sewer')storyInsert(s,'hatch');
   }

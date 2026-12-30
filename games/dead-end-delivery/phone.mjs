@@ -1,4 +1,5 @@
 import { visitLesson } from './first-steps.mjs';
+import { parkingSpaces, vehicleTitle } from './parking.mjs';
 import { buildingFor, places, buildingDirectory, entranceAt, entranceFor, busStops, busTrip, nearestStop, civicSites } from './map.mjs';
 import { technician } from './voice-cast.mjs';
 import {mountDesktop} from './desk-ui.mjs';
@@ -33,8 +34,9 @@ import { clamp, distance, homes, buyHome, furniture, furnish, takeBackFurniture,
   useOutfit, wardrobePrices, timeLabel, finishes, decorate } from './habitat.mjs';
 import { mountBoutique } from './boutique.mjs';
 import { mountPress } from './bench-press.mjs';
-import { gymSummary, restaurantStatus, restaurantStep, useRestaurant } from './housing.mjs';
+import { gymSummary, restaurantStatus, restaurantStep, useRestaurant, lockerGoal } from './housing.mjs';
 import { renderHighStreet } from './high-street.mjs';
+import {sampled,taste} from './park-entry.mjs';
 import { cut } from './moments.mjs';
 import { recipes, cook } from './living.mjs';
 import { types, paints, garageAction, recoverVehicle, returnTrafficCar, usesFuel, atGarage, homeGarage } from './fleet.mjs';
@@ -254,6 +256,11 @@ export function orderFood(s,title){
   if(s.districtLife)(s.districtLife.favourites??={})[foodFor(s)]=dish.index;
   s.emotion={name:'happy',since:s.time};
   return true;
+}
+
+export function sampleFood(s,title){
+  const dish=foodMenu(s).find(item=>item.title===title);
+  return dish?taste(s,title,dish.drink?'drink':'food'):'';
 }
 
 const apps = [
@@ -641,8 +648,8 @@ export function createPhone(ctx) {
       control.classList.add('map-shortcut');
     }
     const rides = [
-      { ...state.parked, id: 'my-ride', name: 'Mein Fahrzeug · ' + types[state.rideType].name },
-      ...state.fleet.map(v => ({ ...v, id: v.vehicleId, name: types[v.rideType].name })),
+      { ...state.parked, id: 'my-ride', name: vehicleTitle(state,state.parked,'Mein Fahrzeug · ' + types[state.rideType].name) },
+      ...state.fleet.map(v => ({ ...v, id: v.vehicleId, name: vehicleTitle(state,v,types[v.rideType].name) })),
     ];
     const sights = places.filter(p => !p.id.startsWith('trial-')).map(p=>
       p.id==='cinema'?entranceFor(buildingFor('b:-1:6:landmark')):
@@ -799,7 +806,7 @@ export function createPhone(ctx) {
         layer==='civic' ? ['hospital','bank','nightMarket','museum','justice','customs','clinic','fair','airport','home'].includes(p.kind) : layer===p.kind);
       const source = nearbyPins() || filtered || (category.value === 'Gebäude' ? buildingDirectory('all') : category.value === 'Fahrzeuge' ? rides :
         category.value === 'Fototour' ? photoSpots.map(p => ({ ...p, name: p.title + ' · ' + p.name })) :
-        busLayer ? busStops : category.value === 'Gemerkt' ? state.journal.saved : terms.length ? [...all, ...buildingDirectory('all'), ...scenes] : all);
+        busLayer ? busStops : category.value === 'Gemerkt' ? state.journal.saved : terms.length ? [...all, ...parkingSpaces(), ...buildingDirectory('all'), ...scenes] : all);
       const seen=new Set();
       const shown = source.filter(p => {
         if (p.id && seen.has(p.id)) return false;
@@ -941,6 +948,9 @@ export function createPhone(ctx) {
       body.append(missionGuide(tools,{story,point:point||destination}));
       if(goal)options.append(button('Auf Karte',()=>panel('map',{...goal,fromMission:true}),'map','gold'));
     }
+    const locker=lockerGoal(state);
+    if(locker)body.append(line('Kleiderwechsel','Geh nach Hause. Öffne den Kleiderschrank und zieh unter „Outfits“ ein gesammeltes Set an.',
+      state.interior===locker.id?node('small','Wohnung 101'):routeButton(locker,'Nach Hause')));
     if(onJob)body.append(missionGuide(tools,{role,onDuty}));
     const reels=node('div',null,'mission-reels');
     const clips=availableFilms(state);
@@ -1021,6 +1031,8 @@ export function createPhone(ctx) {
           list.append(line(m.title, m.description, m.completed ? node('small', '✓') : routeButton(placeById(goals[i]))));
         });
         if (group === 'Erledigt') {
+          if(state.rating==='brutal'&&state.locker.changed)
+            list.append(line('Kleiderwechsel','Zu Hause ein gesammeltes Outfit angezogen.',node('small','✓')));
           for (const [id, count] of Object.entries(state.activities.counts)) {
             if (count) list.append(line(activityTitle(id), count + '× abgeschlossen', node('small', '✓')));
           }
@@ -1609,13 +1621,15 @@ export function createPhone(ctx) {
       for (const car of returned) {
         const name = types[car.rideType].name + ' · ' + car.vehicleId.slice(4).padStart(2, '0');
         const controls = node('div', null, 'map-tools');
-        controls.append(routeButton({ ...car, id: car.vehicleId, name }), button('Zurückgeben', () => {
+        const locked=car.burnUntil!=null?'Brennt':car.underTow||car.vehicleId===state.towId?'Wird abgeschleppt':'';
+        controls.append(routeButton({ ...car, id: car.vehicleId, name }));
+        if(!locked)controls.append(button('Zurückgeben', () => {
           if (!confirm(name + ' an den Besitzer zurückgeben? Die Lackierung geht dabei verloren.')) return;
           if (!returnTrafficCar(state, car.vehicleId)) return;
           panel('garage');
           changed(name + ' zurückgegeben.');
         }));
-        body.append(line(name, formatDistance(position(state), car) + ' · Schaden ' + Math.round(car.damage) + ' %', controls));
+        body.append(line(name, formatDistance(position(state), car) + ' · ' + (locked||'Schaden '+Math.round(car.damage)+' %'), controls));
       }
     }
   }
@@ -1649,6 +1663,16 @@ export function createPhone(ctx) {
       const effect=drink?'Durst −'+points:'Essen +'+points+' · Wasser +'+Math.round(.12*points);
       const why=full?' · Schon versorgt':!available?' · Es fehlen $'+(price-state.money):'';
       body.append(line(title+(favourite?' · Wie zuletzt':''),effect+' · +'+life+' Leben'+savingLabel(base,price)+why,buy));
+      if(!sampled(state,title)){
+        const tryDish=button(title+' gratis probieren',()=>{
+          if(!tryDish.isConnected)return;
+          const result=sampleFood(state,title);
+          if(!result)return close();
+          panel('food');
+          changed(result);
+        });
+        body.append(tryDish);
+      }
     }
     if (kind !== 'cart' && state.life.unlocked) body.append(button('Vorräte mitnehmen',()=>panel('market'),'bag'));
   }
@@ -1708,6 +1732,7 @@ export function createPhone(ctx) {
     help.addEventListener('change', () => { state.film.help = help.checked; save(); });
     hints.append(help);
     body.append(hints);
+    select('Spielanzeigen', 'hudScale', [[1, 'Kompakt'], [1.18, 'Gross'], [1.34, 'XL']]);
     select('Touch-Grösse', 'size', [[0.88, 'Klein'], [1, 'Standard'], [1.16, 'Gross'], [1.3, 'Sehr gross']]);
     select('Abstand zum Rand', 'inset', [[12, 'Schmal'], [22, 'Normal'], [40, 'Breit'], [62, 'Sehr breit']]);
     select('Höhe der Tasten', 'lift', [[14, 'Unten'], [26, 'Standard'], [54, 'Höher'], [86, 'Hoch']]);
@@ -1854,7 +1879,7 @@ export function createPhone(ctx) {
     for (const [title, text] of [
       ['Lichtbrück','N öffnet den Reiseplan. Nimm die Fähre, wähle einen der neun Halte der Hochbahn oder fahr mit der Gondel zum Himmelsgrat.'],
       ...(state.voyage.foundCase?[['Komet','Lege den Gurt unter Lichtbrück › Komet an. Mit U oder dem goldenen Haken ziehst du dich aufs Dach. Halte K oder das Pendel zum Schwingen. E löst das Seil, O oder die Flügel bringen dich zum Boden.']]:[]),
-      ['Maus', 'Linksklick auf den Boden zum Gehen, auf eine Person zum Reden. Zum Umsehen ziehen. Rechtsklick zielt, Linksklick löst aus. Das Mausrad zoomt. V schaltet die freie Maussteuerung ein, Esc gibt die Maus wieder frei.'],
+      ['Maus', 'Linksklick auf den Boden zum Gehen, auf eine Person zum Reden. Zum Umsehen ziehen. Rechtsklick zielt, Linksklick löst aus. V zoomt in beiden Ansichten. Das Mausrad ändert den Abstand. Die linke Alt-Taste fixiert die Maus, Esc gibt sie frei.'],
       ['Rucksack', 'Tippe auf den Rucksack oder drücke B. Wähle ein Bild, dann einen Schnellplatz von 1 bis 4. Mit derselben Zahl holst du den Gegenstand im Spiel hervor.'],
       ['Filme', 'K pausiert. Überspringen geht nur bei eingeblendeter Taste. Unter Missionen → Filmarchiv kannst du erreichte Szenen nochmals ansehen. «Stadtklänge» schaltet den Filmton ein.'],
       ['Zebrastreifen', 'Warte bei Rot auf Grün. Manche Fahrer bremsen zu spät. Nach einem Sturz stehst du mit E oder «Aufstehen» wieder auf.'],
@@ -1880,6 +1905,10 @@ export function createPhone(ctx) {
     ]) body.append(line(title, text));
   }
   function savePanel() {
+    if(state.chapterReplay){
+      body.append(line('Wiederholung','Deine Welt bleibt erhalten. Zurück über Einstellungen → Kapitel → Zurück zur Welt.'));
+      return;
+    }
     const info = backupInfo();
     const paused = ctx.saveFailed;
     body.append(line(paused ? 'Speichern pausiert' : 'Automatischer Spielstand · ' + ctx.slot,

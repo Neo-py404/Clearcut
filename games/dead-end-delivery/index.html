@@ -12,8 +12,8 @@
   <link rel="icon" type="image/svg+xml" href="./assets/sieben-dollar.svg">
   <link rel="modulepreload" href="./vendor/playcanvas-2.24.3/playcanvas.min.mjs">
   <link rel="stylesheet" href="../shared/game-shell.css">
-  <link rel="stylesheet" href="./westkai.bundle.css?v=1d412b0819585c41">
-  <script type="module" src="./westkai.bundle.mjs?v=edf27be16bc98070"></script>
+  <link rel="stylesheet" href="./westkai.bundle.css?v=4b6fe8cbcf89333b">
+  <script type="module" src="./westkai.bundle.mjs?v=642375693be09edf"></script>
 </head>
 <body>
   <main class="game" id="game">
@@ -65,6 +65,7 @@
       </div>
     </section>
     <div class="hud" id="hud" hidden>
+      <div id="motor-fire" hidden role="alert"><b></b><strong></strong></div>
       <div id="recovery" hidden role="status">
         <span id="recovery-event"></span>
         <strong id="recovery-title"></strong>
@@ -100,9 +101,9 @@
             <span id="clock"></span>
           </div>
           <div class="quick-actions">
-            <button class="game-button" id="mouse-view" type="button" aria-label="Freie Maussicht" aria-pressed="false" aria-keyshortcuts="V" title="Maus zum Umsehen fixieren (V). Esc gibt sie frei." hidden>
+            <button class="game-button" id="mouse-view" type="button" aria-label="Freie Maussicht" aria-pressed="false" aria-keyshortcuts="Alt" title="Linke Alt-Taste zum Umsehen, Esc zum Freigeben. V zoomt." hidden>
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 3v6M6 10h12"/></svg>
-              <span>Maus · V</span>
+              <span>Maus · Alt</span>
             </button>
             <button class="game-button" id="camera-mode" data-icon="camera" aria-label="Kamera wechseln" aria-pressed="false" aria-keyshortcuts="C"><span>3. Person</span></button>
             <button class="game-button" data-panel="map" data-icon="map" aria-label="Karte" aria-keyshortcuts="M"><span>Karte</span></button>
@@ -127,6 +128,7 @@
           <button type="button" id="work-receipt" hidden aria-live="polite" aria-atomic="true"></button>
           <p class="direction" id="direction" hidden></p>
           <button type="button" id="crew-target" data-icon="contacts" class="game-button" hidden><span></span></button>
+          <p id="parking-note" hidden><b>P</b><span></span></p>
           <p id="travel" hidden>
             <span id="travel-name"></span>
             <span class="travel-speed"><b id="travel-speed"></b> km/h</span>
@@ -200,6 +202,7 @@
               <button class="game-button" type="button" id="city-action" hidden></button>
               <button class="game-button" id="food" data-icon="food" hidden>Essen</button>
               <button class="game-button" id="venue" hidden><span>Freizeit</span></button>
+              <button class="game-button" type="button" id="film-next" hidden>Nächster Film</button>
               <button class="game-button" id="nearby" hidden></button>
               <button class="game-button" id="sidegames" hidden><span>Minispiele</span></button>
               <button class="game-button" id="action-list" type="button" aria-keyshortcuts="Y" hidden>Alle Aktionen</button>
@@ -255,6 +258,12 @@
         </div>
       </div>
     </div>
+    <dialog id="vehicle-grip" aria-labelledby="grip-title" aria-describedby="grip-hint">
+      <h2 id="grip-title">Schlüssel holen <output aria-label="Fortschritt"></output></h2>
+      <canvas width="288" height="144" tabindex="0" aria-label="Schlüssel mit den Pfeiltasten bewegen"></canvas>
+      <p id="grip-hint" role="status"></p>
+      <button class="game-button" type="button">Abbrechen</button>
+    </dialog>
     <dialog id="rent-choice" aria-labelledby="rent-question">
       <small>MARKTGASSE 17 &nbsp; / &nbsp; WOHNUNG 101</small>
       <h2 id="rent-question">Noch 173 $ bis morgen.</h2>

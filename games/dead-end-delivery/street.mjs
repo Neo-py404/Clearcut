@@ -308,7 +308,7 @@ export function conversationFor(actor, state = {}) {
   }
   if(actor.usher)return {name,replies:[
     ...(witness?[witness]:[]),
-    actor.lichtHost?work:{choice:'Was läuft hier?',text:'Spring und ein Kurzfilm mit einem Lama. Du kannst beide direkt im Saal starten.',emotion:'happy'},
+    actor.lichtHost?work:{choice:'Was läuft hier?',text:'Spring und ein Kurzfilm mit einem Lama. Neu ist der Stummfilm «Das Eilpaket». Setz dich hin, dann kannst du den Film wechseln.',emotion:'happy'},
     {choice:'Wo ist noch Platz?',text:rain?'Bei dem Regen kommen alle ins Kino. Schau am Mittelgang.':
       late?'Die letzte Reihe ist nachts schön ruhig.':'Gleich rechts und links vom Gang sind noch Plätze frei.',emotion:'happy'},
     {choice:'Muss ich von vorne anfangen?',text:'Nein. Wir merken uns bei jedem Film, wo du warst.',emotion:'neutral'},
@@ -435,7 +435,7 @@ function blocked(a, b, box) {
     && Math.abs(dx * z - dz * x) < Math.abs(dx) * box.d + Math.abs(dz) * box.w;
 }
 
-function separated(state, actor) {
+export function separated(state, actor) {
   if (state.interior) {
     const room = roomFor(state);
     return room?.fixtures.some(f => f.id !== state.seat?.id && f.id !== actor.reception && f.id !== actor.seatId && blocked(state, actor, f));

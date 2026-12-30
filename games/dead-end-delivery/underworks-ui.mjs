@@ -1,4 +1,4 @@
-import { drainStart, galleries, junctionAt, junctions, shafts } from './underworks.mjs';
+import { drainStart, galleries, junctionAt, junctions, shafts, shelters } from './underworks.mjs';
 
 const el=id=>document.getElementById(id);
 const label=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
@@ -148,6 +148,12 @@ function drawPaper(canvas,s,chosen,zoom){
     for(const row of [-6,0,6])line(-6,row,6,row,2.5,ink,2);
     g.restore();
   }
+  for(const {post} of shelters){
+    const [x,y]=point(post);
+    ring(x,y,10,4,ink);
+    g.fillStyle='#9ce4c3';g.beginPath();g.arc(x,y,9,0,Math.PI*2);g.fill();
+    text('?',x,y+1,17);
+  }
   const [x,y]=point(drainStart);
   g.fillStyle=ink;g.fillRect(x-11,y-11,22,22);
   text('B',x,y+1,17,'#fff7da');
@@ -167,14 +173,15 @@ export function mountPlan(body,state) {
   wrap.className='folded-plan';
   const canvas=document.createElement('canvas');
   canvas.width=W*2;canvas.height=H*2;
-  canvas.setAttribute('aria-label','Handskizze von Westkai. Rot ist dein Standort, Gold sind Leitern, B ist Trakt B.');
+  canvas.setAttribute('aria-label','Handskizze von Westkai. Rot ist dein Standort, Gold sind Leitern, Fragezeichen sind Gespräche, B ist Trakt B.');
   const legend=document.createElement('div');
   const status=document.createElement('output');
   const zoomButton=document.createElement('button');
   zoomButton.type='button';zoomButton.className='game-button';
   const step=document.createElement('select');
-  step.setAttribute('aria-label','Schacht auf dem Plan zeigen');
-  step.add(new Option('Schacht wählen',''));
+  step.setAttribute('aria-label','Schacht oder Gespräch auf dem Plan zeigen');
+  step.add(new Option('Ort wählen',''));
+  for(const {name,post} of shelters)step.add(new Option('? '+name+' · '+post.code,post.code));
   for(const m of [...shafts].sort((a,b)=>a.label.localeCompare(b.label,'de',{numeric:true}))){
     step.add(new Option(m.label,m.code));
   }
@@ -185,8 +192,9 @@ export function mountPlan(body,state) {
     convert=drawPaper(canvas,state,chosen,zoom);
     label(zoomButton,zoom?'Ganz':'Lupe');
     zoomButton.setAttribute('aria-pressed',String(zoom));
-    step.value=chosen?.shaft?.code||'';
-    label(status,chosen===drainStart?'B · Trakt B':chosen?(chosen.shaft?'Leiter · '+chosen.shaft.label:'Gang · '+chosen.code):
+    const local=shelters.find(h=>h.post===chosen);
+    step.value=chosen?.shaft?.code||local?.post.code||'';
+    label(status,local?local.name+' · '+chosen.code:chosen===drainStart?'B · Trakt B':chosen?(chosen.shaft?'Leiter · '+chosen.shaft.label:'Gang · '+chosen.code):
       (state.unit==='tunnel'?'Rot · Du   ':'')+'Gold · Leiter');
   }
   canvas.addEventListener('click',event=>{

@@ -1,5 +1,6 @@
 import {renderSpeech} from './speech-text.mjs';
 import {marketStalls} from './underpass.mjs';
+import {parkOffer} from './park-entry.mjs';
 import {workIcon} from './shift-art.mjs';
 import {contactPicture} from './city-symbols.mjs';
 import {coatAction, takeCoat} from './pursuit.mjs';
@@ -34,6 +35,7 @@ const story = {
   guide:[['Was gibt es zu sehen?','Berühre alle fünf Sockel. Dann ist der nächste Eintritt gratis.'],['Woher sind die Kristalle?','Aus den Bergen im Süden. Die richtige Tonfolge weckt die Höhle.']]
 };
 function linesFor(s,a) {
+  if(a.drainTalk)return {name:a.name,replies:a.drainTalk};
   const room = inmateTalk(s,a);
   if (room) return room;
   if (s.inRecoveryRoom && a.surgeon && a.id==='doctor') return {name:a.name,replies:[
@@ -297,14 +299,12 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
       const option=roleAction(a,s);
       const stall=s.unit==='night'&&marketStalls.find(item=>item.id===a.id);
       if (a.stall && !unsettled(a) && !distant(a)) {
-        actions.append(choice(a.stall+' · $2',()=>{
-          if(s.money<2) { showText('Dir fehlen noch $'+(2-s.money)+'.'); return; }
-          const need=a.stall==='Apfelsaft'?'drink':'food';
-          if(s.life[need]>=100) {showText(need==='drink'?'Du hast keinen Durst.':'Du bist satt.');return;}
-          s.money-=2;
-          s.life[need]=Math.min(100,s.life[need]+38);
-          showText(need==='drink'?'Frisch gepresst!':'Noch warm. Viel Spass auf der Kirmes!');
-          done();
+        actions.append(choice(a.stall==='Apfelsaft'?'Minze & Saft':'Popcorn',()=>{
+          if(parkOffer(s)?.[0]!==a.id.replace('luna-','park-')){
+            showText(s.parkPass?'Komm direkt an den Stand.':'Die Kasse ist am Eingang.');return;
+          }
+          s.parkMenu=parkOffer(s)[0];
+          clear();done();
         },'',a.stall==='Apfelsaft'?'bottle':'bread'));
       } else if(a.lichtHost?.service==='games' && !unsettled(a) && !distant(a))
         actions.append(choice('Minispiele',()=>phone.open('sidegames',talk,'local')));

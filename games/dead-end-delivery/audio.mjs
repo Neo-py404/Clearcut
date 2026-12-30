@@ -747,7 +747,7 @@ export function createEffects(host) {
     if (!stage.ready && state.collision && impact !== state.collision) {
       impact = state.collision;
       if (now - impact.at < .16 && Math.hypot(impact.x - state.x, impact.z - state.z) < 31) {
-        play(impact.kind === 'blast' || impact.wreck ? 'explosion' : 'crash');
+        play(impact.kind === 'blast' ? 'explosion' : 'crash');
       }
     }
     if (state.pulse && pulse !== state.pulse.at) {

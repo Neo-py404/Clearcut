@@ -18,10 +18,10 @@ export function waterDepth(x,z){
 }
 
 export const wrecks=[
-  ['Flaschenpost',-309,206,68],['Käpt’n Finks Uhr',-360,95,106],
-  ['Silbermünzen',997,105,88],['Messingkompass',10,901,92],
-  ['Perlenkette',275,-797,116],['Schwarze Schatulle',-507,-660,126],
-  ['Goldener Anker',541,846,135]
+  ['Flaschenpost',-309,206,340],['Käpt’n Finks Uhr',-360,95,530],
+  ['Silbermünzen',997,105,440],['Messingkompass',10,901,460],
+  ['Perlenkette',275,-797,580],['Schwarze Schatulle',-507,-660,630],
+  ['Goldener Anker',541,846,675]
 ].map(([name,x,z,reward],n)=>({id:'wreck:'+n,x,z,name,reward}));
 const unclaimed=(s,p)=>!s.collectedCash?.includes(p.id);
 export function divePins(s){
@@ -39,6 +39,7 @@ export function recoverCargo(s,id){
   const p=wrecks.find(item=>item.id===id);
   s.collectedCash.push(p.id);
   s.money+=p.reward;
+  s.dive.loot={at:s.time,x:p.x,z:p.z};
   const total=wrecks.filter(item=>!unclaimed(s,item)).length;
   s.events.push({type:'notification',text:p.name+' · +$'+p.reward+' · '+total+'/'+wrecks.length});
 }
@@ -49,6 +50,7 @@ export function tapDive(s,id){
   const d=s.dive;
   if(!d||!s.swimming||s.inCar||d.returning||d.limit<1.1)return;
   d.travel=id==='down'?1:-1;
+  d.ignorePitch=Math.sign(s.lookPitch||0);
 }
 
 export function tickDive(s,input,dt){
@@ -63,9 +65,16 @@ export function tickDive(s,input,dt){
   // A brief keyboard nudge never traps the camera in the water plane.
   // A thumb tap sets travel. Holding either control switches to manual.
   if(input.up||input.down||input.brake||d.returning||d.limit<1.1)d.travel=0;
-  if(!input.down)d.waitRelease=false;
-  const rise=input.up||input.brake||d.returning||d.travel===-1;
-  const sink=(input.down&&!d.waitRelease||d.travel===1)&&!rise&&d.limit>=1.1;
+  // Positive pitch looks down. Hysteresis lets a thumb stop at mid-depth.
+  // A manual command wins until the gaze returns to neutral or reverses.
+  const pitch=s.lookPitch||0;
+  if(Math.abs(pitch)<.21||Math.sign(pitch)!==d.ignorePitch)d.ignorePitch=0;
+  if(input.up||input.down||input.brake||d.returning)d.ignorePitch=Math.sign(pitch);
+  d.gaze=d.ignorePitch?0:pitch>.39?1:pitch<-.33?-1:Math.abs(pitch)<.21?0:d.gaze||0;
+  if(d.gaze&&d.gaze===-d.travel)d.travel=0;
+  if(!input.down&&d.gaze!==1)d.waitRelease=false;
+  const rise=input.up||input.brake||d.returning||d.travel===-1||d.gaze===-1;
+  const sink=((input.down||d.gaze===1)&&!d.waitRelease||d.travel===1)&&!rise&&d.limit>=1.1;
   const target=rise||!sink&&d.depth<.86?0:sink?d.limit:d.depth;
   d.depth=cap(d.depth+cap(target-d.depth,-dt*3.95,dt*2.87),0,d.limit);
   if(d.depth===target)d.travel=0;
@@ -128,13 +137,13 @@ export function diveHud(hud,s,touch,bearing=s.heading){
   const dist=near?Math.round(Math.hypot(near.x-s.x,near.z-s.z)):0;
   const dir=near?Math.round((Math.atan2(near.x-s.x,near.z-s.z)-bearing)*4/Math.PI):0;
   const course='↑↖←↙↓↘→↗'[(dir+16)%8];
-  const how=touch?'↓':'K';
+  const how=touch?'Blick ↓':'Blick ↓ / K';
   const tip=d.returning?(below?'Auftauchen …':'Luft holen …'):
     d.edge?'Offene See · umkehren':d.low?'Wenig Luft · auftauchen!':
     d.limit<1.1?'Flachwasser · weiter hinaus':
-    near&&dist>3?course+' Wrack · '+dist+' m'+(below?'':' · '+how+' Tauchen'):
-    near&&d.bed-d.depth>3?'Kiste unter dir · '+how+' Tiefer':
-    below?(touch?'↑ Auftauchen':'I Auftauchen'):(touch?'↓ Tauchen':'K Tauchen');
+    near&&dist>3?course+' Wrack · '+dist+' m'+(below?'':' · '+how):
+    near&&d.bed-d.depth>3?'Kiste unter dir · '+how:
+    below?'Auftauchen · hochschauen'+(touch?'':' / I'):'Tauchen · runterschauen'+(touch?'':' / K');
   const stamp=[below,air,depth,tip,touch].join('/');
   if(stamp!==key){
     key=stamp;

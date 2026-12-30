@@ -1,3 +1,4 @@
+import {bridgeChannel} from './harbor-span.mjs';
 import {underCabinRoof} from './outer-islands.mjs';
 import { stumbleMix } from './on-foot.mjs';
 import { activeInjury, legInjury } from './injuries.mjs';
@@ -167,9 +168,10 @@ export function doorFigure(state,frame) {
 
 // A motorcycle has one saddle. The rider is always anchored at its centre,
 // even when someone is tugging on them. Claiming a car only opens its door.
+const gripStage = claim => 1 + Math.floor(claim.turn * 4 / (claim.path.length - 1));
 export function occupiedRider(v, state) {
   if (!v.visible || !isRider(v.rideType) || v.argument || v.abandoned || v.damage >= 100) return null;
-  const count = state.vehicleClaim?.id === v.id ? state.vehicleClaim.count : 0;
+  const count = state.vehicleClaim?.id === v.id ? gripStage(state.vehicleClaim) : 0;
   return { ...driverProfile(v), id: 'riding-' + v.id, kind: 'rider', pose: v.rideType === 'motorcycle' ?
     'motor' : v.rideType === 'skate' ? 'skate' : 'ride', speed: v.speed, x: v.x, z: v.z, heading: v.heading,
     y: v.y ?? terrainHeight(v.x, v.z) + 0.117, bank: v.bank || 0, tilt: v.tilt || 0, grip: count,
@@ -234,7 +236,7 @@ export function playerFigure(state) {
   if(wearingHeadset(state)){
     if(state.outfit?.accessory!==1)figure.outfit={...state.outfit,accessory:1};
   }else if(state.outfit?.accessory===1&&state.radio?.headset===false)figure.outfit={...state.outfit,accessory:4};
-  if(masked(state))figure.outfit={...state.outfit,top:state.police.disguise.top,accessory:2};
+  if(masked(state))figure.outfit={...state.outfit,set:undefined,top:state.police.disguise.top,accessory:2};
   if((call||hangup)&&pose==='phone'){
     figure.heading=state.film.callHeading??state.heading;
     figure.atEar=true;
@@ -281,7 +283,7 @@ export function playerFigure(state) {
   if (mounted) {
     // The player's root is in world space. Match the vehicle mount itself,
     // rather than the eye height used by the third-person chase camera.
-    figure.y = rideType==='jetski'?boatDrawHeight(state.x,state.z,time,.035)-.024:
+    figure.y = rideType==='jetski'?boatDrawHeight(state.x,state.z,time,.035)-.024+(state.seaJump?.y||0):
       terrainHeight(state.x, state.z) + (rideType === 'skate' ? 0.247 : 0.117) + (state.rideBounce || 0);
     figure.emotion = 'neutral';
     const start = state.mountFrom;
@@ -328,7 +330,7 @@ export function kometRescueFigure(state) {
 
 function boatDrawHeight(x, z, time, offset) {
   const depth = canalDepth(x, z);
-  return depth > 0 || inLicht(x, z) ? -.9 - 2.6 * depth : surfaceHeight(x, z) + offset + Math.sin(time * 1.73) * .04;
+  return depth > 0 || inLicht(x, z) || bridgeChannel(x,z) ? -.9 - 2.6 * depth : surfaceHeight(x, z) + offset + Math.sin(time * 1.73) * .04;
 }
 
 const dailyActivities = {
@@ -1043,7 +1045,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
       if (localCast) for (const v of traffic.traffic) {
         if (!v.visible || distance(v, state) > (quality < 0.7 ? 43 : 73)) continue;
         const claimed = state.vehicleClaim?.id === v.id;
-        const door = claimed ? 0.1 + state.vehicleClaim.count * 0.185 : v.argument?.door || 0;
+        const door = claimed ? 0.1 + gripStage(state.vehicleClaim) * 0.185 : v.argument?.door || 0;
         const ride = { ...v, y: v.rideType === 'boat' ? boatDrawHeight(v.x, v.z, state.time, .035)
           : terrainHeight(v.x, v.z) + (isRider(v.rideType) ? .117 : .076), lights: state.night && !(v.damage >= 100),
           driver: !v.argument && !v.abandoned && !(v.damage >= 100), damaged: v.damage > 26, door };
@@ -1062,13 +1064,13 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
         const spill=own && !moving && state.riderSpill?.vehicle===vehicle ? state.riderSpill : null;
         const fall=spill && vehicle.rideType!=='skate' ?
           spill.side*easeInOut(clamp((state.time-spill.at)/.38,0,1)) : 0;
-        const y = isVessel(vehicle.rideType) ? boatDrawHeight(vehicle.x, vehicle.z, state.time, .035)
+        const y = isVessel(vehicle.rideType) ? boatDrawHeight(vehicle.x, vehicle.z, state.time, .035)+(moving?state.seaJump?.y||0:0)
           : groundY + 0.117 + (moving ? state.altitude + (state.rideBounce || 0) : .19*Math.abs(fall));
         vehicles.push({ ...vehicle, id, y, speed: moving ? state.speed : 0, damaged: vehicle.damage > 26,
           altitude: moving ? state.altitude + (state.rideLift || 0) : 0, groundY: groundY + 0.115,
           drifting: moving && state.drift > .15 && Math.abs(state.slip) > .21,
           lights: own && vehicle.damage < 100 && (state.lights || state.night), driver: moving && !takeover,
-          towing: own && !!state.towId, towed: id === state.towId, braking: moving && state.braking,
+          towing: own && !!state.towId, towed: id === state.towId || !!vehicle.underTow, braking: moving && state.braking,
           emergency: moving && isEmergency(vehicle.rideType) && state.lights,
           animateWheels: moving, steering: moving ? state.steering : 0, driverOutfit: moving ? state.outfit : null,
           finish:own&&quality>=1,

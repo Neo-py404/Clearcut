@@ -86,3 +86,20 @@
   #travel { column-gap:5px; }
   #travel .travel-speed { flex:1 0 100%; }
 }
+
+/* Match the actual five-second ignition window, including on touch. */
+#motor-fire:not([hidden]) {
+  position:absolute; top:clamp(100px,21%,188px); left:50%; transform:translateX(-50%); z-index:23;
+  display:flex; gap:12px; align-items:center; color:#fff4db; font-weight:850; font-size:clamp(17px,2vw,26px);
+  padding:8px 18px 11px 9px; border:1px solid #ff8765; border-radius:14px; background:#360f18f5;
+  box-shadow:0 4px 0 #25091782, 0 10px 28px #41161950; white-space:nowrap; overflow:hidden;
+  pointer-events:none;
+}
+#motor-fire b { padding:4px 10px; color:#2e0e18; background:#ffc367; border-radius:7px; font-variant-numeric:tabular-nums; }
+#motor-fire::after { content:''; position:absolute; left:0; bottom:0; height:4px; width:100%; background:#ff795e; transform-origin:left; transform:scaleX(var(--left,1)); }
+@media (max-height:480px) {
+  #motor-fire:not([hidden]) { top:25%; font-size:16px; padding:5px 10px 8px; }
+}
+
+#parking-note:not([hidden]) { display:flex; align-items:center; gap:6px; padding:4px 7px; font-size:.9rem; color:#fff7df; font-weight:800; font-variant-numeric:tabular-nums; }
+#parking-note b { background:#1765a6; color:white; border:1px solid #bbe5fa; border-radius:4px; text-align:center; width:1.3em; line-height:1.25; }

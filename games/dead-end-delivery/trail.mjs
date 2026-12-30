@@ -270,10 +270,15 @@ export function roomDestination(s,room,goal,film) {
   if((goal?.nord||goal?.branch)&&goal.inside)return goal;
   if(goal?.supply&&s.unit==='night')return {x:0,z:1.65};
   if(goal?.computer&&computerSite(room))return computerSite(room);
-  if((s.film?.scene==='home'||goal?.computer||goal?.teamHome) && s.interior===HOME_ID) {
+  if(goal?.locker && s.apartments?.includes(s.interior) && (!s.unit || s.unit==='suite:1:1')){
+    const closet=room.fixtures.find(f=>f.kind==='wardrobe');
+    if(closet)return closet;
+  }
+  if((s.film?.scene==='home'||goal?.computer||goal?.teamHome||goal?.locker) && s.interior===HOME_ID) {
     if(s.unit==='lobby')return {x:-3.4,z:.35};
     if(s.unit==='stairs:1')return {x:-5.7,z:-4.3};
   }
+  if(goal?.locker)return room.exit;
   if(!goal)return null;
   if(goal.id?.startsWith('career:') && !goal.label?.startsWith('Reingehen'))return goal;
   if(room.kind==='pizzeria' && goal.id==='pizzeria')return room.food;

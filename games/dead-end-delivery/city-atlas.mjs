@@ -1,4 +1,5 @@
 import { BLOCK, districtFor, districtNames, SCHOOL_ID } from './map.mjs';
+import { applyVehicleHit } from './fleet.mjs';
 
 // Branch coordinates are fixed, so saves and waypoints survive streaming and
 // the same parcel reaches the same shop even after a browser restart.
@@ -285,7 +286,7 @@ export function advanceStreet(s){
     if(p.kind==='repair'&&gap(p,s)<1.48&&s.atlas.daily[p.id]!==s.day){
       s.speed*=.75;
       s.nextBump=s.time+4;
-      s.parked.damage=Math.min(100,(s.parked.damage||0)+2);
+      applyVehicleHit(s,s.parked,2,p);
       s.events.push({type:'notification',text:'Schlagloch · Steig aus, um die Strasse zu flicken.'});
       break;
     }

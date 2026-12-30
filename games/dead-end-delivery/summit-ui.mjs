@@ -1,6 +1,6 @@
 import {board,random} from './title-pixels.mjs';
 import {workIcon} from './shift-art.mjs';
-import {airHint,assignmentOf,courseTo} from './summit.mjs';
+import {airHint,assignmentOf,courseTo,guardsDown,guardCount} from './summit.mjs';
 
 // Keep the close-up on the right half. The phone overlays the title on the
 // left and crops the outer edges of the painting in landscape.
@@ -94,7 +94,7 @@ export function stormOffer(tools,job,launch){
 // Supplement the existing objective strip only at the relevant point. This
 // never changes camera, weapon, progress, or the player's chosen waypoint.
 export function summitHud(parent){
-  let marker,icon,copy,iconId,previous;
+  let marker,icon,copy,iconId,previous,shield;
   function hide(){if(marker&&!marker.hidden)marker.hidden=true;}
   function show(id,label,x,y,ready=false,angle=null){
     if(!marker){
@@ -114,6 +114,7 @@ export function summitHud(parent){
     marker.style.top=(y*100).toFixed(2)+'%';
   }
   return function update(s,world,visible,aim){
+    if(shield)shield.hidden=true;
     if(!visible||s.interior||s.journal?.waypoint)return hide();
     const job=assignmentOf(s);
     const t=job?.steps[s.profession.stage];
@@ -129,21 +130,40 @@ export function summitHud(parent){
         guiding?courseTo(s,t):null);
     }
     if(!t.tycoon&&!t.beast)return hide();
-    const actor=world.people.find(a=>a.visible&&(t.beast?a.beast:a.tycoon));
+    const count=guardsDown(s.profession),guarded=t.tycoon&&count<guardCount;
+    const actor=guarded?(aim?.sentry!=null?aim:world.people.find(a=>a.visible&&a.sentry!=null)):
+      world.people.find(a=>a.visible&&(t.beast?a.beast:a.tycoon));
     if(!actor||s.inCar)return hide();
     const dx=actor.x-s.x,dz=actor.z-s.z,meters=Math.hypot(dx,dz);
     if(meters>(t.beast?36:151))return hide();
     if(t.tycoon&&meters<100)return show('map','Zurück zum Fernrohr',.5,.67);
+    if(guarded&&s.scoped){
+      const boss=world.people.find(a=>a.tycoon&&a.protected&&a.visible);
+      const foot=boss&&world.projectSpot(boss,0);
+      if(foot&&foot.x>.14&&foot.x<.86&&foot.y>.18&&foot.y<.76){
+        if(!shield){
+          shield=document.createElement('span');
+          shield.id='summit-shield';
+          shield.textContent='Viktor geschützt';
+          parent.append(shield);
+        }
+        shield.hidden=false;
+        shield.style.left=(foot.x*100).toFixed(2)+'%';
+        shield.style.top=(foot.y*100+3).toFixed(2)+'%';
+      }
+    }
     const forward=Math.sin(world.cameraBearing)*dx+Math.cos(world.cameraBearing)*dz;
     const p=world.projectSpot(actor,t.beast?3.1:2.13);
     if(forward<0||p.x<.08||p.x>.92||p.y<.11||p.y>.89){
       const side=dx*Math.cos(world.cameraBearing)-dz*Math.sin(world.cameraBearing);
       const turn=p.x>=.08&&p.x<=.92&&forward>0?p.y<.11?'↑':'↓':side>0?'←':'→';
-      return show('target',turn+' '+t.target,turn==='←'?.25:turn==='→'?.75:.5,
+      return show('target',turn+' '+(guarded?'Wachen '+count+'/'+guardCount:t.target),turn==='←'?.25:turn==='→'?.75:.5,
         turn==='↑'?.35:turn==='↓'?.74:.46);
     }
     const locked=aim?.id===actor.id&&(!t.tycoon||s.life.item==='sniper'&&s.scoped);
-    const hint=t.beast?'Bigfoot':s.life.item!=='sniper'?'Sniper wählen':!s.scoped?'Visier · 6×':'Viktor';
+    const hint=t.beast?'Bigfoot':s.life.item!=='sniper'?'Sniper wählen':!s.scoped?'Visier · 6×':
+      guarded?'Wachen '+count+'/'+guardCount:'Viktor · 5/5';
     show('target',hint+' · '+Math.floor(meters)+' m',Math.max(.18,Math.min(.82,p.x)),Math.max(.19,p.y-.028),locked);
+    marker.classList.toggle('balcony',!!t.tycoon);
   };
 }

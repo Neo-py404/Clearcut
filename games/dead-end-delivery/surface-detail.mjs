@@ -239,7 +239,7 @@ export function addLichtDetail(g, cell, colors, detail, edgeFrame) {
 // Only streamed exteriors use these tags. Their opaque material takes RGB
 // vertex paint as before and the unused fourth byte selects one texture
 // channel. Stamp only the newly emitted faces, never rescan the whole block.
-export const SURFACE = {asphalt: 16, turf: 80, paving: 144, bond: 208, line: 232, glass: 248};
+export const SURFACE = {asphalt: 16, turf: 80, paving: 144, bond: 208, line: 232, tree: 242, glass: 248};
 
 export function tagSurface(g, start, channel, vertices = Infinity) {
   const data = g.colors;
@@ -292,6 +292,7 @@ uniform vec2 uSurfaceMix;
 uniform vec4 uStreetDay;
 uniform vec4 uStreetLights[2];
 uniform vec4 uHeadlamps;
+uniform vec4 uChaseBody;
 
 // Project the road-facing light of a lamp into a broad pool. Rain adds a
 // narrower, broken streak in the direction of the viewer on the same plane.
@@ -383,6 +384,27 @@ void getEmission() {
     }
     dEmission = mix(dEmission,lit,uStreetDay.x);
   }
+  // A close trunk can force the chase boom to look down through a crown.
+  // Clip only tagged foliage between the lens and the vehicle silhouette.
+  // Screen-door the fringe so both faces agree without transparent sorting.
+  if (uChaseBody.w > .0 && tag > .944 && tag < .958) {
+    vec3 boom = uChaseBody.xyz - view_position;
+    vec3 ray = vPositionW - view_position;
+    float span = dot(boom,boom);
+    float along = dot(boom,ray);
+    if (along > .0 && along < span && span > uChaseBody.w*uChaseBody.w) {
+      float t = along/span;
+      vec3 offset = ray - t*boom;
+      float radius = .48 + t*uChaseBody.w;
+      vec2 grid = floor(gl_FragCoord.xy);
+      vec2 cell = mod(grid, 2.);
+      vec2 pair = mod(floor(grid*.5), 2.);
+      float coverage = (8.*mod(cell.x+cell.y,2.) + 4.*cell.y
+                        + 2.*mod(pair.x+pair.y,2.) + pair.y + .5)/16.;
+      float edge = smoothstep(.81,5.76,dot(offset,offset)/(radius*radius));
+      if (edge < coverage) discard;
+    }
+  }
 }
 `;
 
@@ -411,7 +433,7 @@ export function lampPositions(cellX,cellZ,out){
 export function streetMaterial(pc, device, material) {
   const mix = new Float32Array([1, 0]);
   const day = new Float32Array(4), lamps = new Float32Array(8);
-  const headlights = new Float32Array(4);
+  const headlights = new Float32Array(4), chase = new Float32Array(4);
   let cellX,cellZ;
   let texture;
   if (!device.isWebGPU && material.getShaderChunks && pc.ShaderChunks?.get) {
@@ -437,6 +459,7 @@ export function streetMaterial(pc, device, material) {
       material.setParameter('uStreetDay', day);
       material.setParameter('uStreetLights[0]', lamps);
       material.setParameter('uHeadlamps', headlights);
+      material.setParameter('uChaseBody', chase);
       material.update();
     }
   }
@@ -448,7 +471,11 @@ export function streetMaterial(pc, device, material) {
       mix[0] = Math.min(1, Math.max(0, (value - .62) * 4.2));
       day[0] = !texture||compact||value<1 ? 0 : value>1 ? 1 : .79;
     },
+    protectView(x,y,z,radius) {
+      chase[0]=x;chase[1]=y;chase[2]=z;chase[3]=radius;
+    },
     move(state) {
+      chase[3]=0;
       if(!day[0])return;
       const {x,z,heading}=state;
       if(state.inCar&&(state.lights||state.night)&&state.parked?.damage<100&&

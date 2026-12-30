@@ -8,6 +8,10 @@
 .call-feed video,#story-film .call-feed video{
   height:100%;width:100%;display:block;object-fit:cover;image-rendering:auto
 }
+/* Lip coordinates share the film's native 270 × 336 crop. */
+.call-feed>.call-mouth{
+  position:absolute;inset:0;width:100%;height:100%;pointer-events:none
+}
 .call-feed b{
   position:absolute;bottom:0;left:0;right:0;display:flex;gap:.5em;align-items:center;
   color:#fffde8;background:linear-gradient(transparent,#040815e0);

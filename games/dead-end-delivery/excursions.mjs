@@ -2,7 +2,7 @@ import { trainAt, trainStops, trainPeriod } from './island.mjs';
 import { marketStalls } from './underpass.mjs';
 import { railDelay, railMotion } from './rail-incident.mjs';
 import { cut } from './moments.mjs';
-import { cabAction, driveTrain, enterCab, leaveTrain } from './transit.mjs';
+import { cabAction, driveTrain, enterCab, leaveTrain, walkAisle } from './transit.mjs';
 import { contractRailStop,arriveForWork } from './profession.mjs';
 import { portals, placeInside, fieldPoints as sites, roomLayout, bookShelf } from './premises.mjs';
 import { nearbyInlet, shaftForLid, descendAt } from './underworks.mjs';
@@ -35,6 +35,8 @@ function nearest(s, group) {
 export function transitAction(s) {
   if (s.onTrain) {
     const t = trainAt(s.time + (s.railOffset || 0));
+    if(s.railApproach)return {id:'rail:off',label:'Abbrechen',detail:'Einfahrt · '+t.next.title};
+    if(s.alighting)return {id:'rail:off',label:'Aussteigen',detail:t.stop?.title,disabled:true};
     const exit = trainStops.find(p=>p.id===s.railExit);
     return t.stop ? { id:'rail:off',label:'Aussteigen',detail:t.stop.title,alternate:cabAction(s,t.stop) } :
       { id:'rail:request', label:s.stopRequested ? 'Halt gewählt' : 'Nächster Halt', disabled:s.stopRequested,
@@ -48,7 +50,7 @@ export function transitAction(s) {
     if(repair)return {id:'rail:repair',label:'Gleis gesperrt',detail:'Reparatur · '+repair+' s',disabled:true,x:pad.x,z:pad.z};
     const t = trainAt(s.time + (s.railOffset || 0));
     const wait = t.stop?.id !== pad.id;
-    return { id: wait ? 'rail:wait' : 'rail:on', label: wait ? 'Zug rufen' : 'Zug nehmen',
+    return { id: wait ? 'rail:wait' : 'rail:on', label: wait ? 'Zug rufen' : 'Einsteigen',
       detail: s.stars ? 'Fahndung aktiv' : 'Fahrgast · '+pad.title, disabled: !!s.stars, pad, x:pad.x, z:pad.z,
       alternate:cabAction(s,pad) };
   }
@@ -71,7 +73,10 @@ const railLandmarks={
   'rail-forest':'Hinter dem Tannenwald liegt die alte Bergbauregion.',
   'rail-copper':'Früher fuhr das Kupfer aus der Mine mit dieser Bahn zum Hafen.',
   'rail-terminal':'Beim Flughafen Süd stehen die Flugzeuge hinter der Landebahn.',
-  'rail-harbour':'Am Westkai kannst du den Frachtschiffen zusehen.'
+  'rail-harbour':'Am Westkai kannst du den Frachtschiffen zusehen.',
+  'rail-quay':'Hier biegt die Inselbahn vom Wasser in die Stadt ab.',
+  'rail-city':'Von hier ist es ein kurzer Weg zur Schule am Kai.',
+  'rail-north':'Am Nordhang führt die Strasse weiter zum Nordboulevard.'
 };
 const scenicNotes={
   'rail-central':'An den Gleisen beginnt der Nordboulevard. Von dort führt die Buslinie in die Seegärten.',
@@ -79,13 +84,32 @@ const scenicNotes={
   'rail-forest':'Zwischen den Tannen stehen die Chalets von Waldheim. Hol dir dort einen Stempel für dein Inselheft.',
   'rail-copper':'Unter dem Kupfertal liegt das alte Schichtbuch. Der letzte Eintrag wartet noch in der Mine.',
   'rail-terminal':'Die lange Gerade hinter dem Terminal ist die Startbahn. Am Flughafen kannst du selbst fliegen lernen.',
-  'rail-harbour':'Die Kräne markieren den Industriehafen. Schau im Museum nach dem Modell des Schleppers Pina.'
+  'rail-harbour':'Die Kräne markieren den Industriehafen. Schau im Museum nach dem Modell des Schleppers Pina.',
+  'rail-quay':'Auf dem Viadukt über dem Kaiquartier fahren wir direkt über den Strassenverkehr.',
+  'rail-city':'Die Schule steht gleich an der Kurve. Hinter den Häusern liegt Sofias Ecke.',
+  'rail-north':'Bis zur letzten Kurve vor dem Nordbahnhof fährt die Bahn genau nach Norden.'
 };
 
+const landingOffsets=[[0,0],[1,0],[0,1],[-1,0],[0,-1],[2,0],[-2,0],[0,2],[0,-2],[3,0],[-3,0]];
+const platformExit=(p,canExit)=>landingOffsets.find(([dx,dz])=>canExit(p.x+dx,p.z+dz));
 export function trainStep(s, canExit,input={},duration=0) {
   if (!s.onTrain) return;
   driveTrain(s,input,duration);
-  const t = trainAt(s.time + (s.railOffset || 0));
+  let t = trainAt(s.time + (s.railOffset || 0));
+  if(s.railApproach){
+    if(!t.stop){
+      // Stay at the platform as all three carriages follow the real spline.
+      const p=t.next;
+      Object.assign(s,{x:p.track.x,z:p.track.z,heading:trainAt(p.at).heading,railY:p.track.y+.58,speed:0});
+      return;
+    }
+    // Count the approach against the called service's ten-second slot.
+    // Only consume time while stationary, never skip a moving frame.
+    s.railOffset=(s.railOffset+s.railApproach)%trainPeriod;
+    s.railApproach=0;
+    t=trainAt(s.time+s.railOffset);
+  }
+  walkAisle(s,input,duration);
   if(duration>0 && !t.stop && !s.cab && !s.stopRequested && s.lastAnnouncement!==t.next.id){
     s.lastAnnouncement=t.next.id;
     s.guideAt=s.time+Math.max(4,t.remaining*.48);
@@ -101,14 +125,17 @@ export function trainStep(s, canExit,input={},duration=0) {
   }
   if (t.stop && (s.stopRequested || !s.cab && s.railExit===t.stop.id)) {
     const p = t.stop;
-    const offsets = [[0,0],[1,0],[0,1],[-1,0],[0,-1],[2,0],[-2,0],[0,2],[0,-2],[3,0],[-3,0]];
-    const landing = offsets.find(([dx,dz]) => canExit(p.x+dx,p.z+dz));
-    if (landing) {
+    const landing=platformExit(p,canExit);
+    if(landing&&!s.cab&&p.id!==s.boardedAt&&!s.alighting&&t.remaining>1.6){
+      s.alighting={at:s.time};
+    }
+    if (landing&&(!s.alighting||s.time-s.alighting.at>=1.45)) {
       const onward=s.railExit===p.id && s.railAfter;
       arriveForWork(s,p);
       if(onward && !s.journal.waypoint && distance(p,onward)>5)s.journal.waypoint=onward;
-      Object.assign(s,{ onTrain:false, stopRequested:false, x:p.x+landing[0], z:p.z+landing[1],
-        heading:p.heading || 0, speed:0, railY:0, swimming:false });
+      const x=p.x+landing[0],z=p.z+landing[1],pin=s.journal.waypoint;
+      const heading=pin&&distance(p,pin)>2?Math.atan2(pin.x-x,pin.z-z):p.heading;
+      Object.assign(s,{ onTrain:false, stopRequested:false, x,z,heading, speed:0, railY:0, swimming:false });
       leaveTrain(s);
       if (s.boardedAt !== p.id) {
         cut(s,'platform');
@@ -122,6 +149,7 @@ export function trainStep(s, canExit,input={},duration=0) {
       return;
     }
   }
+  if(!t.stop)s.alighting=null;
   Object.assign(s,{x:t.x,z:t.z,heading:t.heading,speed:t.speed*railMotion(s)*(s.cab?s.cabRate:1),railY:t.y+0.58,swimming:false});
 }
 export function useTransit(s,a,canExit) {
@@ -140,6 +168,14 @@ export function useTransit(s,a,canExit) {
         'Dreh alle drei Ventile auf. Am Ende des Gangs kommst du auf der anderen Seite der Stadt raus.';
     notify(s,description,'Inselpass');
   } else if (a.id === 'rail:off' || a.id === 'rail:request') {
+    if(s.railApproach){
+      const p=trainStops.find(stop=>stop.id===s.boardedAt);
+      const landing=platformExit(p,canExit);
+      if(!landing){notify(s,'Ausgang blockiert · Kurz warten.');return;}
+      Object.assign(s,{onTrain:false,x:p.x+landing[0],z:p.z+landing[1],heading:p.heading,speed:0,railY:0});
+      leaveTrain(s);
+      return;
+    }
     s.railExit = null;
     s.railAfter = null;
     s.stopRequested = true;
@@ -147,24 +183,30 @@ export function useTransit(s,a,canExit) {
   } else {
     if (!a.pad || s.stars) return;
     const cab=a.id==='rail:cab';
+    let approach=0;
     if (a.id === 'rail:wait' || cab && !s.onTrain && trainAt(s.time+s.railOffset).stop!==a.pad) {
       // Advance only the railway and local clock to the next scheduled train.
       // Job timers and physics keep running on active play time.
       const before = s.railOffset || 0;
       const wait = (a.pad.at - ((s.time + before) % trainPeriod) + trainPeriod) % trainPeriod;
-      s.railOffset = before + wait + .1;
-      s.clockOffset += wait / 60;
+      approach=cab?0:Math.min(wait,2.22);
+      s.railOffset = before + wait - approach + (cab ? .1 : 0);
+      s.clockOffset += (wait-approach) / 60;
+    }else if(!cab){
+      // Hold the door for someone boarding on the last tick of a stop.
+      const remaining=trainAt(s.time+s.railOffset).remaining;
+      if(remaining<2.8)s.railOffset=(s.railOffset+trainPeriod+remaining-2.8)%trainPeriod;
     }
     if(cab && !enterCab(s,a.pad))return;
     const workStop=!cab&&!s.railExit&&contractRailStop(s);
     if(workStop&&workStop!==a.pad.id)s.railExit=workStop;
     if(s.journal.waypoint?.id===a.pad.id)s.journal.waypoint=null;
     Object.assign(s,{onTrain:true,boardedAt:a.pad.id,stopRequested:false,aiming:false,speed:0,jumpY:0,
-      transitAt:s.time,railClaim:null,lastAnnouncement:null,saveDue:true});
+      transitAt:s.time+approach,railApproach:approach,aisle:null,alighting:null,railClaim:null,lastAnnouncement:null,saveDue:true});
     trainStep(s,canExit);
     if(!cab){
       const exit=trainStops.find(p=>p.id===s.railExit);
-      notify(s,exit?'Inselbahn · Geplanter Ausstieg '+exit.title+'.':'Inselbahn · Du kannst an jedem Bahnhof aussteigen. Haltewunsch mit der Aktionstaste.');
+      notify(s,exit?'Inselbahn · Ausstieg '+exit.title:'Im Wagen mit Stick oder WASD gehen.');
     }
   }
 }
@@ -211,6 +253,7 @@ export function useDiscovery(s, a, room) {
   if (a.id === 'relic:cross') {
     const p = portals.find(p => p.id === (room.kind === 'sewer' ? 'outfall' : 'sewer'));
     Object.assign(s,{interior:null,unit:'',x:p.x,z:p.z-1,heading:Math.PI,speed:0,seat:null,aiming:false});
+    s.lastTrafficHit=s.emergedAt=s.time;
     cut(s,'drain-exit');
     notify(s,p.name + ' · Die Schuhe kannst du jetzt wegwerfen.');
     return;

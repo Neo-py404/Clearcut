@@ -1,3 +1,5 @@
+import {bridgeChannel,hitsGuardrail} from './harbor-span.mjs';
+import { outfitSet } from './cast-art.mjs';
 import { cabinFits } from './pinewood-sites.mjs';
 import { shopPrice } from './social-credit.mjs';
 import { clearPark } from './park-rides.mjs';
@@ -63,7 +65,11 @@ function loadOutfit(saved) {
     }
     outfit[key] = clothes[key].includes(saved.outfit?.[key]) ? saved.outfit[key] : 0;
   }
-  return { outfit, clothes };
+  const sets = Array.isArray(saved.locker?.sets) ? [...new Set(saved.locker.sets.filter(outfitSet))] : [];
+  const locker = { sets, changed: sets.length > 0 && saved.locker.changed === true };
+  if (locker.changed && sets.includes(saved.outfit?.set) && outfitSet(saved.outfit.set).top === outfit.top)
+    outfit.set = saved.outfit.set;
+  return { outfit, clothes, locker };
 }
 
 export function useOutfit(state, key, value) {
@@ -78,6 +84,7 @@ export function useOutfit(state, key, value) {
     clothes[key].push(value);
   }
   outfit[key] = value;
+  if (key === 'top') delete outfit.set;
   if(key==='accessory'&&state.life)state.life.outfitName='custom';
   state.emotion = { name: 'happy', since: state.time };
   return true;
@@ -270,6 +277,7 @@ export function saveHabitat(state) {
   const changes = Object.fromEntries(Object.entries(state.changes).map(([id, change]) => [id, { ...change }]));
   return { apartments: [...state.apartments], finishes: { ...state.finishes }, furnishings, changes, clockOffset: state.clockOffset,
     outfit: { ...state.outfit }, clothes: Object.fromEntries(Object.entries(state.clothes).map(([k, v]) => [k, [...v]])),
+    ...(state.locker?.sets.length ? { locker: { sets: [...state.locker.sets], changed: state.locker.changed } } : {}),
     onRoof: state.onRoof };
 }
 
@@ -297,7 +305,8 @@ export function groundReach(x,z,radius) {
 }
 
 export function groundFits(state, x, z, radius, clearance = 0, swim = false, ignoreId = null, walkBlocks = null) {
-  if(x>170&&x<365&&z>295&&z<420&&!clearPark(x,z,radius,clearance,boxHit))return false;
+  if(x>170&&x<365&&z>295&&z<420&&!clearPark(x,z,radius,clearance,boxHit,state))return false;
+  if(!swim&&hitsGuardrail(x,z,radius,clearance))return false;
   if(!outerFits(state,x,z,radius,clearance))return false;
   if(x>535&&x<646&&z>285&&z<431&&!cabinFits(x,z,radius,clearance,boxHit))return false;
   if(x< -690&&state?.nordglas?.stage>=5&&clearance<5.22&&boxHit(x,z,radius,fallenSeal))return false;
@@ -401,9 +410,12 @@ export function worldHeight(state) {
   if (state.interior) return 0;
   if (state.climb) return state.climb.y;
   if (state.onRoof) return (buildingFor(state.onRoof)?.h ?? 0) + 0.28;
+  if(state.ferry&&bridgeChannel(state.x,state.z))return -.9;
   if(state.inCar&&(state.rideType==='boat'||state.rideType==='jetski')){
+    if(bridgeChannel(state.x,state.z))return -.9;
     const depth=canalDepth(state.x,state.z);
     if(depth||inLicht(state.x,state.z))return -.9-depth*2.6;
+    if(state.seaJump)return terrainHeight(state.x,state.z)+.02+state.seaJump.y;
   }
   const y = terrainHeight(state.x, state.z);
   if(state.swimming && !state.inCar && state.dive?.bed>0){
@@ -423,7 +435,9 @@ export function objectAction(state) {
     return distance(state, point) < 2.65 ? { id: 'down', label: 'Absteigen', detail: building.name, building } : null;
   }
   const room = roomFor(state);
-  const near = room ? room.seats.filter(s => !s.reserved&&distance(s, state) < 2.1) : nearbyProps(state, 2.38);
+  // Keep the inner seats within reach along the middle aisle between rows.
+  const reach = room?.kind==='cinema' ? 2.58 : 2.1;
+  const near = room ? room.seats.filter(s => !s.reserved&&distance(s, state) < reach) : nearbyProps(state, 2.38);
   near.sort((a, b) => distance(state, a) - distance(state, b));
   for (const p of near) {
     if (p.crushed) continue;
@@ -432,7 +446,7 @@ export function objectAction(state) {
     if (!label) continue;
     const detail = { bench: 'Parkbank', chair: 'Stuhl', sofa: 'Sofa', ladder: 'Leiter',
       bin: 'Müllkübel', box: 'Karton' }[p.kind];
-    return { id: 'use:' + p.id, label, detail:room?.kind==='cinema'?'Kinosessel':detail, prop: p };
+    return { id: 'use:' + p.id, label, detail:p.auditorium?'Kinosessel · '+p.number:detail, prop: p };
   }
   return null;
 }
@@ -502,6 +516,7 @@ export function useObject(state, action, fits) {
     const y = sofa ? prop.h * 0.88 : prop.kind === 'bench' ? 0.58 : prop.h + 0.055;
     state.seat = { id: prop.id, x: prop.x, z: sofa ? prop.z - prop.d / 2 + 0.31 : prop.z,
       y, heading: sofa ? Math.PI : prop.heading ?? 0 };
+    if(prop.auditorium)state.seat.number=prop.number;
     state.speed = 0;
     if(prop.kind==='bench')cut(state,'bench',null,{heading:state.seat.heading});
     return true;

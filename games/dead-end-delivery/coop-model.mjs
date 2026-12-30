@@ -19,7 +19,7 @@ const id = v => typeof v==='string' && /^[a-zA-Z0-9_:.\-]{0,64}$/.test(v);
 export function unlocked(s) {
   // The ending transitions to free roam nine seconds after the rent scene.
   const film=s.film;
-  return s.rating==='brutal' && !film?.peaceful && roles.includes(s.profession?.role) &&
+  return !s.chapterReplay && s.rating==='brutal' && !film?.peaceful && roles.includes(s.profession?.role) &&
     (['dealer','pay','end'].includes(film?.scene) || film?.scene==='free' && film.chosen==='care');
 }
 

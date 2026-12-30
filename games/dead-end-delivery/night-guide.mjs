@@ -194,7 +194,7 @@ export function nightGuide(s){
     if(special?.art==='skyline'&&!goal.supply&&p.stage){
       const portrait=p.stage===1;
       announce('job',portrait?'viktor':'ridge',portrait?'VIKTOR GLANZ · BALKON':'SÜDKOPF · UNTERSTAND',
-        portrait?'Goldene Krawatte':'Zum roten Dach',get('work-trail').hidden?null:get('work-trail'),portrait?4800:3550);
+        portrait?'Erst die Wachen, dann die goldene Krawatte':'Zum roten Dach',get('work-trail').hidden?null:get('work-trail'),portrait?4800:3550);
       return;
     }
     const symbol=goal.supply?'talk':stepPicture(workRoute(s).steps[p.stage]);

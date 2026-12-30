@@ -1,5 +1,5 @@
 import {shirtColor} from './first-person.mjs';
-import {profile,stop,hazards,obstacleZ,tunnel,interior} from './operation-route.mjs';
+import {profile,stop,hazards,obstacleZ,tunnel,interior,rampHeight,rampLength} from './operation-route.mjs';
 import {viaduct} from './operation-viaduct.mjs';
 
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -46,14 +46,18 @@ export function motorwayRain(batch,camera,r,now){
   }
 }
 
-export function roadView(d,still,first=false){
+const launchGrade=d=>d.air?d.rise/Math.max(24,d.speed):d.lift?rampHeight/rampLength:0;
+const cabinHeading=(d,grade)=>Math.atan(grade*.65-(.048+d.drift*.047)*d.steer);
+export function roadView(d,still,first=false,zoom=false){
   const road=profile(d.z),x=road.x+d.lane;
   const bump=roadImpact(d,still),v=still?0:d.speed/40;
+  const fov=angle=>zoom&&!d.stopped?Math.atan(Math.tan(angle*Math.PI/360)/1.75)*360/Math.PI:angle;
+  const lift=d.lift,grade=launchGrade(d);
   if(first||interior(d)){
-    const turn=Math.atan(road.dx-.037*d.steer)+(d.head||0);
-    const tilt=road.dy*Math.cos(d.head||0)-.082+(d.pitch||0);
-    return {eye:[x+seat,road.y+1.54+.027*bump,d.z],look:[x+seat+16*Math.sin(turn),road.y+1.54+16*tilt,d.z+16*Math.cos(turn)],
-      fov:64+2*v,roll:d.steer*v+1.35*bump,first:true};
+    const turn=cabinHeading(d,road.dx)+(d.head||0);
+    const tilt=(road.dy+grade*.48)*Math.cos(d.head||0)-.082+(d.pitch||0);
+    return {eye:[x+seat,road.y+lift+1.54+.027*bump,d.z],look:[x+seat+16*Math.sin(turn),road.y+lift+1.54+16*tilt,d.z+16*Math.cos(turn)],
+      fov:fov(64+2*v),roll:d.steer*v+1.35*bump,first:true};
   }
   // Keep both bumpers inside the frame as the car slows down. A small
   // lateral dolly prepares the player's side of the rear-seat cut.
@@ -61,18 +65,19 @@ export function roadView(d,still,first=false){
   const pan=turn*turn*(3-2*turn);
   const eyeZ=d.z-9.9+.29*bump;
   const lookZ=d.z+11;
-  return {eye:[profile(eyeZ).x+d.lane+2.65*pan,road.y+3.86-9.9*road.dy+.073*bump,eyeZ],
-    look:[profile(lookZ).x+d.lane-1.17*pan,road.y+.62+11*road.dy,lookZ],
-    fov:52+5.6*v+1.7*bump,roll:d.steer*v*1.67+1.72*bump};
+  const slide=d.drift*d.steer;
+  return {eye:[profile(eyeZ).x+d.lane+2.65*pan+slide*.81,road.y+3.86-9.9*road.dy+.073*bump+lift*.69,eyeZ],
+    look:[profile(lookZ).x+d.lane-1.17*pan-slide*.75,road.y+.62+11*road.dy+lift*.77,lookZ],
+    fov:fov(52+5.6*v+1.7*bump),roll:(d.steer*1.67+slide)*v+1.72*bump};
 }
 function roadImpact(d,still){
-  const age=d.age-(d.stoppedAt??d.hitAt.at(-1)??-100);
+  const age=d.age-Math.max(d.stoppedAt??-100,d.hitAt.at(-1)??-100,d.landedAt);
   return still||age>.64||age<0?0:Math.sin(26*age)*Math.exp(-6*age)*(d.stopped?.38:1);
 }
 
 function car(Mesh,paint,truck=false,player=false,ride=null){
   const g=new Mesh();
-  g.floor(0,.036,-.1,2.52,5,ink);
+  if(!player)g.floor(0,.036,-.1,2.52,5,ink);
   g.box(0,.31,0,2.04,.66,4.41,paint,.55);
   if(player){
     // The same petrol body, rear bench and orange jacket as the dismount film.
@@ -324,6 +329,15 @@ function obstacle(Mesh,b){
     }
     g.box(0,1.03,0,3.1,1.87,.31,ink);
     g.label(arrow,0,1.97,-.177,.264,gold);
+  }else if(b.kind==='pipes'){
+    g.box(0,0,0,3,.26,1.78,ink);
+    for(let i=0;i<3;i++){
+      const x=i===2?0:i===1?.64:-.64,h=i===2?1.21:.26;
+      g.box(x,h,0,1.17,1.03,1.82,0x50748b);
+      g.box(x,h+.12,-.92,1.22,.82,.07,gold);
+      g.box(x,h,-.91,.87,1.04,.09,gold);
+      g.box(x,h+.18,-.97,.85,.69,.06,ink);
+    }
   }else if(b.kind==='freight'){
     const brand=[0x205268,0x993e44,0x176562,0x353e77][Math.abs(b.z/10|0)%4];
     g.box(0,.35,.12,2.34,.61,6.39,ink);
@@ -381,15 +395,19 @@ export function motorwayArt(Mesh,show,r,p){
       coupe.setPosition(r.inver.parked,0,stop);
       coupe.setEulerAngles(0,0,0);
     }else{
-      const {x:mid,y,dx,dy}=profile(d.z),x=mid+d.lane;
-      const jolt=roadImpact(d,r.stillCuts),yaw=Math.atan(dx-.124*d.steer),pitch=-Math.atan(dy);
+      const surface=profile(d.z),x=surface.x+d.lane,dx=surface.dx;
+      const y=surface.y+d.lift,dy=surface.dy+launchGrade(d);
+      const jolt=roadImpact(d,r.stillCuts),yaw=Math.atan(dx*.54-(.145+d.drift*.21)*d.steer),pitch=-Math.atan(dy);
       const inside=r.first||interior(d);
       coupe.enabled=!inside;dash.enabled=inside;
       const vehicle=inside?dash:coupe;
       vehicle.setPosition(x,y+.035*Math.abs(jolt),d.z);
-      vehicle.setEulerAngles(pitch*degree+(d.braking&&d.speed>3?.85:0)+3.6*jolt,(inside?Math.atan(dx-.037*d.steer):yaw)*degree,-1.94*d.steer+1.86*jolt);
+      vehicle.setEulerAngles(pitch*degree+(d.braking&&d.speed>3?.85:0)+3.6*jolt,(inside?cabinHeading(d,dx):yaw)*degree,-1.94*d.steer+1.86*jolt);
       if(inside)controls(d);
       else{
+        // Keep the contact shadow on the deck when the car leaves the lip.
+        const ground=d.air?surface.y:y;
+        for(let k=-2;k<=2;k++)loose.box(x+k*dx,ground+.026+k*(d.air?surface.dy:dy),d.z+k,2.42,.014,1.01,ink);
         const detail=(side,h,z,w,a,b,color)=>loose.box(x+side*Math.cos(yaw)+z*Math.sin(yaw),y+h+z*dy,d.z+z*Math.cos(yaw)-side*Math.sin(yaw),w,a,b,color);
         detail(.42,1.13,.14,.375,.218,.355,ink);
         detail(.42,1.252,.14,.384,.122,.359,red);
@@ -397,13 +415,27 @@ export function motorwayArt(Mesh,show,r,p){
         detail(.42,1.25,-.053,.155,.028,.017,gold);
         detail(-.09,1.088,-.744,.631,.13,.29,0xe86f3a);
         detail(-.16,1.146,-.733,.44,.078,.21,0xff9151);
+        if(d.boostUntil>d.age)for(const s of [-1,1]){
+          detail(s*.64,.31,-2.4,.23,.18,.77,0x49deec);
+          detail(s*.64,.31,-2.19,.16,.19,.38,0xf6fff2);
+        }
+        if(!r.stillCuts&&d.scrape&&!d.air)for(let i=0;i<6;i++){
+          const t=(d.age*4+i*.17)%1;
+          detail(d.scrape*(1.04+t*.17),.22+.28*Math.sin(3*t),-1-2.6*t,.046,.042,.24,i%2?gold:white);
+        }
+        if(!r.stillCuts&&d.drift>.38&&!d.air)for(const s of [-1,1]){
+          for(let i=0;i<3;i++){
+            const t=(d.age*3+i*.33)%1;
+            detail(s*.88,.09+.3*t,-1.56-2.1*t,.22+.19*t,.12+.17*t,.31,i===0?0x777982:0x989ba4);
+          }
+        }
         if(d.braking){
           for(const side of [-1,1])detail(side*.68,.717,-2.091,.339,.096,.079,0xff9981);
           detail(0,1.405,-1.006,.404,.053,.063,0xff9981);
         }
       }
       for(const [i,b] of hazards.entries()){
-        if(!b.lane)continue;
+        if(!b.lane||b.kind==='ramp')continue;
         const z=obstacleZ(b,d),age=d.age-d.hitAt[i];
         const heavy=b.kind==='freight';
         if(z<d.z-(Math.abs(d.head)>1?181:23)||z>d.z+184||!heavy&&age>1.53){
@@ -429,7 +461,7 @@ export function motorwayArt(Mesh,show,r,p){
       for(const [i,v] of traffic.entries()){
         // Wrap only beyond both ends of the visible road, never in the
         // driver's near field. A 510 m window covers six staggered cars.
-        const z=d.z+242-((d.age*27+i*85+(d.z+4096))%510);
+        const z=d.z+242-((d.age*27+i*85+(d.z+5120))%510);
         v.enabled=z<-34&&z>d.z-(Math.abs(d.head)>1?181:18)&&z<d.z+188;
         if(v.enabled){
           const q=profile(z);

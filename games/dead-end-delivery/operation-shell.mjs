@@ -28,7 +28,7 @@ export function mountOperations(ctx,id){
     autoFocus:prefs.autoFocus!==false,still:matchMedia('(prefers-reduced-motion: reduce)').matches,
     outfit:profile?.outfit};
   const pressed=new Set(),pointers=new Map();
-  let pending={},gun=false,precise=false,velocityX=0,velocityY=0,sprint=false;
+  let pending={},gun=false,precise=false,zoomed=false,velocityX=0,velocityY=0,sprint=false;
   let r,art,screen='',result=null,playingReel=false,closed=false,elapsed=0,readout='';
   let activeScene=null,lastLine=null;
   const visits=new Map();
@@ -38,14 +38,19 @@ export function mountOperations(ctx,id){
   const keys=()=>({
     ...pending,fire:gun||pending.fire||pressed.has('KeyR'),
     ...(r.drive?{brake:pressed.has('Space')}:{}),
-    forward:velocityY+Number(pressed.has('KeyW'))-Number(pressed.has('KeyS')),
+    forward:velocityY+Number(pressed.has('KeyW')||r.drive&&pressed.has('ArrowUp'))-
+      Number(pressed.has('KeyS')||r.drive&&pressed.has('ArrowDown')),
     strafe:velocityX+Number(pressed.has('KeyD'))-Number(pressed.has('KeyA')),
     turn:Number(pressed.has('ArrowLeft'))-Number(pressed.has('ArrowRight')),
     tilt:Number(pressed.has('ArrowUp'))-Number(pressed.has('ArrowDown')),
     sprint:sprint||pressed.has('ShiftLeft')||pressed.has('ShiftRight')
   });
   function release(){
-    resetStick();pressed.clear();pending={};gun=precise=false;
+    resetStick();pressed.clear();pending={};zoomed=false;
+    releasePointers();
+  }
+  function releasePointers(){
+    gun=precise=false;
     for(const [id,data] of pointers){
       if(data.el.hasPointerCapture(id))data.el.releasePointerCapture(id);
     }
@@ -198,7 +203,7 @@ export function mountOperations(ctx,id){
     if(screen!=='play')mode('play');
   }
   function draw(preview=false){
-    const frame={preview,precise,time:elapsed};
+    const frame={preview,precise:precise||zoomed,time:elapsed};
     art.update(r,frame);
     if(screen==='play'&&!preview)ui.live(r,frame,art,readout);
   }
@@ -285,7 +290,7 @@ export function mountOperations(ctx,id){
   }
   function rotate(dx,dy,touch=false,locked=false){
     if(screen!=='play'||r.reflex)return;
-    const sensitivity=clamp(prefs.sensitivity,.2,3)*(precise?.47:1);
+    const sensitivity=clamp(prefs.sensitivity,.2,3)*(precise||zoomed?.47:1);
     const k=touch?3.74/Math.min(innerWidth,innerHeight):locked?.00261:.00401;
     if(r.drive){
       pending.lookX=(pending.lookX||0)-k*dx*sensitivity*1.52;
@@ -360,7 +365,9 @@ export function mountOperations(ctx,id){
   on(ui.buttons.fire,'pointerdown',e=>beginPointer(e,true));
   on(document,'pointermove',movePointer);
   for(const event of ['pointerup','pointercancel','lostpointercapture'])on(document,event,endPointer,true);
-  on(document,'pointerlockchange',release);
+  // Lock changes arrive asynchronously. Clearing the key set here can drop
+  // an already held throttle or a new W press just after Alt was released.
+  on(document,'pointerlockchange',releasePointers);
   // A second finger may never generate a click. A long hold can generate
   // one when the next beat has already re-enabled the same button.
   // Count contact only. Keep native keyboard and assistive activation.
@@ -414,6 +421,11 @@ export function mountOperations(ctx,id){
     }
   });
   on(window,'keydown',event=>{
+    if(screen==='play'&&event.code==='AltLeft'&&!event.ctrlKey&&!event.metaKey){
+      event.preventDefault();
+      if(!event.repeat)toggleLock();
+      return;
+    }
     if(event.ctrlKey||event.altKey||event.metaKey)return;
     const code=event.code;
     if(code==='Escape'&&!event.repeat){
@@ -448,7 +460,7 @@ export function mountOperations(ctx,id){
     if(screen!=='play'||!(actions[code]||held.includes(code)||code==='KeyV'))return;
     event.preventDefault();
     device(false);
-    if(code==='KeyV'&&!event.repeat)toggleLock();
+    if(code==='KeyV'&&!event.repeat)zoomed=!zoomed;
     if(code==='KeyR'&&!event.repeat){
       // Keyup can arrive before update(). Keep the first shot for one
       // simulation step. The held-key set handles subsequent rounds.
@@ -467,6 +479,7 @@ export function mountOperations(ctx,id){
     root.dataset.site='inver';
     root.style.setProperty('--op','#ffbb54');
     start();
+    if(ctx.entryThrottle&&r.drive&&!r.drive.stopped)pressed.add(ctx.entryThrottle);
   }else select(id);
   return {update,pause,exit,finishSeat,get playing(){return ['play','film','select','highlight'].includes(screen);}};
 }

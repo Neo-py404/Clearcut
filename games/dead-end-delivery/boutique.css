@@ -28,6 +28,10 @@
 .wear-tabs,.wear-grid { display:grid; gap:8px; min-width:0 }
 .wear-grid { grid-template-columns:repeat(3,1fr); grid-auto-rows:minmax(91px,1fr); overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
 .wear-tabs { grid-template-columns:repeat(4,1fr) }
+.wear-tabs:has([data-slot=sets]) { grid-template-columns:repeat(5,1fr) }
+.wear-grid.wear-sets { grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)); grid-auto-rows:minmax(124px,1fr) }
+.wear-grid canvas.wear-kit { width:min(82%,270px); height:min(62%,160px); max-height:22vh }
+#menu.fitting .wear-sets .game-button:only-child { gap:8px; font-size:1.1rem }
 .wear-panel canvas,.wear-receipt canvas { image-rendering:pixelated; width:48px; height:48px; object-fit:contain; flex-shrink:1; min-height:24px }
 .wear-tabs canvas { width:30px; height:30px }
 #menu.fitting .wear-panel .game-button {
@@ -66,7 +70,10 @@
   .wear-panel { gap:6px; padding:6px }
   .wear-tabs,.wear-grid { gap:5px }
   .wear-tabs canvas { width:21px; height:21px }
+  .wear-tabs:has([data-slot=sets]) canvas { display:none }
   .wear-grid { grid-auto-rows:minmax(78px,1fr) }
+  .wear-grid.wear-sets { grid-auto-rows:minmax(84px,1fr) }
+  #menu.fitting .wear-sets .game-button:only-child { gap:3px; font-size:.86rem }
   .wear-grid canvas,.wear-receipt canvas { width:32px; height:32px }
   .wear-turns .game-button { width:44px; height:44px }
   .wear-turns { width:94% }

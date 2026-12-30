@@ -31,7 +31,7 @@ export function createDuel({kind,difficulty,style,opponent,rating}={}){
   const role=kind==='street'&&styles[style]?{...roles.street,...styles[style]}:roles[kind]||roles.street;
   const level=levels[difficulty]||levels.normal;
   const closeCounter=kind==='police'&&rating==='brutal'&&opponent?.kind==='police'&&
-    opponent.id==='patrol-officer'&&opponent.adult===true&&!opponent.protected&&!opponent.family&&
+    ['patrol-officer','patrol-partner'].includes(opponent.id)&&opponent.adult===true&&!opponent.protected&&!opponent.family&&
     !opponent.responder&&!opponent.teacher&&!opponent.storyActor&&!opponent.animal;
   return {role,level,closeCounter,hero:body(-1.18,100),rival:body(1.18,role.hp+level.hp),
     time:0,lag:0,freeze:0,energy:100,charge:0,counter:0,guardLock:0,

@@ -8,8 +8,10 @@ import {outerPins,outerShores,islandPort,south,haven,lot,lookout,trolley} from '
 import {flightConnection,flightPose} from './island-flights.mjs';
 import { mergeRoute } from './fleet.mjs';
 import { sideGames } from './side-games.mjs';
+import { parkingSpaces } from './parking.mjs';
 import { isCityFringe, cityAttractions } from './map.mjs';
 import { countryHomes, hamlets, countryBlock } from './outskirts.mjs';
+import {bridgeDeck,harborBridge} from './harbor-span.mjs';
 import { lichtBlocks } from './licht.mjs';
 import { crossingPoint, travelPins, scheduledTram, railChoice, channelRoute, cableStops, ferryStops, isAcross, tramDistance, trackAt } from './licht-routes.mjs';
 import {sandEdge,surfGates} from './strand.mjs';
@@ -29,6 +31,7 @@ const civicPins = Object.entries(civicSites).map(([kind,id]) => {
   const {name, door:{x,z}} = buildingFor(id);
   return {id,kind,name,x,z};
 }).concat(cityAttractions,bridges.map(({name,x,z},i)=>({id:'bridge:'+i,name,x,z,kind:'bridge'})));
+civicPins.push(harborBridge);
 const passagePins = portals.map(p => ({...p, kind:'passage'}));
 const gamePins = sideGames.map(({id,title,x,z,place}) => ({id:'game:'+id,kind:'game',name:title+' · '+place,title,x,z}));
 const naturePins=[...lookouts,...forestPins];
@@ -102,6 +105,7 @@ function streets() {
     connect(i * BLOCK, j * BLOCK, 1, 0);
     connect(i * BLOCK, j * BLOCK, 0, 1);
   }
+  connect(-8*BLOCK,0,1,0);
   for (const {cx,cz} of lichtBlocks) {
     if(cityRoadWidth(cx,cz,true))connect(cx*BLOCK,cz*BLOCK,1,0);
     if(cityRoadWidth(cx,cz,false))connect(cx*BLOCK,cz*BLOCK,0,1);
@@ -269,7 +273,11 @@ export function navigationRoute(state,goal,ground=false) {
       if(path)return {...path,hint:thereMountain?'Höhenweg':'Talstation'};
     }
     const dock=crossingPoint(state,goal);
-    if(dock){
+    if(state.inCar&&(dock||bridgeDeck(state.x,state.z)||bridgeDeck(goal.x,goal.z))){
+      const road=streetRoute(state,goal);
+      if(road)return {...road,hint:'Über die Inverbrücke'};
+    }
+    if(dock&&!state.inCar&&!bridgeDeck(state.x,state.z)&&!bridgeDeck(goal.x,goal.z)){
       return {...toward(dock,'Zur Fähre'),transfer:dock};
     }
     if(goal.roof&&goal.roof!==state.onRoof){
@@ -561,6 +569,12 @@ function chart(ctx, view, compact) {
   line(railLine,'#f6b66e',Math.max(1.48,scale*2));
   ctx.setLineDash([]);
   drawLichtChart(ctx,view,{rect,path,dot,pixel,from,to,compact});
+  if(from.x< -239&&to.x> -481){
+    const span=Array.from({length:25},(_,i)=>({x:-480+i*10,z:0}));
+    line(span,'#17253a',Math.max(3.2,scale*13));
+    line(span,'#cc9c75',Math.max(1.7,scale*8));
+    for(const x of [-420,-330])rect(x-2.6,-8,5.2,16,'#ec6549');
+  }
 }
 
 function playerArrow(ctx, x, y, heading, size, color) {
@@ -581,7 +595,10 @@ function marker(ctx, point, type, color, radius) {
   ctx.translate(x, y);
   ctx.scale(radius / 9, radius / 9);
   ctx.fillStyle = ink;
-  if(type==='crew'){
+  if (type==='parking') {
+    ctx.fillRect(-4,-6,2.5,12);
+    path(ctx,[[-2,-5],[4,-5],[4,1],[-2,1]],ink,2.3);
+  } else if(type==='crew'){
     dot(ctx,0,-2.9,2.45,ink);
     path(ctx,[[-4.8,4.4],[-4.8,2],[-2.6,.8],[2.6,.8],[4.8,2],[4.8,4.4]],ink);
   } else if(type==='wreck'){
@@ -891,7 +908,14 @@ export function drawDistrictMap(canvas, state, target, {
   }
   if (layer!=='metro' && finitePoint(state.parked) && !state.inCar) {
     const nearby = gap(state, state.parked) * scale < 26;
-    pin(state.parked, 'car', cyan, nearby ? '' : 'Fahrzeug', compact ? 8 : 9, !nearby);
+    const bay=state.towReceipt?.id===(state.parked.vehicleId??'starter') && state.towReceipt.bay;
+    pin(state.parked, 'car', cyan, nearby ? '' : bay ? 'Abgeschleppt · '+bay.label : 'Fahrzeug', compact ? 8 : 9, !nearby);
+  }
+  if (!layer && (compact ? state.inCar && Math.abs(state.speed)<12 || state.towNotices?.length : level>4)) {
+    for (const spot of parkingSpaces()) {
+      if (Math.abs(spot.x-originX)*scale>width/2 || Math.abs(spot.z-originZ)*scale>height/2) continue;
+      pin(spot,'parking','#89cfff','',compact?7:8);
+    }
   }
   const palette = {train:'#ffcf7a',game:'#efadff',hospital:'#ff9495',nightMarket:'#f4aed4',passage:'#9ee9ed',peak:'#f6ddb6',forest:'#b7efa3'};
   function sites(pins, priority) {
@@ -920,7 +944,7 @@ export function drawDistrictMap(canvas, state, target, {
     }
   }
   const layers = {civic:[...civicPins,...outerPins],game:gamePins,train:trainStops,passage:passagePins,nature:[...naturePins,lookout],quarter:quarterPins};
-  if(!showcase&&(!overview||layer==='licht')){
+  if(!showcase&&(!layer||layer==='licht')&&(!overview||layer==='licht')){
     for(const p of travelPins)if(!placesInUse.has(p.id)){
       pin(p,p.kind,p.kind==='train'?'#ffb388':p.kind==='peak'?cream:cyan,compact?'':p.name,compact?6:8);
       placesInUse.add(p.id);

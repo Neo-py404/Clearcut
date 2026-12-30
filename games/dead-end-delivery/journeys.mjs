@@ -330,7 +330,7 @@ function servicePoint(type) {
 }
 function available(state, field = false) {
   const v = state.parked;
-  if (!v || state.interior || state.onTrain || state.onRoof || state.swimming || state.climb || state.jail ||
+  if (!v || v.burnUntil!=null || v.underTow || state.interior || state.onTrain || state.onRoof || state.swimming || state.climb || state.jail ||
     state.construction?.operating || state.altitude || abs(state.speed) > 1 || state.journeys?.active) return false;
   if (field) return distance(state, v) <= 5;
   const p = servicePoint(v.rideType);

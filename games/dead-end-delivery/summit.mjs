@@ -98,6 +98,40 @@ export function resupply(s,c){
   return label?{...dealer,at:'dealer',kind:'take',name:'Nela · Nachtmarkt',label,supply:true}:null;
 }
 
+// Separate patrol lanes leave a clear shot from the telescope throughout
+// every turn. Only the defeated indices belong in the save, never positions.
+const sentries=[
+  ['Sandro',-7.35,.83],['Noel',-4.65,.74],['Ava',-2.08,.68],
+  ['Lino',3.65,.92],['Alma',6.87,1.12]
+];
+export const guardCount=sentries.length;
+export const guardsDown=p=>p.guards?.length||0;
+export const sentryId=(id,index)=>id+'-guard-'+index;
+
+export function balconyActors(s,id){
+  const {guards=[]}=s.profession;
+  const task=skyline.steps[1],actors=[];
+  function patrol(key,name,centre,radius,lane,tycoon){
+    const rate=tycoon?.71:1.07+.09*(lane%3);
+    const phase=s.time*rate+lane*2.37;
+    const velocity=radius*rate*Math.cos(phase);
+    const x=task.x+centre+radius*Math.sin(phase);
+    const z=task.z+(tycoon?.24:-.47)+.12*Math.cos(phase);
+    const paused=Math.abs(velocity)<.22;
+    actors.push({id:key,x,z,y:home.baseY+home.h*.45+.27,heading:Math.PI-1.41*Math.tanh(velocity*2.3),
+      speed:Math.abs(velocity),kind:'adult',adult:true,visible:true,contractKind:'target',name,
+      variant:tycoon?4:lane+6,role:tycoon?'Zielperson':'Leibwache',tycoon,
+      protected:tycoon&&guards.length<guardCount,sentry:tycoon?undefined:lane,
+      ...(tycoon?{supply:'water',supplyLift:Math.sin(phase)**8}:{}),
+      pose:paused?'idle':'walk',emotion:'neutral',emotionAge:0});
+  }
+  sentries.forEach(([name,centre,radius],i)=>{
+    if(!guards.includes(i))patrol(sentryId(id,i),name,centre,radius,i,false);
+  });
+  patrol(id,task.target,.56,1.08,guardCount,true);
+  return actors;
+}
+
 export function forestActor(s,t,id,time=s.time){
   const x=t.x+2.28*Math.sin(time*.76),z=t.z+.52*Math.cos(time*1.52);
   return {id,x,z,y:terrainHeight(x,z)+.095,heading:.18+Math.sin(time*.76)*.26+Math.PI,

@@ -87,6 +87,7 @@ export function roadAction(s){
 export function takeRoadCar(s,traffic=[]){
   if(roadAction(s)?.id!=='inver:car')return false;
   const car=[s.parked,...s.fleet,...s.garage].find(v=>v.vehicleId==='home-car')||{...homeCar};
+  if(car.underTow || car.burnUntil!=null)return false;
   const {heading}=homeCar;
   const bays=[homeCar,...[-2.8,-4.8,-.6].flatMap(z=>[-44,-50,-38,-55,-32,-65].map(x=>({x,z})))];
   for(const {x,z} of bays){

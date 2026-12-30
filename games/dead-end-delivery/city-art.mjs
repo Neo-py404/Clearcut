@@ -1177,7 +1177,12 @@ export function drawCityProp(g, p, detail) {
       if(detail) {
         for(let n=-3;n<=3;n++) box(n*.38,1.27,-.8,.28,.26+.09*(n%2),.36,n%2?gold:rust);
         panel(g,x,.21,z-1.54,3.1,.8,ink);
-        sign(g.lights||g,x,.34,z-1.56,x>260?'EIS':'MAIS',.1,cream);
+        sign(g.lights||g,x,.34,z-1.56,x>260?'MINZE':'MAIS',.1,cream);
+        if(x>260)for(const a of [-1.08,-.36,.36,1.08]){
+          box(a,1.26,-1.31,.25,.23,.23,teal);
+          box(a,1.49,-1.31,.06,.32,.06,0x356941);
+          for(const side of [-1,1])box(a+side*.09,1.54+(side+1)*.073,-1.31,.16,.12,.13,side>0?mint:0x58cb6b);
+        }
       }
       break;
     }

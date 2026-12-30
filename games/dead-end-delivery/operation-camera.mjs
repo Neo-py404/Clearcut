@@ -275,7 +275,7 @@ export function inverFlight(r){
 
 export function viewShot(r,frame){
   frame.outro=null;
-  if(r.drive)return roadView(r.drive,r.stillCuts,r.first);
+  if(r.drive)return roadView(r.drive,r.stillCuts,r.first,frame.precise);
   if(frame.preview)return preview(r,r.stillCuts?0:frame.time);
   if(r.reflex&&!r.stillCuts&&r.cutMode!=='off'){
     if(r.inver&&!['kick','follow'].includes(r.reflex.kind))return bridgeDodge(r,frame);

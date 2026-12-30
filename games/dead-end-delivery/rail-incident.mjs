@@ -25,11 +25,11 @@ export function loadRailIncident(data){
   return {damage,elapsed,coach:trainCars[data.coach]!=null&&Number.isInteger(data.coach)?data.coach:0,
     side:data.side===-1?-1:1};
 }
-// The entire line runs outside the city centre. Most close range reticles
-// can skip both the spline and their terrain sample.
+// Include the inner-city return viaduct in the broad phase.
 export function railReach(s,from,limit){
   return s.rating==='brutal'&&s.aiming&&!s.onTrain&&!s.interior&&!s.busRide&&!s.crossing&&!s.ferry&&
-    (Math.abs(from.x)>=210-limit||Math.abs(from.z)>=320-limit);
+    (Math.abs(from.x)>=210-limit||Math.abs(from.z)>=320-limit||
+      from.x<limit+12&&Math.abs(from.z-60)<limit+12||from.z>48-limit&&Math.abs(from.x)<limit+12);
 }
 // A precise 3D slab intersection accounts for the pitch at each carriage,
 // including a leading and trailing coach on different parts of a curve.

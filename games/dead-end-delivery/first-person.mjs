@@ -1,4 +1,5 @@
 import { stumbleMix } from './on-foot.mjs';
+import { outfitSet } from './cast-art.mjs';
 import { handDrift, legInjury } from './injuries.mjs';
 import { terrainHeight } from './island.mjs';
 import { clamp } from './habitat.mjs';
@@ -8,7 +9,7 @@ import { handheld } from './moment-art.mjs';
 import { carriedSupply, supplyGesture } from './inventory.mjs';
 
 const shirts=[0xd33b43,0x216c84,0xf7b846,0x8b5ca2,0x429d91,0x293c63];
-export const shirtColor=outfit=>shirts[outfit?.top]||shirts[0];
+export const shirtColor=outfit=>outfitSet(outfit?.set)?.color||shirts[outfit?.top]||shirts[0];
 const dark=0x242943, palm=0xd98c61, skin=0xf4ad72, nail=0xffcf93, metal=0x718098;
 const sides=[-1,1];
 function sleeve(g,s,cloth,grip) {
@@ -215,7 +216,7 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
       lastItem = item;
       switchedAt = s.time;
     }
-    const next=[s.outfit.top,grip,item].join('/');
+    const next=[s.outfit.top,s.outfit.set,grip,item].join('/');
     if(next!==pose) {
       pose=next;
       function hand(side) {
@@ -368,12 +369,17 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
         const w=deflect*(bite?.cue==='shake-off'&&sign<0?.22:1);
         const limp=legInjury(s)&&!s.stillCuts&&sign>0?
           Math.max(0,swing)*1.9:0;
-        const drive=run*(.5+.5*swing), recoil=run*Math.cos(t)*sign;
-        arm.setLocalPosition((.253+.01*swing-.075*drive-.15*w-.081*limp)*sign*span,
-          -.355+.055*a+.051*swing+.082*drive+.022*recoil+.054*jump+.139*w+.08*flinch-.132*limp,
-          -.48-.068*swing-.072*drive-(bite?.defended?.157:-.066)*w+.072*limp);
-        arm.setLocalEulerAngles(-7-swing*13+12*jump-18*w-25*limp+recoil*8,
-          sign*(22+24*w+8*drive),sign*(19-9*swing+51*w+13*drive));
+        // The wrist leads the bent elbow on the return swing. The forearm
+        // extends towards the camera (+Z), so tilt its near end downwards.
+        // Passing the lens with a negative pitch used to fill it with cloth.
+        const stride=s.stillCuts?0:run, sweep=s.stillCuts?0:swing;
+        const lift=stride*(.5+.5*sweep), recoil=stride*Math.cos(t)*sign;
+        const breath=s.stillCuts?0:(1-a)*.004*Math.sin(s.time*2.25);
+        arm.setLocalPosition((.265+.023*stride-.065*lift-.012*sweep-.15*w-.081*limp)*sign*span,
+          -.352+.016*a+.024*sweep+.065*lift+.017*recoil+.034*jump+.139*w+.08*flinch-.132*limp+breath,
+          -.481-.054*sweep-.029*lift-(bite?.defended?.157:-.066)*w+.072*limp);
+        arm.setLocalEulerAngles(17+lift*12+recoil*4+9*jump-12*w-16*limp,
+          sign*(20+21*w+6*lift),sign*(9+7*lift+5*recoil+46*w));
       }
     }
   };

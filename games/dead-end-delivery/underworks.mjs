@@ -98,6 +98,10 @@ for (const a of cells)if(!pinned.has(a)) {
   if(!b || a.links.length>=3)continue;
   if(!visited.has(a)||a.links.length===1||score(a,b)%7===0){join(a,b);visited.add(a);}
 }
+// Open the two old service spurs *after* growing the maze. This preserves
+// every existing route, including saved patrol edges and ladder directions.
+route([-1,0],[-1,1]); // I7 to I6, plank walk under the fish market
+route([1,-1],[1,0]);  // G8 to G7, return pipe below the tram
 for(const shaft of byCode.values()) {
   const {source:s}=shaft;
   const [ux,uz]=directions.find(([i,j])=>!s.links.includes(node(s.i+i,s.j+j)));
@@ -125,6 +129,40 @@ export function ladderOffer(s) {
   const m=shaftNear(s);
   return m?{id:s.jail?'cell:ladder':'drain:up',label:'Leiter hoch',detail:m.label,
     x:m.x,z:m.z,code:m.code}:null;
+}
+
+// The three dry recesses face into a junction, away from ladder landings.
+// Keep the residents per game, since speaking turns an actor towards Milo.
+export const shelters=[
+  {post:node(0,-2),ux:0,uz:1,name:'Lenka',role:'Velomechanikerin',variant:7,color:0xdf7045,
+    replies:[
+      ['Was flickst du da?','Einen Veloschlauch. Morgen kann ich damit wieder zum Frühdienst fahren.'],
+      ['Schläfst du hier?','Seit ich meine Wohnung verloren habe, ja. Unter der Lampe bleibt meine Decke trocken.'],
+      ['Wo ist der Hafen?','Von H9 über I9 nach I8. Dann siehst du bei J8 schon die gelbe Leiter zum Hafen.']
+    ]},
+  {post:node(-1,0),ux:0,uz:-1,name:'Keno',role:'Buchbinder',variant:2,color:0x4999ab,
+    replies:[
+      ['Was liest du?','Ein Logbuch. Auf der letzten Seite hat der Kapitän das Rezept für seinen Fischeintopf notiert.'],
+      ['Gehören dir die Bücher?','Ja. Als ich meine Wohnung aufgeben musste, passten genau sieben in den Rucksack.'],
+      ['Wie komme ich zum Markt?','Nimm den Holzsteg nach I6. Die nächste Leiter bei H6 bringt dich direkt zum Markt.']
+    ]},
+  {post:node(1,-1),ux:-1,uz:0,name:'Zehra',role:'Radioamateurin',variant:4,color:0x9073c5,
+    replies:[
+      ['Was hörst du da?','Die Schiffe funken ihre Ankunftszeit durch. Das erste heute hiess «Kleine Wolke».'],
+      ['Wohnst du hier?','Die Notunterkunft ist voll. Bis ein Zimmer frei wird, schlafe ich hier. Bitte lass das Radio an.'],
+      ['Wo geht es ins Zentrum?','Folge den Rohren von G8 nach G7. Dort kommst du direkt im Zentrum raus.']
+    ]}
+];
+export function drainResidents(s){
+  if(s.drainResidents?.[0]?.interior!==s.interior){
+    s.drainResidents=shelters.map(({post,ux,uz,name,role,variant,replies},i)=>({
+      id:'drain-'+post.code+'-resident',name,role,variant,kind:'person',pose:i===1?'read':'idle',
+      interior:s.interior,unit:'tunnel',adult:true,visible:true,storyActor:true,
+      x:post.x+ux*1.88-uz*1.59,z:post.z+uz*1.88+ux*1.59,y:.035,heading:Math.atan2(-ux,-uz),
+      drainTalk:replies.map(([choice,text])=>({choice,text}))
+    }));
+  }
+  return s.drainResidents.filter(a=>Math.abs(a.x-s.x)<31&&Math.abs(a.z-s.z)<31);
 }
 
 const tileKey=(i,j)=>i+dx*2+(j+dz*2)*(columns*2-1);
@@ -162,6 +200,8 @@ export function fitDrains(room,item){
     }
   }
   for(const m of shafts)item('rail',m.x,m.z,m.ux?.26:1.35,m.ux?1.35:.26,5.31,0xce984b,'ladder');
+  for(const {post,ux,uz} of shelters)
+    item('bedding',post.x+ux*2.77+uz*1.4,post.z+uz*2.77-ux*1.4,ux?1.18:3,ux?3:1.18,.53,0x584745,'sleeping-bag');
   room.spawn={...drainSpawn};
   room.exit={...drainSpawn};
 }

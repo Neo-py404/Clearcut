@@ -92,6 +92,15 @@ function cargo(g){
   }
 }
 
+function coins(g){
+  for(let i=0;i<23;i++){
+    const angle=i*2.4,r=.29+(i%5)*.17,x=Math.sin(angle)*r,z=Math.cos(angle)*r,y=(i%7)*.233;
+    g.box(x,y,z,.16,.18,.068,0xffac19);
+    g.box(x,y+.032,z,.206,.12,.071,0xffdc35);
+    g.box(x,y+.046,z,.067,.099,.081,0xfff9a6);
+  }
+}
+
 function wreck(g){
   // A shattered fishing cutter. The chest sits alongside its open stern.
   const timber=0x96574b;
@@ -178,7 +187,7 @@ function surfaceRing(g){
 }
 
 export function diveDisplay(pc,app,outdoors,Geometry,material){
-  let root,box,ship,foam,buoy,ring,visible=false;
+  let root,box,ship,foam,buoy,ring,gold,visible=false;
   const beds=new Map(),fish=[];
   const draw=(name,fn,...args)=>{
     const mesh=new Geometry();
@@ -263,6 +272,15 @@ export function diveDisplay(pc,app,outdoors,Geometry,material){
     if(!visible){root.enabled=true;visible=true;}
     ship.enabled=!!site;
     box.enabled=!!marker;
+    const loot=dive.loot,age=loot?t-loot.at:Infinity;
+    if(age<1.7){
+      gold??=draw('Goldmünzen',coins);
+      gold.enabled=true;
+      const a=age/1.7,k=Math.min(1,a*6,(1-a)*4);
+      gold.setPosition(loot.x,bottom(loot.x,loot.z)+.73+2*Math.sin(a*Math.PI*.8),loot.z);
+      gold.setLocalScale(k,k,k);
+      gold.setEulerAngles(0,age*92,0);
+    }else if(gold)gold.enabled=false;
     if(site){
       const y=bottom(site.x,site.z);
       ship.setPosition(site.x,y,site.z);

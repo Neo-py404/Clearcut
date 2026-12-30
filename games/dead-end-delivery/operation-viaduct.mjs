@@ -1,6 +1,6 @@
 // The only moving part of the scenery is the visibility window. One batch
 // per 64 metres keeps a four-kilometre road out of the tablet's draw list.
-import {profile,tunnel,hazards} from './operation-route.mjs';
+import {profile,tunnel,hazards,finish,rampLength,rampHeight} from './operation-route.mjs';
 
 const ink=0x1a2039,steel=0x50586c,rail=0xa4a4ab,white=0xffefda,red=0xff493d,
   gold=0xffb02d,green=0x116664,mint=0x7dfce0,burgundy=0x853345;
@@ -22,6 +22,10 @@ function surface(g,z,p){
     g.floor(s*8.92,.012,m,1.78,4,under||p.night?ink:0x30324a);
     g.floor(s*4,.018,m,.13,2.16,white);
     g.floor(s*8,.018,m,.17,4,white);
+    if(s<0&&z<-28){
+      g.floor(-8.2,.021,m,.24,4,steel);
+      for(const k of [-1.5,-.5,.5,1.5])g.floor(-8.2,.026,m+k,.24,.44,white);
+    }
     for(const x of [1.24,2.84,5.19,6.81])g.floor(x*s,.008,m,.39,4,under?0x252841:p.night?0x1e2337:0x34354f);
     const t=pick(s*m);
     g.floor(s*(1+t*6.3),.015,m+t-.5,.18+t*.88,.1,under?ink:p.night?0x31384e:0x414158);
@@ -227,6 +231,24 @@ function breakwater(g,z,p){
     g.box(x,21.32,m-3.48,1.84,1.47,1.42,red);
   }
 }
+function launchRamp(g,{z,lane:x}){
+  const foot=z-rampLength;
+  // The deck and the tyre model share the same incline and take-off point.
+  const y=k=>.037+rampHeight*(k-foot)/rampLength;
+  g.quad([x-1.62,y(foot),foot],[x-1.62,y(z),z],[x+1.62,y(z),z],[x+1.62,y(foot),foot],0x175b62);
+  g.box(x,0,z,3.24,rampHeight,.12,ink);
+  for(const s of sides){
+    const edge=x+1.62*s;
+    g.quad([edge,0,foot],[edge,y(foot),foot],[edge,y(z),z],[edge,0,z],steel);
+    g.beam(edge,y(foot),foot,edge,y(z),z,.126,gold);
+    for(let i=1;i<=5;i++){
+      const k=z-3*i;
+      g.beam(x+1.25*s,y(k)+.034,k,x,y(k+1.6)+.034,k+1.6,.3,mint);
+      g.floor(x+s*1.44,.026,foot-2*i,.25,1.34,mint);
+    }
+  }
+}
+
 function roadSection(Mesh,z,p){
   const g=new Mesh();
   for(let k=z;k<z+size;k+=4)surface(g,k,p);
@@ -242,13 +264,17 @@ function roadSection(Mesh,z,p){
       g.floor(x,-17,z+5+n*10,4+pick(x)*8,1.1,n%3?p.glint:0xd99e83);
     }
   }else if(z<-64)toll(g,z,p);
-  for(const [k,text] of [[-3986,'A7 INVER'],[-3552,'KAI'],[-3032,'DEICH'],[-2930,'MAX 95'],[-2480,'WINDPARK'],
-    [-1938,'A7 INVER'],[-1584,'NORD'],[-1392,'MAX 95'],[-1112,'A7 INVER'],
+  for(const [k,text] of [[-4754,'A7 INVER'],[-4024,'BOOST'],[-3552,'KAI'],[-3032,'DEICH'],[-2930,'MAX 95'],[-2480,'WINDPARK'],
+    [-1938,'BOOST'],[-1584,'NORD'],[-1392,'MAX 95'],[-1112,'A7 INVER'],
     [-853,'INVER'],[-558,'ZOLL'],[-444,'MAX 95'],[-82,'STOP']]){
     if(k>=z&&k<z+size)gantry(g,k,text,text==='MAX 95');
   }
   for(const block of hazards){
     if(block.z<z||block.z>=z+size||block.kind==='freight')continue;
+    if(block.kind==='ramp'){
+      launchRamp(g,block);
+      continue;
+    }
     if(block.kind==='work')for(let j=0;j<5;j++){
       const x=block.lane+(block.lane===-6?-1:1)*(1.53-j*.65),a=block.z-13+j*2;
       g.box(x,0,a,.41,.14,.41,ink);
@@ -259,6 +285,13 @@ function roadSection(Mesh,z,p){
     for(let i=0;i<3;i++)g.floor(block.lane||-4,.031,block.z-16-i*2,block.lane?3.32:7.15,.38,gold);
   }
   if(z===-64){
+    for(let i=0;i<16;i++)for(let j=0;j<2;j++){
+      g.floor(-7.75+i*.5,.039,finish+j*.5,.5,.5,(i+j)%2?ink:white);
+    }
+    for(const x of [-8.4,.28]){
+      g.box(x,0,finish,.22,3,.22,steel);
+      g.box(x,.55,finish,.3,2.18,.3,mint);
+    }
     g.floor(-4,.031,-1.6,8,.44,white);
     for(let i=0;i<5;i++)g.floor(-4,.027,-14-i*2,8,.27,gold);
     for(const x of [-9,1.74,9]){

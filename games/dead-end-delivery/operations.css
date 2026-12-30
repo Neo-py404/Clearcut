@@ -395,13 +395,32 @@
 @media (max-aspect-ratio:6/5) and (max-width:620px) {
   #operations.op-driving.op-cockpit .op-bottom { margin-top:52px; }
 }
-#operations.op-driving #op-hint { border-left:4px solid #7afde0; font-variant-numeric:tabular-nums; }
-#operations.op-driving #op-hint.op-turn { color:#88ffe4; font-size:clamp(16px,2.35vh,22px); }
+#operations.op-driving #op-hint { border-left:4px solid #7afde0; font-variant-numeric:tabular-nums; font-size:clamp(13px,2.1vh,19px); }
+#operations.op-driving #op-hint.op-turn { color:#88ffe4; }
 #operations.op-driving #op-hint.op-braking { background:#891e28; border-color:#ffb656; }
 #op-deadline,#op-car,#op-order { display:none; }
 #operations.op-driving #op-deadline { display:inline-block; background:#0b1028ed; color:#9fffe7; border-radius:5px;
   padding:4px 10px; font:700 15px/1.2 var(--mono); }
 #operations.op-driving #op-deadline.op-urgent { background:#9e2732; color:white; }
+#operations.op-driving #op-deadline.op-briefing {
+  padding:10px 16px; white-space:pre-line; width:max-content; max-width:min(64vw,460px);
+  font:600 clamp(13px,1.9vh,17px)/1.4 system-ui,sans-serif;
+  border-bottom:3px solid #67f9d8; color:#ecfff9; border-radius:9px;
+}
+#operations.op-driving #op-deadline.op-briefing::first-line {
+  font-size:clamp(17px,3.05vh,28px); font-weight:850; color:#ffbf58;
+}
+@media (max-height:540px), (max-width:880px) {
+  #operations.op-driving .op-head:has(.op-briefing) :is(#op-route,#op-task) { display:none; }
+  #operations.op-driving #op-deadline.op-briefing { padding:5px 8px; }
+}
+@media (max-width:880px) {
+  #operations.op-driving .op-head:has(.op-briefing) { top:calc(var(--top) + 50px); }
+  #operations.op-driving #op-deadline.op-briefing {
+    width:min(92vw,360px); max-width:none; font-size:13px;
+  }
+  #operations.op-driving #op-deadline.op-briefing::first-line { font-size:clamp(16px,4.9vw,20px); }
+}
 #operations.op-driving #op-car { position:absolute; display:grid; gap:5px; justify-items:stretch;
   top:calc(var(--top) + 64px); right:var(--side); }
 #operations #op-car button { min-width:104px; padding:8px 10px; justify-content:flex-start; font-size:14px; }
@@ -432,7 +451,9 @@
   #operations.op-driving #op-car kbd { display:none; }
   #operations.op-driving .op-bottom { max-width:59%; bottom:4%; left:60%; }
   #operations.op-driving .op-head { top:calc(var(--top) + 48px); }
-  #operations.op-driving .op-metric { position:absolute; right:0; top:51px; }
+  #operations.op-driving .op-metric { position:static; }
+  #operations.op-driving.op-touch:not(.op-cockpit) .op-bottom { max-width:53%; left:64%; }
+  #operations.op-driving.op-touch.op-mirror:not(.op-cockpit) .op-bottom { left:36%; }
 }
 
 #parkour-meter:not([hidden]) {

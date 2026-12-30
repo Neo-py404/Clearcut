@@ -11,9 +11,10 @@ export function advanceAircraft(s,dt,traffic) {
     if (v.light) return;
     // Leave the search area instead of blinking out at the end of a call.
     air.y+=dt*10;
-    air.x+=Math.sin(air.heading)*dt*26;
-    air.z+=Math.cos(air.heading)*dt*26;
-    air.altitude=air.y-surfaceHeight(air.x,air.z);
+    const x=air.x+Math.sin(air.heading)*dt*26,z=air.z+Math.cos(air.heading)*dt*26;
+    if(flightFloor(s,x,z,5)+3<=air.y){air.x=x;air.z=z;}
+    air.groundY=surfaceHeight(air.x,air.z);
+    air.altitude=air.y-air.groundY;
     air.departing=(air.departing||0)+dt;
     if (air.departing>6 && Math.hypot(air.x-s.x,air.z-s.z,air.altitude)>208) v.air=null;
     return;
@@ -29,13 +30,21 @@ export function advanceAircraft(s,dt,traffic) {
     return;
   }
   const t=s.time-fall.at;
-  air.x=fall.x+fall.dx*t+1.8*Math.sin(t*2.55);
-  air.z=fall.z+fall.dz*t+1.4*(Math.cos(t*2.55)-1);
+  // The rotor can strike the side of a tower while falling. Stop the
+  // sideways drift at the last clear sample and fall down that facade.
+  // Only a surface approached from above is a valid landing height.
+  const previous=air.y;
   air.y=fall.y+1.3*t-4.9*t*t;
+  if(!fall.blocked){
+    const x=fall.x+fall.dx*t+1.8*Math.sin(t*2.55);
+    const z=fall.z+fall.dz*t+1.4*(Math.cos(t*2.55)-1);
+    if(flightFloor(s,x,z,.85)+.65>Math.max(previous,air.y)+.001)fall.blocked=true;
+    else {air.x=x;air.z=z;}
+  }
   air.heading+=dt*(1.35+t*2.8);
   air.bank=Math.min(91,12+36*t)+Math.sin(t*7)*9+(fall.bank-12)*Math.exp(-9*t);
   air.tilt=8+Math.min(44,t*21)+(fall.tilt-8)*Math.exp(-9*t);
-  air.speed=Math.max(0,14-t*5);
+  air.speed=fall.blocked?0:Math.max(0,14-t*5);
   const hit=flightFloor(s,air.x,air.z,0);
   air.groundY=surfaceHeight(air.x,air.z);
   air.altitude=air.y-air.groundY;
@@ -119,38 +128,71 @@ function patrolFlight(s,l,dt) {
     id:'police-air',rideType:'helicopter',paint:0x415482,driver:true,lights:true,emergency:true,
     age:0,damage:0,alongZ,sign:(alongZ?l.cz:l.cx)>320?-1:1,bank:0,tilt:0
   };
-  const fresh=!air.age;
-  air.age+=dt;
+  const fresh=!Number.isFinite(air.x)||!Number.isFinite(air.z)||!Number.isFinite(air.y);
+  air.age=(air.age||0)+dt;
   air.departing=0;
   const fly=clamp(1-air.age/5.4);
   // The rotor clears even the narrowest pair of downtown facades.
   const side=2.25*Math.sin(air.age*.48);
   const range=air.sign*(46+6*Math.cos(air.age*.39)+146*fly*fly);
-  const road=t=>Math.abs(lane(t))<19?lane(t):0;
-  const tx=l.cx+(air.alongZ?side+road(l.cx):range);
-  const tz=l.cz+(air.alongZ?range:side+road(l.cz));
-  const x=air.x=fresh?tx:approach(air.x,tx,dt*(14+58*fly));
-  const z=air.z=fresh?tz:approach(air.z,tz,dt*(14+58*fly));
-  const floor=air.groundY=surfaceHeight(x,z);
-  const target=Math.max(floor+18,terrainHeight(l.cx,l.cz)+19+fly*47+Math.sin(air.age*1.2),
-    flightFloor(s,x,z,5)+4);
-  // Look ahead over towers rather than trying to climb their walls.
-  if (fresh || air.checkAt<=air.age) {
-    air.checkAt=air.age+.12;
-    air.required=target;
-    for(let i=1;i<=7;i++) {
-      const f=clamp(1-(air.age+i*.22)/5.4);
-      const d=air.sign*(146*(f*f-fly*fly)-i*.45);
-      const h=flightFloor(s,x+(air.alongZ?0:d),z+(air.alongZ?d:0),6);
-      air.required=Math.max(air.required,h+5-i*.7);
+  // Stay above the gap between two blocks. When the search crosses a
+  // block, change avenue at a junction. Lock that crossing until clear
+  // so a moving witness fix cannot send the aircraft back and forth.
+  const across=air.alongZ?l.cx:l.cz, through=air.alongZ?l.cz:l.cx;
+  air.lane??=across+lane(across);
+  let lateral=air.lane+side, forward=through+range;
+  if(!fresh){
+    const u=air.alongZ?air.x:air.z,w=air.alongZ?air.z:air.x;
+    if(!air.cross && Math.abs(across-air.lane)>37){
+      const next=air.lane+Math.sign(across-air.lane)*60;
+      air.cross={next,at:forward+lane(forward),turning:false};
+    }
+    if(air.cross){
+      const j=air.cross;
+      if(Math.abs(w-j.at)<.95)j.turning=true;
+      forward=j.at;
+      lateral=j.turning?j.next:air.lane;
+      if(j.turning&&Math.abs(u-j.next)<.9){air.lane=j.next;air.cross=null;}
     }
   }
-  air.y=fresh?air.required:Math.max(target-4,approach(air.y,Math.max(air.required,target),dt*(air.y<target?23:12)));
-  air.altitude=air.y-floor;
+  const tx=air.alongZ?lateral:forward,tz=air.alongZ?forward:lateral;
+  const speed=14+58*fly;
+  const dx=fresh?0:tx-air.x,dz=fresh?0:tz-air.z;
+  const dist=Math.hypot(dx,dz);
+  const k=Math.min(1,dt*speed/Math.max(.0001,dist));
+  let x=fresh?tx:air.x+dx*k,z=fresh?tz:air.z+dz*k;
+  // Sample the actual velocity, including the lateral leg. A tall roof
+  // can require more time than the lookahead. In that case hold outside
+  // its footprint until the climb is complete instead of snapping up.
+  const safe=flightFloor(s,x,z,5)+4;
+  const target=Math.max(surfaceHeight(x,z)+18,terrainHeight(l.cx,l.cz)+19+fly*47+Math.sin(air.age*1.2),safe);
+  if(fresh||!(air.checkAt>air.age)){
+    air.checkAt=air.age+.12;
+    air.required=target;
+    for(let i=1;i<=7&&dist>0;i++){
+      const f=Math.min(1,i*.18*speed/dist);
+      const h=flightFloor(s,x+dx*f,z+dz*f,5.3);
+      air.required=Math.max(air.required,h+5-i*.85);
+      if(f===1)break;
+    }
+  }
+  const required=Math.max(air.required,target);
+  if(fresh)air.y=required;
+  else{
+    const next=approach(air.y,required,dt*(air.y<required?14:12));
+    if(next<safe){
+      x=air.x;z=air.z;
+      air.y=Math.max(next,Math.min(air.y+dt*14,flightFloor(s,x,z,5)+4));
+    }else air.y=next;
+  }
+  air.x=x;air.z=z;
+  air.groundY=surfaceHeight(x,z);
+  air.altitude=air.y-air.groundY;
   air.speed=5+fly*44;
   air.bank=5*Math.sin(air.age*.71);
   air.tilt=-4-fly*7;
-  air.heading=Math.atan2(l.cx-x,l.cz-z);
+  const yaw=Math.atan2(l.cx-x,l.cz-z),turn=yaw-(air.heading??yaw);
+  air.heading=fresh||air.heading==null?yaw:air.heading+approach(0,Math.atan2(Math.sin(turn),Math.cos(turn)),dt*1.25);
   l.heliX=x; l.heliZ=z; l.heliY=air.y; l.heading=air.heading;
 }
 

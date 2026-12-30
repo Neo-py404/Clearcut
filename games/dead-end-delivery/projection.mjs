@@ -4,6 +4,32 @@ import { showing,keepPlace,cuePlace } from './screenings.mjs';
 // Match the physical matte and the video quad. The cinema has a taller
 // ceiling than other rooms. Sprites, doors and camera collision keep their scale.
 const printWidth=w=>Math.min(14.8,w*.86);
+// Fit the actual wall quad from the chosen seat. A front corner seat can
+// be closer to the near edge than to the centre by several metres.
+export function seatView(wall,seat,first,aspect,viewportHeight){
+  const half=printWidth(wall.w)/2;
+  // The shoulder camera leans in from the aisle at very oblique seats.
+  // First person stays at the selected seat, including the corner chairs.
+  const edge=first?0:Math.max(0,(Math.abs(seat.x)-3)/7);
+  const eye=[seat.x*(1-.38*edge),first?1.65:3.3,Math.max(-wall.z,seat.z-(first?0:2.7+edge*3))];
+  const depth=wall.z-wall.d/2-.14-eye[2];
+  const left=wall.x-half-eye[0],right=left+2*half;
+  const yaw=(Math.atan2(left,depth)+Math.atan2(right,depth))/2;
+  const sx=Math.sin(yaw),sz=Math.cos(yaw);
+  const bottom=.69-eye[1],top=bottom+half*9/8;
+  const near=depth*sz+Math.min(left*sx,right*sx);
+  const pitch=(Math.atan2(bottom,near)+Math.atan2(top,near))/2;
+  const up=Math.sin(pitch),forward=Math.cos(pitch);
+  const usable=Math.min(.68,Math.max(.42,1-178/viewportHeight));
+  let tangent=0;
+  for(const x of [left,right])for(const y of [bottom,top]){
+    const distance=x*sx+depth*sz, z=distance*forward+y*up;
+    tangent=Math.max(tangent,Math.abs(x*sz-depth*sx)/(aspect*.9*z),
+      Math.abs(y*forward-distance*up)/(usable*z));
+  }
+  return {eye,aim:[eye[0]+sx*forward,eye[1]+up,eye[2]+sz*forward],
+    fov:Math.atan(tangent)*360/Math.PI};
+}
 export function projector(pc,app,parent,room){
   const wall=room.fixtures.find(f=>f.kind==='screen');
   if(!wall)return null;
@@ -12,6 +38,14 @@ export function projector(pc,app,parent,room){
   video.muted=video.defaultMuted=true;
   video.loop=true;
   video.setAttribute('playsinline','');
+  // WebKit advances an unattached video clock without decoding a picture.
+  // Keep its single decoder in the viewport beneath the opaque game canvas.
+  const inline=/AppleWebKit/.test(navigator.userAgent)&&!/Chrome|Chromium/.test(navigator.userAgent);
+  if(inline){
+    video.setAttribute('aria-hidden','true');
+    // WebKit also scales its decoded frames to the element's layout size.
+    video.style.cssText='position:fixed;left:0;top:0;width:auto;height:auto;z-index:-1;pointer-events:none';
+  }
   let texture,material,screen,disposed=false,ready=false;
   let last=-1,held=true,blocked=false,loaded=null,cued=false;
   const width=printWidth(wall.w),height=width*9/16,half=width/2;
@@ -68,6 +102,7 @@ export function projector(pc,app,parent,room){
       video.onerror=()=>{if(film===loaded)blocked=true;};
       video.src='./assets/'+film.file;
       video.play()?.catch(()=>{if(film===loaded&&!held&&!disposed)blocked=true;});
+      if(inline&&!video.isConnected)document.body.append(video);
     }
     // WebKit can expose the first frame before dispatching loadedmetadata.
     // Do not save that frame over the user's bookmark.
@@ -114,6 +149,7 @@ export function projector(pc,app,parent,room){
       // The detached element is muted and has no listeners, live texture,
       // parent or future user. A synchronous load() here makes WebKit wait
       // for decoder teardown while the street should already be playable.
+      video.remove();
       video.removeAttribute('src');
       loaded=null;
     }

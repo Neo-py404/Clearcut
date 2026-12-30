@@ -1,6 +1,7 @@
 // Original procedural fleet. +Z is forward. Geometry is in metres and uses
 // the same unlit hand-shaded palette and shared material as the district.
 import {jetHull} from './strand-art.mjs';
+import {outfitSet} from './cast-art.mjs';
 import { agencyKit, trackedBody, trackedLight, trackingHead } from './pursuit-art.mjs';
 
 const ink = 0x242338, rubber = 0x29283b, steel = 0x69758b, chrome = 0xb7c4cc;
@@ -347,7 +348,7 @@ function seatedDriver(r, x, y, z, variant, outfit) {
   const { box, hull, strut, panel } = r;
   const skin = outfit ? 0xeaa16d : [0xc4866d, 0x855442, 0xdd9f78, 0xa76d50][variant];
   const hair = outfit ? 0x20192e : [0x282834, 0x211e30, 0x655043, 0x483740][variant];
-  const coat = outfit ? ([red, 0x188d9a, gold, 0x8a539a, 0x48b895, 0x314669][outfit.top] ?? red) :
+  const coat = outfit ? (outfitSet(outfit.set)?.color ?? [red, 0x188d9a, gold, 0x8a539a, 0x48b895, 0x314669][outfit.top] ?? red) :
     [0x4c7182, 0x875256, 0x9b7942, 0x527167][variant];
   hull(x, y - .48, z - .12, .46, .68, .27, darkGlass, .063, .39, 0, .06);
   hull(x, y - .67, z + .13, .46, .14, .55, darkGlass, .073);
@@ -705,6 +706,24 @@ function road(r, v, c, opening) {
       box(s * 1.103, .888, -.69, .017, .151, 5.727, cream);
       box(s * 1.103, .713, -.69, .017, .087, 5.727, gold);
       for (let i = 0; i < 4; i++) box(s * 1.105, .46 + .067 * i, -3.226, .017, .042, .466, ink);
+      if(v.tactical){
+        hull(s*1.105,1.85,-.67,.05,1.41,5.65,c,.022);
+        box(s*1.125,2.67,-.67,.052,.085,5.62,chrome);
+        for(const z of [-3.19,1.83]){
+          box(s*1.16,2.67,z,.08,.19,.52,ink);
+          box(s*1.21,2.67,z,.04,.13,.44,0x2468ae);
+        }
+        for(let i=0;i<5;i++){
+          const z=-2.86+i*1.1;
+          box(s*1.14,2.16,z,.046,.56,.89,ink);
+          box(s*1.164,2.16,z,.02,.44,.76,darkGlass);
+          box(s*1.18,2.16,z,.025,.054,.81,steel);
+          box(s*1.147,1.36,z,.04,.32,1.10,cream);
+          box(s*1.17,1.36,z,.032,.32,.48,0x267dc8);
+        }
+        box(s*.63,1.23,3.72,.34,.13,.07,0x68cdff);
+        box(s*.84,1.11,3.72,.07,.51,.08,ink);
+      }
     }
     if(!v.passengerView) {
       hull(0, 2.89, -1.196, 1.611, .161, 2.333, chrome);
@@ -755,7 +774,7 @@ function road(r, v, c, opening) {
     box(0, roof * .68, -len / 2, .038, roof * .614, .024, tint(c, .58));
     if (fire) { for (let j = 0; j < 12; j++) box(0, roof + .17, 1.366 - .38 * j, .773, .077, .086, chrome); }
   }
-  if (emergencyTypes.has(type)) {
+  if (emergencyTypes.has(type)||v.tactical) {
     const y = hubHeight[type], z = type === 'police' ? -.113 : type === 'fire' ? 2.019 : 1.343;
     box(0, y + .045, z, 1.334, .086, .273, ink);
     for (const s of sides) box(s * .362, y + .142, z, .626, .134, .262, s > 0 ? 0x254995 : 0xb12f3b);
@@ -795,13 +814,14 @@ function road(r, v, c, opening) {
 
 // Keep the ordinary bus chassis, axle dimensions, wheels, colours and lights.
 // The removable roof and open window frames expose the seated passengers.
-export function passengerBus(Geometry) {
+export function passengerBus(Geometry,doorSide=-1) {
   const g=new Geometry();
   road(shapes(g),{rideType:'bus',passengerView:true},paints.bus,true);
   g.floor(0,1.052,0,2.02,7.21,0x475569);
   for(const side of sides) {
     g.box(side*1.058,1.04,-.72,.087,.18,5.81,cream);
-    g.box(side*1.058,2.85,0,.118,.14,7.31,paints.bus);
+    const entrance=side===doorSide;
+    g.box(side*1.058,2.85,entrance?-.72:0,.118,.14,entrance?5.86:7.31,paints.bus);
     for(const z of [-3.56,-2.4,-1.24,-.08,1.08,2.22,3.56]){
       g.box(side*1.054,1,z,.082,1.9,.091,paints.bus);
     }
@@ -815,10 +835,10 @@ export function passengerBus(Geometry) {
   }
   g.box(0,1.04,-3.61,2.05,.3,.075,paints.bus);
   g.box(0,1.045,3.45,2.08,.53,.342,ink);
-  g.box(.39,1.57,3.25,.46,.064,.14,sky);
-  g.box(-.63,1.48,2.3,.09,.95,.09,gold);
-  g.box(-.63,2.1,2.3,.311,.318,.221,ink);
-  g.box(-.63,2.22,2.17,.186,.103,.028,0x56fcbb);
+  g.box(-doorSide*.39,1.57,3.25,.46,.064,.14,sky);
+  g.box(doorSide*.63,1.48,2.3,.09,.95,.09,gold);
+  g.box(doorSide*.63,2.1,2.3,.311,.318,.221,ink);
+  g.box(doorSide*.63,2.22,2.17,.186,.103,.028,0x56fcbb);
   g.box(0,2.64,3.57,2.16,.36,.13,ink);
   for(let i=-2;i<=2;i++)g.box(i*.24,2.76,3.65,.155,.128,.035,gold);
   return g;
@@ -1070,6 +1090,11 @@ function strobes(r, type, phase) {
   const c = phase === 1 ? 0x66caff : 0xff5343;
   box(phase * .362, y + .143, z, .638, .155, .284, c);
   box(phase * .362, y + .154, z, .413, .081, .301, 0xfff6e1);
+  if(type==='bus')for(const side of sides){
+    const end=phase*side===1?1.83:-3.19;
+    box(side*1.24,2.67,end,.04,.16,.48,0x41b5ff);
+    box(side*1.265,2.67,end,.02,.092,.31,0xe5faff);
+  }
 }
 
 // A disabled template holds one mesh reference. Every visible part has its
@@ -1159,7 +1184,7 @@ export function createFleetArt(pc, app, root, material, Geometry) {
       const face = v.lastVehicleHit?.side || 0;
       entry.body.setLocalEulerAngles((v.tilt ?? 0) + (Math.abs(face) === 1 ? jolt * face : 0), 0,
         (v.bank ?? 0) + (Math.abs(face) === 2 ? jolt * Math.sign(face) : 0));
-      const key = [type, color, !!v.lights, occupied, stage, crush, opening, v.stripe || 0, v.wheels || 0, animateWheels,!!v.jacket,!!v.armoured,freeShadow,!!v.finish].join('/');
+      const key = [type, color, !!v.lights, occupied, stage, crush, opening, v.stripe || 0, v.wheels || 0, animateWheels,!!v.jacket,!!v.armoured,freeShadow,!!v.finish,!!v.tactical].join('/');
       part(entry, 'Body', key, (r) => {
         const options = { ...v, rideType: type, stage, crush, lights: stage < 4 && v.lights, driver: occupied, animateWheels,freeShadow };
         if (v.armoured) trackedBody(r, color, stage, options.lights);
@@ -1228,7 +1253,7 @@ export function createFleetArt(pc, app, root, material, Geometry) {
         const [, , , top, hinge] = cabin[compact ? 'car' : type];
         const sill = compact ? .94 : bus ? 1.04 : 1.239;
         const outfit = v.driverOutfit;
-        const appearance = outfit ? 'hero/' + outfit.top + '/' + outfit.accessory : occupant;
+        const appearance = outfit ? 'hero/' + (outfit.set || outfit.top) + '/' + outfit.accessory : occupant;
         const actor = part(entry, 'Seated driver', 'occupant/' + appearance, r => seatedDriver(r, 0, 0, 0, occupant, outfit));
         const lean = Math.max(-1, Math.min(1, v.steering ?? (v.bend?.direction ?? 0) * .66));
         actor.setLocalPosition(.39, Math.min(top - .294, sill + (top - sill) * .4), hinge - .74);
@@ -1249,7 +1274,7 @@ export function createFleetArt(pc, app, root, material, Geometry) {
         part(entry, 'Brakes', type + '/brakes/' + stage + '/' + crush, r => brakeLamps(r, type, stage, crush));
       }
       if (v.towing && type === 'truck') {
-        const load = list.find(q => q.towed);
+        const load = list.find(q => q.towed && !!q.underTow === !!v.municipal);
         if (load) {
           const link = part(entry, 'Tow bar', 'truck/drawbar', drawbar);
           link.setLocalPosition(0, .441, -2.68);
@@ -1274,7 +1299,14 @@ export function createFleetArt(pc, app, root, material, Geometry) {
           puff.setLocalScale(scale, scale, scale);
         }
       }
-      const wreckAge = time - (v.wreckAt ?? -1e3);
+      const wreckAge = time - (v.burnUntil ?? v.wreckAt ?? -1e3);
+      if(stage===4&&v.burnUntil>time){
+        // Little misfires through the bonnet give warning before the blast.
+        const beat=.43+.11*sin(time*17)+.14*sin(time*29);
+        const ember=part(entry,'Bonnet embers','wreck/flash',r=>flash(r,false),entry.body,fire);
+        ember.setLocalPosition(.12,.84+beat*.28,openTypes.has(type)?dimensions(type).len*.34:.63);
+        ember.setLocalScale(beat*.74,beat*(.65+(5+wreckAge)*.29),beat*.62);
+      }
       if (stage === 4 && wreckAge >= 0 && wreckAge < .76) {
         const z = openTypes.has(type) ? dimensions(type).len * .28 : .63;
         const boom = part(entry, 'Ignition', 'wreck/flash', r => flash(r, false), entry.body, fire);
@@ -1292,7 +1324,7 @@ export function createFleetArt(pc, app, root, material, Geometry) {
           spark.setLocalScale(1 - wreckAge, 1.6 - wreckAge, 1 - wreckAge);
         }
       }
-      if (stage < 4 && v.emergency && emergencyTypes.has(type)) {
+      if (stage < 4 && v.emergency && (emergencyTypes.has(type)||v.tactical)) {
         const phase = Math.floor(time * 8) % 2 === 0 ? 1 : -1;
         for (const s of sides) {
           const lamp = part(entry, 'Beacon ' + s, (v.armoured ? 'tracked' : type) + '/lamp/' + s,

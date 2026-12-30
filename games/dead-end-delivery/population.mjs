@@ -5,7 +5,7 @@ import { groundFits, boxHit, roomFor, distance, passingDistance } from './habita
 import { behind } from './pursuit.mjs';
 import { nearbyPerson, walkerNames, streetGames } from './street.mjs';
 import { technician } from './voice-cast.mjs';
-import { bodyDistance, isCanalBoat, types } from './fleet.mjs';
+import { bodyDistance, isAir, isCanalBoat, isVessel, types } from './fleet.mjs';
 import { reportIncident } from './living.mjs';
 import { surfaceHeight, islandPortals, trainStops } from './island.mjs';
 import { countryHomes } from './outskirts.mjs';
@@ -127,8 +127,8 @@ export function districtCast() {
       protected:true,storyActor:true,personality:'herzlich',heading:Math.PI,variant:28}),
     resident('licht-noa','Noa','person',-510,30,{role:'Rettungspilotin',local:true,protected:true,
       storyActor:true,personality:'mutig',heading:Math.PI,variant:47}),
-    resident('luna-corn','Sila','worker',250,331.5,{local:true,role:'Popcornverkäuferin',stall:'Popcorn'}),
-    resident('luna-juice','Nuri','worker',271,334.5,{local:true,role:'Saftmixer',stall:'Apfelsaft'}),
+    resident('luna-corn','Sila','worker',250,331.5,{local:true,heading:Math.PI,role:'Popcornverkäuferin',stall:'Popcorn'}),
+    resident('luna-juice','Nuri','worker',271,334.5,{local:true,heading:Math.PI,role:'Saftmixer',stall:'Apfelsaft'}),
     ...canalCrew.map(([id, name, role, x, z, personality]) =>
       resident(id, name, 'person', x, z, { local: true, crew: true, personality, role: 'Kanalfüchse · ' + role })),
     resident('dil', 'Dil', 'person', -161, 69, { local: true, role: 'Musikerin' }),
@@ -524,6 +524,56 @@ function movingClose(a, car) {
   return forward >= 0 && forward < 2 + Math.abs(car.speed) * 0.65 && Math.abs(dx * cos - dz * sin) < 2.2;
 }
 
+// A cat can clear a tyre track in a few strides. Use the whole vehicle
+// footprint and look ahead in seconds, even at parking speed or in reverse.
+function approachingCat(a, car) {
+  const speed = Math.abs(car.speed);
+  if (!(speed > .05) || car.visible === false || car.altitude > 1 ||
+      isVessel(car.rideType) || isAir(car.rideType)) return false;
+  const { axle, radius } = types[car.rideType] ?? types.car;
+  const dx = a.x - car.x, dz = a.z - car.z;
+  const reach = axle + radius + 1 + speed * .88;
+  if (Math.abs(dx) > reach || Math.abs(dz) > reach) return false;
+  const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+  const ahead = (dx * sin + dz * cos) * Math.sign(car.speed);
+  return ahead >= -axle && ahead < reach && Math.abs(dx * cos - dz * sin) < radius + .77;
+}
+
+function dodgeCar(state, a, car, traffic, people) {
+  const sin = Math.sin(car.heading), cos = Math.cos(car.heading);
+  const lateral = (a.x - car.x) * cos - (a.z - car.z) * sin;
+  const preferred = Math.sign(lateral) || 1;
+  const clearance = (types[car.rideType] ?? types.car).radius + 1.15;
+  if (a.dodgeUntil > state.time && a.escape && a.pose === 'run') {
+    const end = (a.escape.x - car.x) * cos - (a.escape.z - car.z) * sin;
+    if (Math.abs(end) >= clearance - .3) return;
+  }
+  let best = Math.abs(lateral), goal;
+  // Check the path before committing. A wall on the near side may make
+  // crossing the projected track the only way out.
+  for (const side of [preferred, -preferred]) {
+    for (let step = .3; step <= 4.5; step += .3) {
+      const x = a.x + side * step * cos, z = a.z - side * step * sin;
+      if (!clear(state, null, a, x, z) ||
+          traffic.some(v => v.visible !== false && vehicleBlocks(v, x, z, .5)) ||
+          people.some(b => b !== a && (x-b.x)**2 + (z-b.z)**2 < .65**2)) break;
+      const space = side * lateral + step;
+      if (space > best) {
+        best = space;
+        goal = { x, z };
+      }
+      if (space >= clearance) break;
+    }
+    if (best >= clearance - .3) break;
+  }
+  if (!(a.fleeUntil > state.time)) frighten(a, car, state.time, false);
+  a.fleeUntil = Math.max(a.fleeUntil, state.time + .8);
+  a.prey = a.yieldGoal = null;
+  a.huntAt = state.time + 2;
+  a.dodgeUntil = state.time + .72;
+  if (goal) a.escape = goal;
+}
+
 // Probe two short parallel lanes only on contact. Commit to a reachable flank
 // instead of oscillating along a van's side, and recheck each actual footstep.
 function sidestep(a, goal, free) {
@@ -834,7 +884,7 @@ function routine(a, state, dt, room, people, parent) {
   const hour = state.hour ?? 12;
   const evening = state.night || hour < 6 || hour >= 20;
   const phase = (t + a.variant * 0.73) % 22;
-  const speed = (scared ? 4.6 : a.kind === 'child' ? 2.2 : a.animal ? 1 : raining ? 2.1 : evening ? 1.6 : 1.25);
+  const speed = (a.dodgeUntil > t ? 7 : scared ? 4.6 : a.kind === 'child' ? 2.2 : a.animal ? 1 : raining ? 2.1 : evening ? 1.6 : 1.25);
   const surface = room ? 0 : surfaceHeight(a.x, a.z);
   const previousHeight = a.y - (a.base ?? surface);
   a.base = surface;
@@ -1408,7 +1458,7 @@ export function createPopulation() {
       } else if (a.channel && time>=a.fleeUntil && !state.swing && !state.crossing && !state.onRoof &&
           distance(a,state)<3.2 && (state.swimming || Math.abs(state.speed)>1.5)) {
         frighten(a,state,time,false);
-      } else if (!room && (time >= a.fleeUntil || time < a.startledUntil) && !water(a)) {
+      } else if (!room && a.kind !== 'cat' && (time >= a.fleeUntil || time < a.startledUntil) && !water(a)) {
         const car = state.inCar && movingClose(a, state) ? state : traffic.find(car => movingClose(a, car));
         if (car) {
           frighten(a, car, time, false);
@@ -1416,6 +1466,10 @@ export function createPopulation() {
           a.escape = { x: a.x + side * 4 * Math.cos(car.heading), z: a.z - side * 4 * Math.sin(car.heading) };
           a.nextEscape=time+1.2;
         } else if (winged(a) && distance(a, state) < 2 && Math.abs(state.speed) > 1) frighten(a, state, time, false);
+      }
+      if (!room && a.kind === 'cat') {
+        const car = state.inCar && approachingCat(a, state) ? state : traffic.find(v => approachingCat(a, v));
+        if (car) dodgeCar(state, a, car, traffic, people);
       }
       if (a.noticeAt && time >= a.noticeAt) {
         a.noticeAt = 0;

@@ -62,7 +62,7 @@ function callerPortrait(name,text,level) {
   full.title='Antippen, um den ganzen Text zu lesen';
   image.width=80;image.height=52;image.setAttribute('aria-hidden','true');
   full.append(words,unseen);wrap.append(image,full);
-  const feed=text?showFeed(wrap,name):null;
+  const feed=text?showFeed(wrap,name,text):null;
   if(feed)requestAnimationFrame(()=>{if(wrap.isConnected)feed.play();else feed.dispose();});
   const g=image.getContext('2d');
   let seed=0;
@@ -130,7 +130,6 @@ function callerPortrait(name,text,level) {
       const energy=voiced?level():null;
       voiced=energy!=null;
       if(!wrap.classList.contains('feed-on'))draw(t,voiced?energy>.08:!complete,energy);
-      if(feed&&complete&&!voiced)feed.pause();
       last=t;
     }
     if(!complete||voiced)requestAnimationFrame(time=>{if(wrap.isConnected)tick(time);});

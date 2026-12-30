@@ -50,6 +50,26 @@
 .venue-stage button[aria-pressed="true"] { background: #5ae6c6; border-bottom: 5px solid #ffedc3; }
 .venue-stage button:active { background: #fc5d52; color: #090e22; box-shadow: inset 0 4px #090e2238; }
 .venue-stage button[aria-current="true"] {background:#7eeed4;}
+/* The seated controls live below the projection, even in landscape on phones. */
+#hud.watching :is(.move-group,#belt,.vitals,.on-road) {display:none}
+#hud.watching .vehicle-actions {margin-inline:auto}
+#hud.watching .action-stack {
+  position:relative;display:flex;align-items:center;justify-content:center;
+  width:auto;max-width:100%;gap:8px;
+}
+#hud.watching #interaction-detail {
+  position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);
+  max-width:90vw;width:max-content;
+}
+#hud.watching .extra-actions {flex-wrap:nowrap}
+@media(max-width:540px),(max-height:480px){
+  #hud.watching :is(.extra-actions,.action-stack) {gap:4px}
+  #hud.watching :is(#venue,#film-next,#interact) {font-size:.8rem;padding:5px;min-width:0;min-height:44px}
+  #hud.watching #interaction-detail {bottom:calc(100% + 2px);font-size:.74rem;padding:2px 6px}
+  #hud.watching #venue canvas {display:none}
+  #hud.watching #venue {width:auto}
+  #hud.watching #venue span {width:auto;height:auto;clip-path:none;position:static}
+}
 .venue-stage.projecting .venue-credit {display:inline-flex;align-items:center;justify-content:center;min-height:42px;}
 @media(max-height:520px){.venue-stage.projecting .venue-controls {flex-wrap:wrap;gap:2px!important}.venue-stage.projecting .venue-controls button {flex-basis:100%}.venue-stage.projecting .venue-credit {font-size:.74rem;}}
 .venue-stage .venue-feature { background:#ffc453; color:#101930 }
@@ -68,4 +88,11 @@
 @media (max-height: 520px) {
   .venue-stage { gap: 5px; padding: 5px; font-size: .88rem; }
   .venue-scene { max-height: 32dvh; }
+  #menu-body:has(.venue-controls [aria-current]) {padding:5px}
+  .venue-stage:has(.venue-controls [aria-current]) .venue-scene {max-height:21dvh}
+  .venue-stage:has(.venue-controls [aria-current]) .venue-status {min-height:0;font-size:.8rem}
+  .venue-stage:has(.venue-controls [aria-current]) button {min-height:44px;font-size:.8rem}
+}
+@media(max-width:580px) {
+  .venue-controls:has([aria-current]) {display:grid;grid-template-columns:1fr 1fr}
 }

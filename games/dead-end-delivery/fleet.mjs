@@ -1,3 +1,6 @@
+import {bridgeChannel} from './harbor-span.mjs';
+import {queueFire} from './wreck-fuse.mjs';
+import {startGrip, gripComplete} from './vehicle-grip.mjs';
 import { BLOCK, berths, cityRoadWidth, isRoad, isRunway, isWater, gateX } from './map.mjs';
 import {skiBays,surfBays,islandSkis} from './strand.mjs';
 import {helipad} from './summit.mjs';
@@ -68,14 +71,17 @@ const lots = [
   // Append only: earlier lot indices are vehicle identities in existing saves.
   ['bike',96.5,406,Math.PI/2], ['motorcycle',86,406], ['bike',265,537], ['motorcycle',255,537],
   ['bike',511,350], ['motorcycle',506,355], ['bike',552,43], ['motorcycle',547,48],
-  ['bike',124,-478], ['motorcycle',114,-478], ['bike',-260,2], ['motorcycle',-265,-3,Math.PI/2],
+  ['bike',124,-478], ['motorcycle',114,-478], ['bike',-268,9.25], ['motorcycle',-262,9.25,Math.PI],
   ['bike',-488.4,25], ['motorcycle',-488.4,35], ['car',-534,34], ['taxi',-552,5.1,Math.PI/2],
   ['van',-834.6,-98], ['bike',-653,387], ['motorcycle',-667,389], ['car',-652,92],
   ['truck',-612,-235,Math.PI/2], ['bike',-785,260], ['skate',-524,193,Math.PI/2],
   ['boat',-509,-60,-Math.PI/2], ['boat',-720,97,0],
   ...skiBays.map(b=>['jetski',b.x,b.z,b.heading]),
   ['helicopter',helipad.x,helipad.z,helipad.heading],
-  ...[...surfBays,...islandSkis].map(b=>['jetski',b.x,b.z,b.heading])
+  ...[...surfBays,...islandSkis].map(b=>['jetski',b.x,b.z,b.heading]),
+  ['bike',-150,68.5,Math.PI/2], ['motorcycle',-160,66.5,-Math.PI/2],
+  ['bike',-28,51.5,Math.PI/2], ['motorcycle',-38,53.5,-Math.PI/2],
+  ['bike',-8.5,217], ['motorcycle',-6.5,207,Math.PI]
 ];
 
 // The small mint coupé is a real parked vehicle, including before the first
@@ -104,8 +110,8 @@ function checkFootprint(ride, x, z, heading, fits) {
 
 // A canal crossing carries two independent traffic layers. Do not turn
 // bridges into water for maps, pedestrians, or wheeled vehicles.
-const waterway = (x, z) => isWater(x, z) || lichtSurface(x, z) === 'bridge';
-const inChannel = (x, z) => !!canalAxis(x, z) && (inLicht(x, z) || canalDepth(x, z) > 0);
+export const waterway = (x, z) => isWater(x, z) || bridgeChannel(x,z) || lichtSurface(x, z) === 'bridge';
+const inChannel = (x, z) => bridgeChannel(x,z) || !!canalAxis(x, z) && (inLicht(x, z) || canalDepth(x, z) > 0);
 export const isCanalBoat = v => isVessel(v.rideType) && inChannel(v.x, v.z);
 function differentDeck(ride, x, z, other) {
   if (isVessel(ride)) return !isVessel(other.rideType) && inChannel(x, z);
@@ -151,7 +157,15 @@ export function restoreFleet(saved, world) {
   const pool = new Map(depots.map(car => [car.vehicleId, { ...car }]));
   if (Array.isArray(saved.fleet)) for (const raw of saved.fleet.slice(-(trafficIds + depots.length + 2))) {
     const car = readVehicle(raw, world);
-    if (car && validId(car.vehicleId)) pool.set(car.vehicleId, car);
+    if (car && validId(car.vehicleId)) {
+      // Only relocate unclaimed cycles in their old platform slots. Edited
+      // positions, own rides, garage contents and tuned parts remain intact.
+      const bay=pool.get(car.vehicleId);
+      if(bay?.z===9.25&&((bay.x===-268&&car.x===-260&&car.z===2)||
+        (bay.x===-262&&car.x===-265&&car.z===-3)))
+        Object.assign(car,{x:bay.x,z:bay.z,heading:bay.heading});
+      pool.set(car.vehicleId, car);
+    }
   }
   if (Array.isArray(saved.garage)) for (const raw of saved.garage.slice(0, 6)) {
     const car = readVehicle(raw, world);
@@ -199,7 +213,7 @@ export function returnTrafficCar(state, id) {
   if (!validId(id) || !id.startsWith('car-') || state.parked.vehicleId === id || state.towId === id ||
       state.garage.some(v => v.vehicleId === id)) return false;
   const i = state.fleet.findIndex(v => v.vehicleId === id);
-  if (i < 0) return false;
+  if (i < 0 || state.fleet[i].underTow || state.fleet[i].burnUntil!=null) return false;
   state.fleet.splice(i, 1);
   if (state.journal.waypoint?.id === id) state.journal.waypoint = null;
   return true;
@@ -276,7 +290,7 @@ export function parkAction(state, vehicleVisible = () => true) {
   let best = Infinity, result = null, quay = null;
   for (const v of [state.parked, ...state.fleet]) {
     const d = distance(state, v);
-    if (d > 14.5 || state.swimming && !isVessel(v.rideType) || !vehicleVisible(v)) continue;
+    if (v.underTow || v.burnUntil!=null || d > 14.5 || state.swimming && !isVessel(v.rideType) || !vehicleVisible(v)) continue;
     const channel = isCanalBoat(v);
     if (d >= best && !channel) continue;
     if (channel && !isWater(state.x, state.z)) {
@@ -381,15 +395,15 @@ const exitDuration = .39;
 
 export function claimDriver(state, car, traffic = []) {
   if (state.inCar || !car?.visible || !validId(car.id) || distance(car, state) > 4.25) return false;
+  if (car.burnUntil!=null) return false;
   if (car.damage >= 100 || car.abandoned) {
     board(state, car, true);
     car.visible = false;
     return true;
   }
-  const count = state.vehicleClaim?.id === car.id ? state.vehicleClaim.count + 1 : 1;
   car.speed = 0;
-  state.vehicleClaim = { id: car.id, count };
-  if (count < 5) return false;
+  if (state.vehicleClaim?.id !== car.id) state.vehicleClaim = startGrip(car.id, state.time);
+  if (!gripComplete(state.vehicleClaim)) return false;
   const rider = isRider(car.rideType);
   const seat = driverSeat(car);
   const playerSide = Math.sign((state.x - car.x) * Math.cos(car.heading) - (state.z - car.z) * Math.sin(car.heading)) || 1;
@@ -467,6 +481,7 @@ export function garageAction(state, action) {
     state.interior || state.altitude || state.onRoof || state.climb || state.swimming || Math.abs(state.speed) > 1 ||
     !atGarage(state)) return false;
   const v = state.parked;
+  if (v.underTow || v.burnUntil!=null) return false;
   if (action === 'repair') {
     const cost = Math.ceil(v.damage / 4);
     if (!cost || state.money < cost) return false;
@@ -522,7 +537,7 @@ export function findParkingSpace(state, v, traffic, home) {
 }
 
 export function recoverVehicle(state, traffic = []) {
-  if (state.interior || state.onRoof || state.climb || state.jumpAge || state.seat ||
+  if (state.parked?.underTow || state.parked?.burnUntil!=null || state.interior || state.onRoof || state.climb || state.jumpAge || state.seat ||
       (state.inCar && Math.abs(state.speed) > 1)) return false;
   const v = state.parked;
   // A grounded stop is required unless the aircraft is pinned against an obstacle.
@@ -553,7 +568,7 @@ function towMessage(state, text) {
   state.events.push({ type: 'notification', speaker: 'Pannendienst', text });
 }
 
-function hitchPosition(truck, load) {
+export function hitchPosition(truck, load) {
   const hook = worldPoint(truck, 0, -2.68);
   const spec = types[load.rideType];
   const gap = spec.axle + spec.radius + 0.83;
@@ -582,9 +597,10 @@ function towFits(state, tow, load, next, traffic) {
 }
 
 export function towAction(state, traffic = []) {
-  if (!state.inCar || state.altitude || Math.abs(state.speed) > 1.25) return null;
+  if (state.parked?.burnUntil!=null || !state.inCar || state.altitude || Math.abs(state.speed) > 1.25) return null;
   if (state.rideType === 'truck' && state.towId) {
-    const depot = Math.hypot(state.x + 20, state.z - 28) < 13;
+    const load=state.fleet.find(v=>v.vehicleId===state.towId);
+    const depot = load?.burnUntil==null && Math.hypot(state.x + 20, state.z - 28) < 13;
     return { id: 'tow:drop', label: depot ? 'Bergen' : 'Abhängen',
       detail: depot ? 'Werkstatt · Notreparatur' : 'Fahrzeug am Haken' };
   }
@@ -594,7 +610,7 @@ export function towAction(state, traffic = []) {
   const hook = worldPoint(state, 0, -2.68);
   let best = null, range = 6;
   for (const v of [...state.fleet, ...traffic]) {
-    if (!towable(v) || v === state.parked ||
+    if (v.underTow || v.burnUntil!=null || !towable(v) || v === state.parked ||
       (v.kind === 'car' && (!v.visible || !(v.damage >= 100) || !validId(v.id)))) continue;
     const ahead = (v.x - state.x) * Math.sin(state.heading) + (v.z - state.z) * Math.cos(state.heading);
     if (ahead > -2.8) continue;
@@ -621,7 +637,7 @@ export function useTow(state, action, traffic = []) {
   }
   if (current.id === 'tow:drop') {
     const load = state.fleet.find(v => v.vehicleId === state.towId);
-    const service = load?.damage > 0 && Math.hypot(state.x + 20, state.z - 28) < 13;
+    const service = load?.damage > 0 && load.burnUntil==null && Math.hypot(state.x + 20, state.z - 28) < 13;
     if (service) {
       load.damage = Math.max(0, load.damage - 55);
       if (!load.damage) delete load.crush;
@@ -696,18 +712,17 @@ export function applyVehicleHit(state, vehicle, amount, from, { stop = false } =
     // until the traffic pass finishes, so a chain cannot recurse into itself.
     if(state.rating==='brutal'&&!state.interior&&validRide(vehicle.rideType)&&usesFuel(vehicle.rideType)&&
        Number.isFinite(vehicle.x)&&Number.isFinite(vehicle.z)){
-      const radius=5.5,origin={kind:'vehicle',at:state.time,x:vehicle.x,z:vehicle.z,radius,
-        vehicleId:vehicle.vehicleId??vehicle.id??'starter'};
+      let witness;
       if(vehicle.kind==='car'&&vehicle.visible&&!vehicle.argument&&!vehicle.abandoned&&!isEmergency(vehicle.rideType)){
         const id='driver-'+vehicle.id;
         const dest=!state.down?.[id]&&driverExit(state,vehicle,[],1);
-        if(dest)origin.driver={...driverProfile(vehicle),id,...dest};
+        if(dest)witness={...driverProfile(vehicle),id,...dest};
       }
-      (state.pendingWrecks??=[]).push(origin);
+      queueFire(state,vehicle,witness);
     }
     if (vehicle === state.parked && state.inCar && !state.altitude) {
       state.speed = 0;
-      towMessage(state, 'Motorschaden. Im Stand kannst du den Pannendienst rufen.');
+      if(!vehicle.burnUntil)towMessage(state, 'Motorschaden. Im Stand kannst du den Pannendienst rufen.');
     }
   }
   return wrecked;
@@ -909,7 +924,7 @@ export function mergeRoute(s,goal){
   let range=0;
   for(let i=1;i<points.length;i++)range+=distance(points[i-1],points[i]);
   const next=points.find(point=>distance(s,point)>=7)||goal;
-  return {points,distance:range,next,hint:s.westMerge?'Gas halten · Ausfahrt':range<38?'Bremsen':'A7 · West'};
+  return {points,distance:range,next,hint:s.westMerge?'Gas halten · Ausfahrt':range<38?'Auf die A7':'A7 · West'};
 }
 
 export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
@@ -938,7 +953,9 @@ export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
   const traction = land ? (road ? 1 : .84 + .06 * grip) * (state.weather === 'rain' ? .76 + .09 * grip : 1) : 1;
   const damage = state.parked.damage ?? 0;
   const wreck = damage >= 100 && !state.altitude;
-  const rated = 1 - damage * (land ? .005 : .004);
+  // A dent affects acceleration and top speed progressively. Recover a useful
+  // cruising speed after an impact while the engine is still serviceable.
+  const rated = 1 - (land ? .0011*damage+.000020*damage*damage : .004*damage);
   const top = specs.max * rated * (road ? 1 : 0.55) * (load ? .66 : 1) * (1 + .05 * engine);
   const uphill = land ? (terrainHeight(state.x + Math.sin(state.heading), state.z + Math.cos(state.heading)) -
     terrainHeight(state.x - Math.sin(state.heading), state.z - Math.cos(state.heading))) / 2 : 0;
@@ -954,7 +971,7 @@ export function drive(state, turn, throttle, input, dt, traffic, impact, info) {
   const stoppingForce = specs.brake * traction * (1 + .1 * brakes);
   const slideBrake = land && handbrakeSlide(state,turn,throttle,input.brake);
   const verge = land && !road && throttle*before>0 && Math.abs(before)>top;
-  const accel = input.brake ? stoppingForce * (slideBrake ? .21 : load ? .77 : 1) :
+  const accel = input.brake ? stoppingForce * (slideBrake ? .155 : load ? .77 : 1) :
     gas ? power * (1 + .08 * engine) : verge ? 8 + .009*before**2 : throttle ? stoppingForce * .65 : roll;
   const gravity = uphill && !input.brake && before ? -9 * clamp(uphill, -.47, .47) * dt : 0;
   state.speed = wreck ? 0 : land && state.rideLift>0 ? before*(1-.018*dt)
@@ -1230,7 +1247,8 @@ function updateArgument(v, state) {
 }
 
 function trafficCrash(v, hit, state) {
-  if (!hit || v.speed < 3.8) return;
+  // Traffic yields to an active recovery rig, including the moving rear axle.
+  if (!hit || hit.underTow || hit.municipal || v.speed < 3.8) return;
   const speed = v.speed;
   const otherSpeed = hit === state.parked && state.inCar ? state.speed : hit.speed || 0;
   const closing = Math.hypot(Math.sin(v.heading) * speed - Math.sin(hit.heading || 0) * otherSpeed,
@@ -1312,6 +1330,7 @@ export function createTraffic() {
         v.heading = headingOf(v.horizontal, v.sign);
         v.argument = v.bend = null;
         delete v.confrontAt;
+        delete v.burnUntil;
         delete v.wreckAt;
         delete v.lastVehicleHit;
         v.damage = v.crush = v.crashedUntil = v.bank = v.complainAgainAt = 0;
@@ -1372,6 +1391,8 @@ export function createTraffic() {
       const obstructions = people.some(p => p.visible && !p.animal && blocked(p, 1.32)) ||
         state.busRide && blocked(state.busRide,2.6,types.bus.axle) ||
         state.police?.active && blocked(state.police, 2, types.police.axle) ||
+        state.towCrew && blocked(state.towCrew.truck,3.65,6) ||
+        state.departingTow && blocked(state.departingTow.truck,2.45,3.2) ||
         traffic.some(o => o !== v && o.visible && blocked(o, 2, types[o.rideType].axle)) ||
         state.fleet.some(o => blocked(o, 2, types[o.rideType].axle)) ||
         blocked(state.parked, 2, types[state.rideType].axle) && state.altitude <= 3.5;

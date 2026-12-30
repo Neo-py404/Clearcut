@@ -5,7 +5,7 @@ import {focusSpan} from './focus.mjs';
 import {sceneTitle,reels,reelKinds} from './operation-camera.mjs';
 import {icon} from './ui-art.mjs';
 import {gearArt} from './gear-art.mjs';
-import {drivingHint,start,stop,stretches,hazards,obstacleZ,interior,facingRear,canExit,lookingAway} from './operation-route.mjs';
+import {drivingHint,steeringCue,start,timingPoint,stretches,hazards,interior,facingRear,canExit,lookingAway} from './operation-route.mjs';
 import {stations} from './radio.mjs';
 
 const put=(el,value)=>{if(el.textContent!==String(value))el.textContent=value;};
@@ -158,13 +158,13 @@ export function createOpsUI(root,profile,prefs){
   for(const key of ['pistol','mg'])ids.gun.append(gearArt(key));
   function instructions(touch){
     root.classList.toggle('op-touch',touch);
-    nodes.pc.innerHTML=tag('WASD','Laufen')+tag('␣','Zeitsprung')+tag('F','Rolle')+tag('G','Granate')+tag('Q','Waffe')+tag('L','Nachladen')+tag('V','Maus');
+    nodes.pc.innerHTML=tag('WASD','Laufen')+tag('␣','Zeitsprung')+tag('F','Rolle')+tag('G','Granate')+tag('Q','Waffe')+tag('L','Nachladen')+tag('V','Zoom');
     nodes['guide-keys'].innerHTML=touch?
       '<p>'+(prefs.lefty?'Rechts laufen, links zum Zielen ziehen.':'Links laufen, rechts zum Zielen ziehen.')+' Halte das Fadenkreuz gedrückt und ziehe zum Feuern mit dem Daumen.</p>'+
       '<p>Tippe auf die Waffe zum Wechseln und auf die Munition zum Nachladen. Nutze die Rolle zum Ausweichen.</p>':
       tag('WASD','Laufen')+tag('Shift','Sprint')+tag('Maus','Zielen')+tag('Klick / R','Feuern')+tag('Rechtsklick','Zoom')+
       tag('Leertaste','Zeitsprung')+tag('G','Granate')+tag('F','Rolle')+tag('Q','Waffe')+tag('L','Nachladen')+
-      tag('E','Aktion')+tag('C','Kamera')+tag('V','Maus einfangen')+tag('Esc','Pause');
+      tag('E','Aktion')+tag('C','Kamera')+tag('V','Zoom')+tag('Alt links','Maus einfangen')+tag('Esc','Pause');
     nodes['guide-keys'].insertAdjacentHTML('beforeend','<p>Springe bei voller Leiste über Absperrungen oder auf eine Kiste. Du hast im Flug 2,55 Sekunden zum Feuern. Abschüsse laden den Sprung schneller auf.</p>'+
       '<p><b>Luftrolle</b> · '+(touch?'Tippe im Flug auf „Drehung“.':'Drücke im Flug F. Mit E schiesst du auch im Sprung.')+' Lenke nach links oder rechts. Ein Abschuss während der Drehung bringt 200 Extrapunkte.</p>'+
       '<p><b>Konter</b> · '+(touch?'Tippe bei freier Sicht auf „Konter“ und danach auf die grosse Aktion.':'Drücke bei freier Sicht X. Drücke dann E oder klicke einmal.')+
@@ -258,9 +258,10 @@ export function createOpsUI(root,profile,prefs){
       if(r.drive){
         const d=r.drive;
         put(buttons.restart.lastElementChild,d.seat?'Ab der Kontrolle':'A7 neu starten');
-        nodes['guide-keys'].innerHTML='<p><b>A7 · '+duration(d.limit)+'</b> Hupe hinter einem LKW, damit er kurz bremst. Überhole vollständig, bevor du wieder einschwenkst. Bei blauen Schildern gilt Tempo 95. Saubere Manöver bringen Schutz für die Brücke.</p>'+
-          (r.touch?'<p>Stick vor für Gas, zurück zum Bremsen. Lenke seitlich. Ziehe für den Blick ins Auto. Tippe auf „Radio“ zum Senderwechsel.</p>':
-            tag('W / S','Gas / Bremse')+tag('A / D','Lenken')+tag('C','Kamera')+tag('Ziehen','Umsehen')+tag('B','Rückbank')+tag('H','Hupe')+tag('R','Radio'))+
+        nodes['guide-keys'].innerHTML='<p><b>A7 · '+duration(d.limit)+'</b> Überquere die Ziellinie vor der Schranke. Lenke selbst durch die Kurven. Am Rand verlierst du Tempo. Die türkisen Schanzen geben dir einen Schub.</p>'+
+          '<p>Hupe, damit der LKW kurz bremst. Überhole ihn ganz. Bei blauen Schildern gilt Tempo 95. Saubere Manöver bringen Schutz für die Brücke.</p>'+
+          (r.touch?'<p>Stick vor für Gas, zurück zum Bremsen. Lenke seitlich, für einen Drift bis zum Rand. Ziehe für den Blick ins Auto. Tippe auf „Radio“ zum Senderwechsel.</p>':
+            tag('W / S','Gas / Bremse')+tag('A / D','Lenken')+tag('Shift','Drift')+tag('C','Kamera')+tag('V','Zoom')+tag('Alt links','Maus einfangen')+tag('Ziehen','Umsehen')+tag('B','Rückbank')+tag('H','Hupe')+tag('R','Radio'))+
           '<p><b>Inver</b> Schau auf die Rückbank. '+(r.touch?'Tippe auf „M50 nehmen“ und dann auf „Rausspringen“.':'Drücke E zum Aufnehmen und erneut E zum Rausspringen.')+'</p>';
       }else instructions(r.touch);
     }
@@ -274,7 +275,7 @@ export function createOpsUI(root,profile,prefs){
       const d=r.drive;
       put(ids['panel-title'],'Zeit abgelaufen');
       put(ids.report,'Die Polizei hat die Brücke abgeriegelt. Überhole die LKW und erreiche die Sperre innerhalb von '+duration(d.limit)+' Minuten.');
-      results([['bis Inver',Math.ceil(stop-d.z)+' m'],['LKW überholt',d.passed],['Kollisionen',d.hitAt.filter(Number.isFinite).length]]);
+      results([['bis Inver',Math.ceil(timingPoint-d.z)+' m'],['LKW überholt',d.passed],['Kollisionen',d.hitAt.filter(Number.isFinite).length]]);
     }else if(ended){
       put(ids.report,won?(result?.pay?'Prämie +$'+result.pay+(result.unlocked?' · M50 freigeschaltet':''):
         'Training abgeschlossen · keine Änderung am Spielstand'):'Zuletzt getroffen durch '+r.hurtCause+'. Versuche es noch einmal.');
@@ -365,25 +366,29 @@ export function createOpsUI(root,profile,prefs){
     if(r.drive){
       const d=r.drive;
       put(ids.task.firstElementChild,'A7 · '+stretches[d.section].name);
-      put(ids.task.lastElementChild,Math.ceil(stop-d.z)+' m bis Inver');
-      const remaining=Math.max(0,Math.ceil(d.limit-d.age));
-      put(ids.deadline,'Noch '+duration(remaining));
-      ids.deadline.classList.toggle('op-urgent',remaining<=20);
+      put(ids.task.lastElementChild,d.arrived==null?Math.ceil(timingPoint-d.z)+' m bis Inver':'Ziel erreicht');
+      const remaining=Math.max(0,Math.ceil(d.limit-d.age)),intro=d.age<4.5&&d.arrived==null;
+      put(ids.deadline,intro?'Erreiche Inver in 3 Minuten\nSonst sperrt die Polizei die Brücke.':
+        d.arrived!=null?'Geschafft · '+duration(d.arrived):'Noch '+duration(remaining));
+      ids.deadline.classList.toggle('op-briefing',intro);
+      ids.deadline.classList.toggle('op-urgent',d.arrived==null&&remaining<=20);
       const station=stations.find(s=>s.id===profile.radio?.station);
       put(buttons.radio.lastElementChild,station?(ids.fx.checked?'♫ ':'Lautlos · ')+station.name:'Radio');
       buttons.horn.classList.toggle('op-honking',d.age-d.hornAt<.38);
       put(buttons.rear.lastElementChild,lookingAway(d)?'Nach vorn':'Rückbank');
       visible(buttons.rear,!d.stopped||d.seat==='search'&&!facingRear(d));
-      scale(ids.route.firstElementChild,(d.z-start)/(stop-start));
+      scale(ids.route.firstElementChild,Math.min(1,(d.z-start)/(timingPoint-start)));
       put(ids.team,'Schutz +'+d.bonus);
       put(ids.tally,Math.round(d.speed*3.6)+' km/h');
       put(ids.fps,fps||'');
       visible(ids.track,false);
       visible(ids.hint,true);
-      put(ids.hint,drivingHint(d,r.touch));
+      const cue=steeringCue(d);
+      const hint=drivingHint(d,r.touch);
+      put(ids.hint,cue?(cue==='←'?'← Links':'Rechts →')+' · '+(/^(W Gas|Stick vor)/.test(hint)?'Kurve':hint):hint);
       const next=hazards[d.closed];
       ids.hint.classList.toggle('op-braking',!d.stopped&&(d.z>-100||next?.kind==='speed'&&next.z-d.z<101&&d.speed*3.6>95));
-      ids.hint.classList.toggle('op-turn',!!next?.lane&&obstacleZ(next,d)-d.z<Math.max(66,d.speed*2.25));
+      ids.hint.classList.toggle('op-turn',!!cue);
       const camera=r.first?'Zum Verfolgermodus wechseln':'Ins Cockpit wechseln';
       if(buttons.view.getAttribute('aria-label')!==camera)buttons.view.setAttribute('aria-label',camera);
       const pick=d.seat==='search'&&facingRear(d);

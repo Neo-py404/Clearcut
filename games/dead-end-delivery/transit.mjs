@@ -149,7 +149,7 @@ function railWaypoint(p) {
 
 export function chooseRailExit(s,id,goal) {
   if (id !== null && !trainStops.some(stop=>stop.id===id)) return false;
-  if (s.cab) return false;
+  if (s.cab||s.alighting) return false;
   s.railExit = id;
   s.railAfter = id ? railWaypoint(goal) : null;
   s.stopRequested = false;
@@ -167,7 +167,11 @@ export function travelPlan(origin,goal) {
   const hub=busStops.find(p=>p.id==='bus-bahnhof');
   const link=busTrip(from,hub);
   const connection=link && walk(origin,from)+link.minutes+walk(hub,trainStops[0]);
-  const transfer=connection && exit!==trainStops[0] && connection<walk(origin,station);
+  // A nearby city platform can mean several extra legs around the loop.
+  // Compare the time to reach the hub by train with the bus connection.
+  const viaHub=station.at>exit.at ? trainPeriod-station.at : 0;
+  const transfer=connection && exit!==trainStops[0] && distance(origin,station)>3.35 &&
+    connection<walk(origin,station)+viaHub;
   const entry=transfer?trainStops[0]:station;
   const rail=[];
   for(let i=trainStops.indexOf(entry);trainStops[i]!==exit;) {
@@ -197,11 +201,14 @@ export function saveTransit(s) {
   if(s.railIncident)guide.railIncident=loadRailIncident(s.railIncident);
   if(s.passengerPass===1||s.passengerPass===2)guide.passengerPass=s.passengerPass;
   if(guide.railExit && s.railAfter)guide.railAfter=railWaypoint(s.railAfter);
-  if(s.onTrain)return {...guide,cab:!!s.cab,cabRate:s.cabRate,stopRequested:!!s.stopRequested};
+  if(s.onTrain)return {...guide,cab:!!s.cab,cabRate:s.cabRate,stopRequested:!!s.stopRequested,
+    railPeriod:trainPeriod,railApproach:s.railApproach,boardingAge:s.time-s.transitAt,
+    aisle:s.aisle&&{x:s.aisle.x,z:s.aisle.z,heading:s.aisle.heading}};
   const b=s.busRide;
   if(!b)return guide;
   const {x,z,heading,speed,to,id,damage}=b;
   return {...guide,busRide:{x,z,heading,speed,to,id,damage,legLength:b.legLength,dwell:b.dwell,
+    boardX:b.boardX,boardZ:b.boardZ,boardingAge:s.time-s.transitAt,
     delay:Math.max(0,b.leaveAt-s.time),atStop:!!b.atStop,requested:!!b.requested}};
 }
 
@@ -218,6 +225,24 @@ export function restoreTransit(s,saved) {
   s.cabRate=s.cab?bounded(saved.cabRate,0,1):1;
   s.stopRequested=s.onTrain && saved.stopRequested===true;
   s.transitAt=s.time-5;
+  if(s.onTrain){
+    // Six-stop saves used a shorter loop. Preserve the old phase up to
+    // Westkai and map the replaced coastal arc to the extended return leg.
+    if(!saved.railPeriod && s.boardedAt && Number.isFinite(saved.railOffset)){
+      const oldPeriod=212.73541947920165, old=(s.time+saved.railOffset)%oldPeriod;
+      const junction=trainStops.find(p=>p.id==='rail-harbour').at+railDwell;
+      const phase=old<=junction?old:junction+(old-junction)*(trainPeriod-junction)/(oldPeriod-junction);
+      s.railOffset=railPhase(phase-s.time);
+      if(old>junction&&s.stopRequested&&!s.cab){s.stopRequested=false;s.railExit=trainStops[0].id;}
+    }
+    const t=trainAt(s.time+s.railOffset);
+    if(!s.cab&&saved.railApproach>0&&!t.stop&&t.next.id===s.boardedAt&&t.remaining<=2.5){
+      s.railApproach=bounded(saved.railApproach,0,2.5);
+      s.transitAt=s.time+t.remaining;
+    }else if(Number.isFinite(saved.boardingAge))s.transitAt=s.time-bounded(saved.boardingAge,0,5);
+    const a=saved.aisle;
+    if(!s.cab&&a&&[a.x,a.z,a.heading].every(Number.isFinite))s.aisle=aislePosition(a.x,a.z,a.heading);
+  }
   const b=saved.busRide;
   if(!b || s.onTrain || s.interior || s.inCar || s.onRoof || !destination(b) ||
     ![b.x,b.z,b.heading].every(Number.isFinite) || !isRoad(b.x,b.z) ||
@@ -227,16 +252,17 @@ export function restoreTransit(s,saved) {
   const id=!claimed && validId(b.id) && b.id.startsWith('car-')?b.id:'local-line';
   const legLength=Math.max(distance(b,destination(b)),bounded(b.legLength,0,1600));
   const dwell=b.dwell===8||b.dwell===3.5?b.dwell:5;
+  if(b.atStop&&Number.isFinite(b.boardingAge))s.transitAt=s.time-bounded(b.boardingAge,0,5);
   s.busRide={x:b.x,z:b.z,heading:b.heading,id,rideType:'bus',to:b.to,legLength,speed,atStop:b.atStop===true,dwell,
+    boardX:Number.isFinite(b.boardX)?clamp(b.boardX,-16,16):-3,boardZ:bounded(b.boardZ,-12,12),
     damage:bounded(b.damage,0,99),stuck:0,leaveAt:s.time+bounded(b.delay,0,dwell),requested:b.requested===true && !b.atStop};
   align(s,s.busRide);
 }
 
 export function busPassenger(s,car) {
   if(car.rideType!=='bus'||car.abandoned||car.argument||car.damage>=100||!car.visible||s.stars)return null;
-  const count=s.vehicleClaim?.id===car.id?s.vehicleClaim.count:0;
   return {id:'bus:ride',label:'Im Bus mitfahren',detail:'Fahrgast · kostenlos',car,x:car.x,z:car.z,
-    alternate:{id:'claim-'+car.id,label:'Bus übernehmen · '+count+'/5',detail:'Fahrer herausziehen'}};
+    alternate:{id:'claim-'+car.id,label:'Bus übernehmen',detail:'Schlüssel holen'}};
 }
 
 export function lineAction(s,stop) {
@@ -285,7 +311,9 @@ export function boardBus(s,action,traffic) {
     to=line.reduce((a,b)=>score(a)<score(b)?a:b);
     car.visible=false;
   }
+  const dx=s.x-car.x,dz=s.z-car.z,sin=Math.sin(car.heading),cos=Math.cos(car.heading);
   s.busRide={id:car.id,x:car.x,z:car.z,heading:car.heading,speed:0,rideType:'bus',
+    boardX:dx*cos-dz*sin,boardZ:dx*sin+dz*cos,
     to:to.id,legLength:distance(car,to),damage:car.damage||0,stuck:0,dwell:3.5,leaveAt:s.time+3.5,atStop:true};
   s.vehicleClaim=null;
   s.transitAt=s.time;
@@ -300,7 +328,7 @@ export function busRideAction(s) {
   const link=b.atStop&&busConnection(s);
   const cue=link?'Zur '+link.service.id+' · ':'Weiter in ';
   return {id:b.atStop?'bus:off':'bus:halt',label:b.atStop?'Aussteigen':b.requested?'Halt gewählt':'Zwischenhalt',disabled:!!b.requested,
-    alternate:b.atStop && s.rating==='brutal'?{id:'bus:cab',label:'Bus übernehmen · '+(s.vehicleClaim?.count||0)+'/5'}:null,
+    alternate:b.atStop && s.rating==='brutal'?{id:'bus:cab',label:'Bus übernehmen',detail:'Schlüssel holen'}:null,
     detail:b.atStop?cue+Math.max(0,Math.ceil(b.leaveAt-s.time))+' s':b.requested?'Nächster freier Gehweg':'Früher aussteigen'};
 }
 
@@ -340,7 +368,7 @@ export function useBusAction(s,action,traffic) {
     b.dwell=5;
     b.leaveAt=s.time+b.dwell;
     // Reuse the street takeover animation and ownership hand-off. Hold the
-    // ID for all five presses even if a nearby traffic slot is reassigned.
+    // ID through the key challenge even if a nearby traffic slot is reassigned.
     b.id=id;
     if(!claimDriver(s,{...b,visible:true},traffic))return;
     s.busRide=null;
@@ -422,11 +450,43 @@ export function enterCab(s,pad) {
   if(s.rating==='brutal' && count<5)return false;
   s.railClaim=null;
   s.cab=true;
+  s.aisle=null;
   s.cabRate=0;
   s.railExit=null;
   s.railAfter=null;
   info(s,'Führerstand · Vorwärts zum Anfahren, zurück zum Bremsen. Automatischer Halt an jedem Bahnhof.');
   return true;
+}
+
+// The simulation and the map stay on the shared rail spline. Only the
+// passenger moves in this local frame, bounded by benches and the console.
+function aislePosition(x,z,heading){
+  z=clamp(z,-3.56,2.17);
+  const half=Math.abs(z)<.89?1.08:.37;
+  return {x:clamp(x,-half,half),z,heading,speed:0};
+}
+export function walkAisle(s,input,dt){
+  if(s.cab||!dt||s.time-s.transitAt<1.46||s.alighting)return;
+  const forward=input.moveY||Number(!!input.forward)-Number(!!input.backward);
+  const right=input.moveX||Number(!!input.right)-Number(!!input.left);
+  const force=Math.hypot(forward,right);
+  if(force<.1){
+    if(s.aisle)s.aisle.speed=0;
+    return;
+  }
+  const yaw=input.trainView||0,sin=Math.sin(yaw),cos=Math.cos(yaw);
+  const dx=forward*sin-right*cos,dz=forward*cos+right*sin;
+  const scale=dt*2.39/Math.max(1,force);
+  const boarding=clamp((s.time-s.transitAt-1.41)/.58,0,1);
+  const a=s.aisle||{x:s.time-s.transitAt>=2.1 ? .34 : 0,z:-1.91*boarding};
+  const next=aislePosition(a.x+dx*scale,a.z+dz*scale,Math.atan2(dx,dz));
+  // Slide along the end of a bench instead of snapping sideways past it.
+  if(Math.abs(a.x)>.37&&Math.abs(next.z)>=.89){
+    next.z=Math.sign(next.z)*.88;
+    next.x=clamp(a.x+dx*scale,-1.08,1.08);
+  }
+  next.speed=Math.hypot(next.x-a.x,next.z-a.z)/dt;
+  s.aisle=next;
 }
 
 // Control the clock driving the existing rail spline, keeping every coach,
@@ -455,6 +515,8 @@ export function leaveTrain(s) {
     reportIncident(s,'Bahnleitstelle','Zug übernommen');
   }
   s.cab=false;
+  s.railApproach=0;
+  s.aisle=s.alighting=null;
   s.cabRate=1;
   s.railExit=null;
   s.railAfter=null;

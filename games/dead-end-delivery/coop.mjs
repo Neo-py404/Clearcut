@@ -441,5 +441,5 @@ export function createCoop({state,save,say,world}) {
     render();
     return ()=>{panelUpdate=null;};
   }
-  return {panel,leave,paint,deliver,available:()=>unlocked(state),positions:()=>room?teamPositions(room):null};
+  return {panel,leave,paint,deliver,busy:()=>!!(room||link),available:()=>unlocked(state),positions:()=>room?teamPositions(room):null};
 }

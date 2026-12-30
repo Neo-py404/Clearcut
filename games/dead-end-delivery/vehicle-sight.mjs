@@ -131,8 +131,8 @@ export function hitCar(s,hit) {
   s.vehicleStrike={car:v,at:s.time,wrecked};
   if(v===s.parked||s.fleet?.includes(v))s.saveDue=true;
   if(wrecked){
-    s.events.push({type:'notification',text:types[v.rideType].name+' · Totalschaden'});
-    s.collision={kind:'blast',x:v.x,z:v.z,speed:21,wreck:true,at:s.time};
+    s.events.push({type:'notification',text:types[v.rideType].name+(v.burnUntil?' · Explosion in 5 s':' · Totalschaden')});
+    s.collision={kind:v.burnUntil?'ignition':'blast',x:v.x,z:v.z,speed:21,wreck:true,at:s.time};
   }
   return wrecked;
 }

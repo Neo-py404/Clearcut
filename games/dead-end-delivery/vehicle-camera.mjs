@@ -63,7 +63,7 @@ export function chaseLens(state, view, trace) {
   const up=Math.sin(lead)/Math.sqrt(Math.max(.00001,1-dot*dot));
   const axis=(Math.cos(lead)-up*dot)/distanceToCar;
   const y=base+high;
-  return {arm,x,y,z,fov,
+  return {arm,x,y,z,fov,centerY:base+center,radius,
     aimX:x+10*((state.x-x)*axis+dx*up),
     aimY:y+10*(center-high)*axis,
     aimZ:z+10*((state.z-z)*axis+dz*up)};

@@ -1,5 +1,6 @@
 // Arcade rules for destructible sites. A damaged high-rise keeps a low,
 // collidable foundation until the crew reopens it. No map object is mutated.
+import {takeFires} from './wreck-fuse.mjs';
 import { nordId } from './nordglas.mjs';
 import {buildingFor, HOME_ID, SCHOOL_ID} from './map.mjs';
 import {pumps} from './city-atlas.mjs';
@@ -172,13 +173,13 @@ export function stepDamage(s,traffic=[]){
   if(s.pendingWrecks?.length){
     // Process at most four shocks per frame. A neighbouring wreck or
     // dispenser can ignite the next one without blocking the tablet UI.
-    for(const blast of s.pendingWrecks.splice(0,4)){
-      if(s.interior||s.rating!=='brutal'||s.time-blast.at>2)continue;
+    for(const blast of takeFires(s)){
       const {x,z,radius}=blast;
       (s.blastVictims??=[]).push(blast);
       damageArea(s,x,z,radius,79);
       damageVehicles(s,x,z,radius,79,traffic);
       strikePump(s,x,z,110,traffic,3.6);
+      if(s.blastGrace>s.time)s.health=Math.max(s.health,1);
       if(s.inCar&&Math.hypot(s.x-x,s.z-z)<radius)s.rideImpact={at:s.time,force:.95,side:Math.sign(x-s.x)};
       s.saveDue=true;
     }

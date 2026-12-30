@@ -316,8 +316,9 @@ export function sail(s,seconds){
   if(!ride)return false;
   const t=ride.phase=Math.min(1,ride.phase+seconds/36);
   const bend=Math.PI*t;
-  // Clear both the sand shelf and the outer railway piers.
-  const beam=27.5;
+  // Cross beneath the centre between the Inver bridge pylons. Mirroring
+  // the phase keeps both directions and restored trips on one channel.
+  const beam=125;
   const dx=-beam*Math.PI*Math.cos(bend),dz=(ride.goal.z-ride.origin.z)*(1-Math.cos(bend*2));
   s.x=-273.7-beam*Math.sin(bend);
   s.z=ride.origin.z+(ride.goal.z-ride.origin.z)*(t-Math.sin(bend*2)/(Math.PI*2));

@@ -51,7 +51,7 @@ export function depart(state, v, depot, traffic, delay = 1.4) {
     if (state.responseVehicles?.some(other => other !== v && Math.hypot(x - other.x, z - other.z) < 5.5)) continue;
     if (!carFits(state, v, x, z, depot.heading, traffic)) continue;
     Object.assign(v, { x, z, heading: depot.heading, active: true, visible: true, speed: 0, driver: true,
-      damage:0,crush:0,wreckAt:undefined,lastVehicleHit:undefined,
+      damage:0,crush:0,burnUntil:undefined,wreckAt:undefined,lastVehicleHit:undefined,
       emergency: true, lights: true, solid: true, door: 0, route: null, phase: 'dispatch',
       leaveAt: state.time + delay, stuck: 0, sidestep: 0, bypass: null, recovery: null, checkAt: 0, officer: null });
     return true;
@@ -192,21 +192,22 @@ function footClear(state, actor, x, z, traffic) {
   return groundFits(state, x, z, 0.38) && vacantAt(state, x, z, 0.38, traffic, actor);
 }
 
-function doorApproach(state, vehicle, role, traffic, target) {
+function doorApproach(state, vehicle, role, traffic, target, outside = []) {
   let best;
-  for (const side of [-1, 1]) for (const along of [0.55, -0.75, 1.3, -1.65]) {
+  const doors=vehicle.tactical?[2.55,-2.3,1.36,-1.12,.12]:[0.55, -0.75, 1.3, -1.65];
+  for (const side of [-1, 1]) for (const along of doors) {
     const offset = (types[vehicle.rideType].radius + 0.71) * side;
     const x = vehicle.x + offset * Math.cos(vehicle.heading) + along * Math.sin(vehicle.heading);
     const z = vehicle.z - offset * Math.sin(vehicle.heading) + along * Math.cos(vehicle.heading);
-    if (!footClear(state, role, x, z, traffic)) continue;
+    if (outside.some(a=>Math.hypot(x-a.x,z-a.z)<.89)||!footClear(state, role, x, z, traffic)) continue;
     const d = distance({ x, z }, target);
     if (!best || d < best.d) best = { x, z, d, side };
   }
   return best;
 }
 
-export function getOut(state, vehicle, role, traffic, target) {
-  const best = doorApproach(state, vehicle, role, traffic, target);
+export function getOut(state, vehicle, role, traffic, target, outside) {
+  const best = doorApproach(state, vehicle, role, traffic, target, outside);
   if (!best) return null;
   vehicle.driver = false;
   vehicle.door = 1;

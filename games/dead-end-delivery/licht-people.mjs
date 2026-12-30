@@ -3,6 +3,7 @@
 import { BLOCK, buildingsFor, districtFor, districtNames, isCityFringe, isLand, isMilitary, isRoad, isRunway } from './map.mjs';
 import { lichtBlock, lichtBlocks, lichtDistricts, lichtSurface } from './licht.mjs';
 import { alpineSites, trailClear } from './alpen.mjs';
+import {sampled,taste} from './park-entry.mjs';
 
 // A stage has a stable location and a different musician on the late shift.
 // A successful duet belongs to the venue, friendship belongs to the person.
@@ -561,11 +562,17 @@ export function playStreetAction(s,a,action){
   if(stage)return playDuet(s,a,action,record);
   if(vendors[job]){
     const [,,,label,need,price,gain]=vendors[job];
-    if(!s.life || !['price','buy'].includes(action))return null;
-    if(s.life[need]>=100)return {text:need==='food'?'Du bist noch satt.':'Du hast keinen Durst.'};
-    if(s.money<price)return {text:'Dir fehlen noch $'+(price-s.money)+'.'};
-    if(action==='price')return {text:label+' für $'+price+' · '+(need==='food'?'Essen':'Trinken')+' +'+
-      Math.min(gain,Math.ceil(100-s.life[need]))+' · Du hast $'+s.money+'.',options:[['buy','Jetzt kaufen']]};
+    if(!s.life || !['price','buy','sample'].includes(action))return null;
+    if(action==='sample')return {text:taste(s,label,need),emotion:'happy'};
+    const unavailable=s.life[need]>=100?(need==='food'?'Du bist noch satt.':'Du hast keinen Durst.'):
+      s.money<price?'Dir fehlen noch $'+(price-s.money)+'.':'';
+    if(action==='price'){
+      const options=unavailable?[]:[['buy','Jetzt kaufen']];
+      if(!sampled(s,label))options.push(['sample','Gratis probieren']);
+      return {text:unavailable||label+' für $'+price+' · '+(need==='food'?'Essen':'Trinken')+' +'+
+        Math.min(gain,Math.ceil(100-s.life[need]))+' · Du hast $'+s.money+'.',options:options.length?options:undefined};
+    }
+    if(unavailable)return {text:unavailable};
     s.money-=price;
     s.life[need]=Math.min(100,s.life[need]+gain);
     s.dizzy=Math.min(s.life.food,s.life.drink)<=10;

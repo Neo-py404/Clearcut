@@ -9,7 +9,7 @@ import { createTitleShow } from './title-show.mjs';
 import { createGameVoice } from './voice-player.mjs';
 import { connectStick } from '../shared/touch-stick.mjs';
 import { footAxes, scaleFootStick, walkInView, wrapView } from './on-foot.mjs';
-import { showFeed } from './caller-feed.mjs';
+import { bindCallVoice, showFeed } from './caller-feed.mjs';
 import { storyPlayer, storyInsert, dispatchPlayer, isEpilogue } from './story-player.mjs';
 import { cuffTiming, slipCuffs } from './arrest.mjs';
 import { configureCuts, interruptCut, framing } from './moments.mjs';
@@ -41,6 +41,7 @@ import { roadVehicle, canLean, enterWindow, leaveWindow, panWindow, leaning, veh
 import { displayTarget, drivingWaypoint, paintFuelGuide, useFuelGuide } from './road-view.mjs';
 import { stuntLabel } from './handling.mjs';
 import { venueFor } from './venues.mjs';
+import { showing, nextFilm } from './screenings.mjs';
 import { archive, createPhone, foodFor, isPhonePanel } from './phone.mjs';
 import { pulseCue } from './voyage.mjs';
 import { parkCue } from './parks.mjs';
@@ -57,6 +58,7 @@ import { createFrameReport, createDeliveryMeter, frameProfile, loadReports, repo
 import { filmPoint, filmCue, inOpening, newCampaign, equipItem, tellerReply, scenes as storyChapters } from './campaign.mjs';
 import { myRoom,sites,streetExit } from './premises.mjs';
 import { updateHints, inputHint, toggleHint, paintTravel } from './handset.mjs';
+import { gripDialog } from './vehicle-grip.mjs';
 import { paintParkour } from './parkour.mjs';
 import {contractRoom,focusPicture,paintWorkTrail,paintWorkReceipt} from './shift-guide.mjs';
 import {workIcon} from './shift-art.mjs';
@@ -71,9 +73,13 @@ import { gearArt } from './gear-art.mjs';
 import { carriedSupply, supplies, supplyGesture, supplyNames } from './inventory.mjs';
 import { renderQuality } from './lighting.mjs';
 import { displayDefaults, validateDisplay, drawingSize, presetDistance } from './preferences.mjs';
+import {bridgeDeck} from './harbor-span.mjs';
+import { parkingLabel } from './parking.mjs';
+import { fireWarning } from './wreck-fuse.mjs';
+import { chaptersFor, replayStart } from './story-chapters.mjs';
 import { createSettings } from './game-settings.mjs';
 import { boardTrick } from './city-atlas.mjs';
-import { focusReady, focusSpan, airSignal, touchAimGain } from './focus.mjs';
+import { focusReady, focusSpan, airSignal, touchAimGain, lookLimit, sightPitch } from './focus.mjs';
 import { operationFor, availableOperation } from './operation-sites.mjs';
 import { mountOperations } from './operation-shell.mjs';
 
@@ -93,6 +99,7 @@ const reticle = byId('reticle');
 const venueIcons={cinema:'reel',gym:'weight',sports:'leap',arcade:'take',cafe:'coffee',restaurant:'plate'};
 byId('sidegames').prepend(workIcon('arcade'));
 const voice = createGameVoice(), sound = createEffects();
+bindCallVoice(name=>voice.articulation(name));
 const broadcast = createRadio(globalThis,sound.radioOutput);
 document.addEventListener('pointerdown',sound.wake,{capture:true,passive:true});
 document.addEventListener('keydown',sound.wake,true);
@@ -117,7 +124,7 @@ let backupKey = key + '-manual';
 const preferencesKey = baseKey + '-controls';
 const legacyLookKey = 'studyflow-dead-end-look-v1';
 const defaults = {
-  size: 1, inset: 22, lift: 26, captions: 1.02, background: 'dark', captionLanguage:'de', lefty: false,
+  hudScale: 1.18, size: 1, inset: 22, lift: 26, captions: 1.02, background: 'dark', captionLanguage:'de', lefty: false,
   zoom: 1, sensitivity: 1, voice: false, sound: false, look: 'pixel', radar: true, adaptive: true, telemetry: false,
   rendering:'high', rayLight:false,marketSeason:'1',cuts:'all',speechTempo:1,voiceVolume:100,deviceVoice:true,
   autoFocus:true,touchAssist:true,driveAssist:true,graphicHits:true,difficulty:'normal',...mixDefaults,...displayDefaults,
@@ -156,6 +163,7 @@ function emptyWorld() {
 let session = createGameSession(key, restoreOrStart, serializeGame, () => state);
 const state = session.state;
 const rescue = emergencyUI(state,sound);
+const paintFire=fireWarning(byId('motor-fire'),sound);
 const guide = nightGuide(state);
 const pressed = new Set(), hold = new Set(), input = { moveX: 0, moveY: 0 };
 let gunPointer=null;
@@ -165,6 +173,7 @@ let app, world, phone, coop, dialogue, vaultUI, updateCityUI;
 let resize = () => {};
 let elapsed = 0, messageEnds = 0, toastEnds = 0, receiptEnds = 0, lastHud = 0, lastSave = 0, lastRadar = -1;
 const followUpLines = [];
+let replayOrigin = null, replayValue = null;
 let entered = false, cameraMode = 'third', jumpQueued = false, sprint = false, nearbyActor;
 let graphicsLost = false, loadingSince = 0;
 let ops=null,openOperation,openDuel,duelActive=false;
@@ -241,11 +250,19 @@ function syncLips(){
   }
   const id=voice.person;
   const actor=id&&(state.extraPeople?.find(a=>a.id===id)||world.people.find(a=>a.id===id));
-  if(speakerActor&&speakerActor!==actor)speakerActor.speechLevel=0;
+  if(speakerActor&&speakerActor!==actor){
+    speakerActor.speechLevel=0;
+    speakerActor.speechBrightness=0;
+  }
   speakerActor=actor;
-  if(actor)actor.speechLevel=voice.level();
+  if(actor){
+    const shape=voice.articulation();
+    actor.speechLevel=shape?.open||0;
+    actor.speechBrightness=shape?.bright||0;
+  }
 }
 const choiceDialog=byId('rent-choice');
+const takeover=byId('vehicle-grip'), openGrip=gripDialog(takeover,sound);
 const openRentChoice=rentChoice(choiceDialog,path=>{
   if(!decideRent(state,path))return;
   choiceDialog.close();
@@ -256,7 +273,7 @@ const openRentChoice=rentChoice(choiceDialog,path=>{
   done();
   resume();
 });
-function running() { return !choiceDialog.open && !ops && entered && !graphicsLost && !menu.open && !quickDialog.open && !document.hidden && !movie.active(); }
+function running() { return !takeover.open && !choiceDialog.open && !ops && entered && !graphicsLost && !menu.open && !quickDialog.open && !document.hidden && !movie.active(); }
 function showScene() {
   if(!running())return false;
   if(!state.storyClip){
@@ -297,7 +314,7 @@ function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 function show(id, on) { const element = byId(id); if (element.hidden === !!on) element.hidden = !on; }
-function clearInput() {
+function clearInput(keepMouse=false) {
   vaultTurn=null;
   pressed.clear();
   hold.clear();
@@ -305,12 +322,12 @@ function clearInput() {
   jumpQueued = false;
   drag = null;
   walkTo = null;
-  if (document.pointerLockElement===canvas) document.exitPointerLock();
+  if (!keepMouse && document.pointerLockElement===canvas) document.exitPointerLock();
   resetStick();
 }
 
 function save(retry = false) {
-  if (!entered) return true;
+  if (replayOrigin || !entered) return true;
   // A managed browser may later grant access to a pre-existing save that
   // could not be read at launch. Only an explicit retry may replace it.
   if (saveFailed && retry !== true) return false;
@@ -329,6 +346,7 @@ function save(retry = false) {
   return ok;
 }
 function manualSave() {
+  if(replayOrigin)return false;
   try {
     localStorage.setItem(backupKey, JSON.stringify({ date: new Date().toISOString(), data: serializeGame(state) }));
     return true;
@@ -341,6 +359,7 @@ function backupInfo() {
   } catch { return ''; }
 }
 function restore(imported = null) {
+  if(replayOrigin)return false;
   try {
     const file = imported ? null : JSON.parse(localStorage.getItem(backupKey));
     if (!imported && file?.data?.version !== 1) return false;
@@ -349,6 +368,13 @@ function restore(imported = null) {
     next.rating = state.rating;
     next.stars=Math.min(next.stars,maxStars(next));
     if (!saveFailed) localStorage.setItem(key, JSON.stringify(serializeGame(next)));
+    installWorld(next);
+    say({ type: 'notification', text: saveFailed ? 'Nur für diese Runde geladen · Vor dem Verlassen exportieren.' :
+      imported ? 'Spielstand aus Datei geladen.' : 'Manueller Spielstand geladen.' });
+    return true;
+  } catch { return false; }
+}
+function installWorld(next) {
     coop?.leave();
     for (const k of Object.keys(state)) delete state[k];
     Object.assign(state, next);
@@ -371,11 +397,62 @@ function restore(imported = null) {
     followUpLines.length = 0;
     lookOffset = pitch = messageEnds = toastEnds = 0;
     world.setView(0, 0, prefs.zoom);
+    vaultTurn=null;
     phone.close();
-    say({ type: 'notification', text: saveFailed ? 'Nur für diese Runde geladen · Vor dem Verlassen exportieren.' :
-      imported ? 'Spielstand aus Datei geladen.' : 'Manueller Spielstand geladen.' });
-    return true;
-  } catch { return false; }
+}
+
+// Rehearse from a clean checkpoint. The original live state is held apart
+// until the player returns. Storage and co-op always belong to the main story.
+function chapterMenu(){
+  const reason=unreadableSlot?'damaged':saveFailed?'storage':(!entered&&!hasSave)?'empty':
+    coop?.busy()?'crew':!app||!world||graphicsLost||(!entered&&begin.disabled)||ops||movie.active()?'wait':'';
+  return {reason,replay:state.chapterReplay,rows:chaptersFor(replayOrigin||state,slotMode)};
+}
+function prepareChapter(id){
+  if(chapterMenu().reason)return null;
+  let next=id==='resume'?replayOrigin:replayStart(replayOrigin||state,id,slotMode);
+  if(!next)return null;
+  if(!replayOrigin&&entered&&!save())return null;
+  let newer=false;
+  if(id==='resume'){
+    // Another tab may have advanced or replaced the selected slot while this
+    // branch was running. Never commit the old in-memory snapshot over it.
+    try{
+      const raw=localStorage.getItem(key);
+      if(raw!==replayValue){
+        const data=JSON.parse(raw);
+        if(data?.version!==1)return ()=>location.reload();
+        next=createGameState(data);
+        newer=true;
+      }
+    }catch{
+      // Keep replayOrigin set so blur/pagehide cannot write a stale world.
+      return ()=>location.reload();
+    }
+    replayOrigin=replayValue=null;
+  }else{
+    if(!replayOrigin){
+      try{replayValue=localStorage.getItem(key);}
+      catch{saveFailed=true;return null;}
+      replayOrigin={...state,openPanel:null,handsetOpen:false};
+    }
+    next.chapterReplay=id;
+  }
+  if(menu.open)phone.close();
+  next.rating=slotMode?'brutal':'friendly';
+  installWorld(next);
+  byId('hud').toggleAttribute('data-replay',!!replayOrigin);
+  return ()=>{
+    if(newer)say({type:'notification',text:'Neuerer Spielstand aus einem anderen Tab geladen.'});
+    if(!entered)beginPlay(true);
+    else {
+      firstStop=state.film.scene==='shift'&&state.film.help;
+      refreshCast(state);
+      canvas.focus({preventScroll:true});
+      resume();
+      events();
+    }
+  };
 }
 
 function applySettings(changed) {
@@ -396,6 +473,7 @@ function applySettings(changed) {
   state.marketSeason=prefs.marketSeason;
   startDifficulty.value=state.difficulty=difficultyOf(prefs.difficulty);
   const css = document.documentElement.style;
+  css.setProperty('--hud-scale', [1,1.18,1.34].includes(prefs.hudScale)?prefs.hudScale:defaults.hudScale);
   css.setProperty('--size', clamp(prefs.size, 0.88, 1.3));
   css.setProperty('--pad-x', clamp(prefs.inset, 8, 62) + 'px');
   css.setProperty('--pad-y', clamp(prefs.lift, 10, 90) + 'px');
@@ -502,7 +580,7 @@ startLook.addEventListener('change', () => { prefs.look = startLook.value; apply
 startDifficulty.addEventListener('change',()=>{ prefs.difficulty=difficultyOf(startDifficulty.value);applySettings('difficulty'); });
 const slots = byId('start-slot');
 const titleShow=createTitleShow(startup);
-const quickSettings=createSettings({prefs,defaults,apply:applySettings,pause,resume,sound,voice,
+const quickSettings=createSettings({chapterMenu,prepareChapter,prefs,defaults,apply:applySettings,pause,resume,sound,voice,
   report,reports,startQuickTest(){if(menu.open)phone.close();startReport(true);},
   entered:()=>entered,readout:()=>({width:canvas.width,height:canvas.height,backend:renderLabel})});
 if(params.get('mode')==='friendly')document.querySelector('[name=rating][value=friendly]').checked=true;
@@ -600,7 +678,7 @@ function presentLine(event) {
     target.prepend(face);
     const draw=portrait(face,1,event.caller);
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-      const feed=showFeed(target,'Tobi');
+      const feed=showFeed(target,'Tobi',event.text);
       callPortrait={face,draw,feed,since:elapsed,next:elapsed};
       feed.play();
     }
@@ -776,10 +854,11 @@ function action(requested) {
         selected.id.startsWith('activity:') && ['portrait', 'voices', 'steam', 'birds'].includes(subject) &&
         /Foto|fotografieren|Auslöser|aufnehmen/.test(selected.label)) takePhoto();
     const transition = wasInside !== state.interior || wasInCar !== state.inCar || state.unit !== oldUnit;
-    if(selected.id==='metro:alight'||selected.id==='metro:choose'||selected.id==='metro:board'){
+    if(selected.id==='metro:alight'||selected.id==='metro:choose'||selected.id==='metro:board'||
+      ['rail:wait','rail:on','rail:off','bus:ride','bus:off'].includes(selected.id)){
       resetStick();
       walkTo=null;
-      lookOffset=-viewOffset();
+      lookOffset=state.onTrain||state.busRide?0:-viewOffset();
       pitch=0;
       world.setView(lookOffset,0,prefs.zoom);
     }
@@ -807,7 +886,11 @@ function action(requested) {
       dialogue.clear();
       resetStick();
       walkTo=null;
-      if(wasInside!==state.interior || oldUnit!==state.unit){
+      if(!wasInCar && state.inCar){
+        // Orbit in foot mode is relative to the last walking direction.
+        // Start each new ride facing forward, keeping the chosen camera mode.
+        lookOffset=pitch=0;
+      }else if(wasInside!==state.interior || oldUnit!==state.unit){
         if(!selected.id.startsWith('metro:')&&roomFor(state)?.kind!=='cinema'&&state.film.scene==='free'&&!state.jail&&!state.onTrain&&!state.inCar&&!state.arrest&&state.manualView==='free'){
           // Preserve the player's last manual view through ordinary doors.
           // Authored sequences still set a ready-to-play direction on arrival.
@@ -824,7 +907,18 @@ function action(requested) {
       lastRadar = -1;
     }
     if (state.money > money) state.emotion = { name: 'happy', since: state.time };
-    if (state.vehicleClaim) state.emotion = { name: 'angry', since: state.time };
+    if (state.vehicleClaim && (selected.id.startsWith('claim-car-') || selected.id==='bus:cab')) {
+      const claim = state.vehicleClaim;
+      clearInput();
+      app.autoRender=false;
+      openGrip(claim, success => {
+        clearInput();
+        if (success && state.vehicleClaim === claim) action(selected.id);
+        if (state.vehicleClaim === claim) state.vehicleClaim = null;
+        resume();
+      });
+      return;
+    }
   }
   done();
   if(wasInCar&&!state.inCar&&selected?.id==='exit-car'&&atInver(state)){
@@ -881,9 +975,10 @@ function updateNavigation(next) {
   const room = roomFor(state), goal = currentObjective();
   const fin=state.fin,alert=state.swimming&&(fin?.phase==='warn'||fin?.phase==='rush');
   const port=islandPort(state.x,state.z);
-  const district = state.metro?.ride ? 'Metro · Unterwegs' : room ? room.name : state.swimming ? (alert?directionArrow(fin)+' Hai · Ausweichen!':isSubmerged(state)?'Unter Wasser':'Im Wasser') : state.onRoof ? 'Dach · ' + buildingFor(state.onRoof).name
+  const district = state.metro?.ride ? 'Metro · Unterwegs' : room ? room.name : state.swimming ? (alert?directionArrow(fin)+' '+fin.species.name+' · Ausweichen!':isSubmerged(state)?'Unter Wasser':'Im Wasser') : state.onRoof ? 'Dach · ' + buildingFor(state.onRoof).name
     : state.crossing?.mode==='flight'?'Inselflug · '+state.crossing.to.name:port!==south?port.name
-    : state.inCar&&state.rideType==='jetski'?'Jetski · Küste':beachName(state.x,state.z) || localDistrict(state.x,state.z) || districtNames[districtFor(Math.floor(state.x / BLOCK), Math.floor(state.z / BLOCK))] || 'Westkai';
+    : state.seaJump?.vy!=null?'Sprung · '+state.seaJump.y.toFixed(1).replace('.',',')+' m'
+    : state.inCar&&state.rideType==='jetski'?'Jetski · Küste':bridgeDeck(state.x,state.z)?'Inverbrücke':beachName(state.x,state.z) || localDistrict(state.x,state.z) || districtNames[districtFor(Math.floor(state.x / BLOCK), Math.floor(state.z / BLOCK))] || 'Westkai';
   if (lastDistrict !== district) {
     byId('district').classList.toggle('fin-alert',alert);
     lastDistrict = district;
@@ -1145,11 +1240,14 @@ function streetHud(locked) {
   const insert=state.moment&&!state.moment.manual&&state.time<state.moment.at+state.moment.shot.seconds;
   const high=innerWidth<780?Math.min(114,innerHeight*.23):Math.max(46,innerHeight*.09);
   const busy=!byId('speech').hidden||!!nearbyActor||state.aiming;
-  const spot=insert?high:innerHeight*(busy?.318:.413);
+  const dock=document.querySelector('.quick-actions').getBoundingClientRect();
+  const spot=Math.max(Math.min(innerHeight*.46,dock.bottom+rect.height+12),
+    insert?high:innerHeight*(busy?.318:.413));
   const shift='translate('+(innerWidth/2-rect.x-rect.width/2)+'px,'+(spot-rect.y-rect.height/2)+'px)';
   const scale=insert?Math.min(1.53,innerWidth*.55/Math.max(1,rect.width)):Math.min(2.1,innerWidth*.86/Math.max(1,rect.width));
   const centre={transform:shift+' scale('+scale+')',backgroundColor:'#921d3a',color:'#fff'};
-  approachBanner=chase.animate([centre,{...centre,offset:.63},{transform:'none'}],
+  const approach={transform:'translate(0px,'+Math.max(0,spot-rect.y-rect.height/2)+'px)',offset:.88};
+  approachBanner=chase.animate([centre,{...centre,offset:.63},approach,{transform:'none'}],
     {duration:insert?1540:2100,easing:'ease-in-out'});
   approachBanner.onfinish=()=>{approachBanner=null;};
 }
@@ -1164,6 +1262,10 @@ function revealStop(){
 }
 function refreshHud() {
   const locked=statusOverlays();
+  paintFire(state,prefs.uiLanguage==='en');
+  const parking=parkingLabel(state,prefs.uiLanguage==='en'),note=byId('parking-note');
+  if (note.hidden !== !parking) note.hidden=!parking;
+  if (parking && note.lastElementChild.textContent!==parking) note.lastElementChild.textContent=parking;
   const health = Math.ceil(state.health);
   if(lastLife!=null && health<lastLife && !state.defeat){
     harm=lastLife-health+(hitUntil>elapsed?harm:0);
@@ -1224,7 +1326,8 @@ function refreshHud() {
     const roomIcon=inside?.action===next.id?inside.icon:
       next.id==='desk'?'signal':next.id==='enter-'+HOME_ID&&currentObjective()?.computer?'home':null;
     focusPicture(interaction,state,next.id==='film:'+state.film.scene?storyPoint:null,next,roomIcon);
-    if (next.detail) setText(detail, next.detail);
+    if (next.detail) setText(detail, next.id==='stand'&&state.seat?.number?
+      state.seat.number+' · '+showing(state.city).title:next.detail);
     interaction.disabled = !!next.disabled;
   }
   const driving = state.inCar, rig = state.construction?.operating, riding=!!state.ferry||!!state.crossing||!!state.swing||!!state.downhill||state.wheelUntil>state.time;
@@ -1315,6 +1418,9 @@ function refreshHud() {
       next.id==='enter-'+currentObjective()?.id)nearbyActor=null;
   show('food', !!foodFor(state));
   const venue = venueFor(state);
+  const watching=venue?.id==='cinema'&&!!state.seat?.number;
+  byId('hud').classList.toggle('watching',watching);
+  show('film-next',watching);
   const offers = !inOpening(state) && nearbyGames(state);
   show('sidegames', offers?.length && !(venue?.id==='cinema' && (state.seat || !state.interior || innerHeight<460)));
   if (offers?.length) setText(byId('sidegames').lastElementChild, offers.length === 1 ? offers[0].title : 'Minispiele · ' + offers.length);
@@ -1325,8 +1431,8 @@ function refreshHud() {
       pick.dataset.venue=venue.id;
       pick.querySelector('canvas')?.remove();
       pick.prepend(workIcon(venueIcons[venue.id]||'flag'));
-      setText(pick.lastElementChild,venue.label);
     }
+    setText(pick.lastElementChild,watching?'Programm':venue.label);
   }
   const home = !inOpening(state) && myRoom(state);
   const canPark = !state.interior && !state.onRoof && !state.altitude && Math.hypot(state.x + 20, state.z - 28) <= 12 && Math.abs(state.speed) < 1;
@@ -1444,7 +1550,7 @@ function toggleWindow(){
     if(!enterWindow(state,lookOffset))return;
     lookOffset=state.windowYaw;
     dialogue.clear();
-    state.aimPitch=pitch;
+    state.aimPitch=sightPitch(pitch);
     sound.play('strap');
   }
   world.setView(lookOffset,pitch,prefs.zoom);
@@ -1492,7 +1598,7 @@ function enterSight() {
   }
   pitch=savedPitch;
   lookOffset=0;
-  state.aimPitch=pitch;
+  state.aimPitch=sightPitch(pitch);
   world.setView(0,pitch,prefs.zoom);
 }
 function scope() {
@@ -1536,7 +1642,7 @@ function fire(automatic=false) {
     dialogue.clear();
     // Resolve against the same visible reticle as the preceding frame.
     // Changing to the narrower first-person cone early could lose the lock.
-    state.aimPitch=cameraMode==='first'||state.scoped||state.leap||state.leaning?pitch:world.airSight(state);
+    state.aimPitch=cameraMode==='first'||state.scoped||state.leap||state.leaning?sightPitch(pitch):world.airSight(state);
   }
   if (fireWeapon(state, world.people, world.ambient)) {
     if(gun&&!state.leap&&!state.inCar&&cameraMode!=='first')enterSight();
@@ -1672,6 +1778,11 @@ control('local-use', () => {
 });
 control('food', () => phone.open('food', byId('food')));
 control('venue', () => phone.open('venue', byId('venue')));
+control('film-next',()=>{
+  if(!state.seat?.number||venueFor(state)?.id!=='cinema')return;
+  state.city.cinemaFilm=nextFilm(state.city).id;
+  save();
+});
 control('sidegames', () => {
   const offers = nearbyGames(state);
   if (offers.length) phone.open(offers.length === 1 ? 'sideplay' : 'sidegames', byId('sidegames'), offers.length === 1 ? offers[0].id : 'local');
@@ -1828,7 +1939,7 @@ function mouseHint(){
   const locked=document.pointerLockElement===canvas;
   mouseButton.hidden=(!locked && (touchMode || !hasMouse)) || !canvas.requestPointerLock;
   mouseButton.setAttribute('aria-pressed',String(locked));
-  setText(mouseButton.lastElementChild,locked?'Esc · Lösen':'Maus · V');
+  setText(mouseButton.lastElementChild,locked?'Esc · Lösen':'Maus · Alt');
   document.body.classList.toggle('locked-mouse',locked);
 }
 mouseButton.addEventListener('click',lockMouse);
@@ -1897,12 +2008,14 @@ function dragAim(event){
   const mx=locked?event.movementX:event.clientX-drag.x, my=locked?event.movementY:event.clientY-drag.y;
   if(mx||my){vaultTurn=null;interruptCut(state,false,'look',mx,my);}
   let gain=state.scoped?(state.life.item==='sniper'?.155:.49):1;
+  if(state.viewZoom)gain/=1.75;
   if(!locked && event.pointerType==='touch' && prefs.touchAssist && state.aiming && firearm(state.life.item))
     gain*=touchAimGain(Math.hypot(mx,my),event.timeStamp-drag.at,!!armedFocus);
   if(!locked)drag.at=event.timeStamp;
   const dx=mx*(locked?.003:.008)*prefs.sensitivity*gain,dy=my*(locked?.0025:.005)*prefs.sensitivity*gain;
   if (!locked) {drag.distance+=Math.hypot(mx,my);drag.x=event.clientX;drag.y=event.clientY;}
-  pitch = clamp(pitch + dy, -.95, 1.1);
+  const freeLook=cameraMode==='first'||state.scoped||state.leaning||state.leap;
+  pitch = clamp(pitch + dy, freeLook?-lookLimit:-.95, freeLook?lookLimit:1.1);
   if(mx || my)state.manualView=state.film.scene;
   if (!state.onTrain && !state.busRide && !state.inCar && (state.aiming || cameraMode === 'first' && !state.seat)) {
     state.heading -= dx;
@@ -1921,7 +2034,12 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.
 });
 const shortcuts = { m: 'map', j: 'missions', p: 'phone', b: 'inventory', t: 'bus', n:'voyage' };
 window.addEventListener('keydown', event => {
-  if(ops||quickDialog.open||choiceDialog.open)return;
+  if(ops||quickDialog.open||choiceDialog.open||takeover.open)return;
+  if(event.code==='AltLeft'&&!event.ctrlKey&&!event.metaKey&&entered&&running()&&!framing(state)&&!lockedView()){
+    event.preventDefault();
+    if(!event.repeat)lockMouse();
+    return;
+  }
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   if(event.key==='F2'&&!event.repeat&&!worldDialog.open&&!graphicsLost&&(!entered||running())){
     event.preventDefault();
@@ -1972,7 +2090,14 @@ window.addEventListener('keydown', event => {
     return;
   }
   if (k!=='shift') walkTo=null;
-  if (k==='v' && !event.repeat) { lockMouse();return; }
+  if(k==='v'){
+    event.preventDefault();
+    if(!event.repeat){
+      state.viewZoom=!state.viewZoom;
+      say({type:'notification',text:state.viewZoom?'Zoom · 1,75×':'Zoom · 1×'});
+    }
+    return;
+  }
   if (k==='h' && !event.repeat && !byId('police-duel').hidden) { fightOfficer();return; }
   if (k==='y' && !event.repeat && !alternate.hidden) { chooseNearby();return; }
   if (/^[1-4]$/.test(k)) {
@@ -2029,7 +2154,7 @@ function pause(source) {
   cutaway.stop();
   broadcast.pause();
   sound.pause?.(source==='handset');
-  clearInput();
+  clearInput(source==='motorway');
   meter.reset();
   report.pause();
   if (app) app.autoRender = false;
@@ -2114,6 +2239,14 @@ function resume() {
     refreshHud();
   }
 }
+window.addEventListener('storage',event=>{
+  if(replayOrigin || (event.key!==null && event.key!==key))return;
+  if(!entered){selectSlot(true);return;}
+  // An active game keeps running locally. Only an explicit confirmed retry
+  // in the phone can replace a save from another tab.
+  if(!saveFailed)say({type:'notification',text:'Welt in anderem Tab geändert · Speichern pausiert. Stand im Handy exportieren.'});
+  saveFailed=true;
+});
 window.addEventListener('blur', () => { clearInput(); if (entered) save(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pause(); save(); }
@@ -2158,12 +2291,13 @@ function beginPlay(prepared=false) {
 }
 
 function viewOffset(){
-  return prefs.look==='pixel' && !state.interior && cameraMode==='third' && !state.aiming ? .32 : 0;
+  return prefs.look==='pixel' && !state.interior && !state.inCar && cameraMode==='third' && !state.aiming ? .32 : 0;
 }
 function footView(){
   return wrapView(state.heading+(cameraMode==='first'?0:lookOffset+viewOffset()));
 }
 function readControls(dt) {
+  state.lookPitch=pitch;
   if(state.emergency?.phase==='street'){
     const crawl={...input};
     for(const k of pressed)if(Object.hasOwn(keyBindings,k))crawl[keyBindings[k]]=true;
@@ -2192,6 +2326,12 @@ function readControls(dt) {
     walkTo=null;
     dialogue.clear();
     lookOffset=0;
+  }
+  if(state.onTrain&&!state.cab){
+    lookOffset=wrapView(lookOffset+dt*2*(Number(pressed.has('arrowleft'))-Number(pressed.has('arrowright'))));
+    controls.left=pressed.has('a');
+    controls.right=pressed.has('d');
+    controls.trainView=lookOffset;
   }
   if (state.construction?.operating || state.onTrain || state.busRide || state.ferry || state.crossing || state.swing || state.downhill) return controls;
   if (walkTo && !state.inCar && !state.aiming && !state.seat && !state.climb && !state.onTrain && !state.busRide) {
@@ -2263,7 +2403,15 @@ function playFrame(dt) {
   const before = state.money, health = state.health, descending=!!state.downhill;
   const previousLeap=state.leap,worldStart=state.time;
   const briefing=state.arrest?.age<.62&&state.rating==='brutal';
+  const wasOnTrain=state.onTrain,wasRiding=state.inCar;
   updateGame(state, controls, briefing?dt*.29:dt, world.ambient, world.people);
+  if(!wasRiding&&state.inCar){
+    lookOffset=pitch=0;
+    controls.cameraBearing=undefined;
+  }
+  if(wasOnTrain&&!state.onTrain){
+    resetStick();walkTo=null;pitch=0;lookOffset=-viewOffset();
+  }
   if(motorwayEntry(state)){
     // Keep the safe city-side recovery point and carry the moving car into
     // the A7 scene without a second button press or a false door sound.
@@ -2340,7 +2488,7 @@ function playFrame(dt) {
   }
   show('reticle', state.aiming&&!world.insertActive);
   if (state.aiming) {
-    state.aimPitch=cameraMode==='first'||state.scoped||inFlight||state.leaning?pitch:world.airSight(state);
+    state.aimPitch=cameraMode==='first'||state.scoped||inFlight||state.leaning?sightPitch(pitch):world.airSight(state);
     const target = firearm(state.life.item) ? aimTarget(state, shotActors(state, world.people, world.ambient), world.ambient) : null;
     if(inFlight)updateAirClock(target);
     if (target !== armedFocus) {
@@ -2479,12 +2627,14 @@ async function initialise() {
     const inver=id==='inver';
     if(ops||graphicsLost||!entered)return;
     if(inver?!atInver(state):!operationFor(id)||!availableOperation(state))return;
-    pause();
+    const carryMouse=inver&&state.film.inver?.bridge===false;
+    const entryThrottle=carryMouse&&(pressed.has('w')?'KeyW':pressed.has('arrowup')?'ArrowUp':null);
+    pause(carryMouse?'motorway':undefined);
     // Save the city position as it was on entry. A device loss during the
     // encounter should restore this same checkpoint, not an older street.
     save();
     cancelAnimationFrame(zoomFrame);
-    if(document.pointerLockElement===canvas)document.exitPointerLock?.();
+    if(!carryMouse&&document.pointerLockElement===canvas)document.exitPointerLock?.();
     world.setVisible(false);
     show('hud',false);
     show('startup',false);
@@ -2504,7 +2654,7 @@ async function initialise() {
     };
     try{
       ops=mountOperations({pc,app,canvas,root:opsRoot,prefs,profile:state,
-        first:cameraMode==='first',entrySpeed,
+        first:cameraMode==='first',entrySpeed,entryThrottle,
         setViewPreference(first){
           const before=footView();
           state.preferredView=first?'first':'third';
@@ -2618,6 +2768,17 @@ async function initialise() {
   });
   const observer = new ResizeObserver(() => { resize(); frameHandset(true); meter.reset(); latestFrame = ''; });
   observer.observe(canvas);
+  // The toolbar changes width with input type, font, locale and HUD scale.
+  // Keep the lesson in its own column, outside the frame-by-frame loop.
+  const instructions=byId('lesson');
+  const toolbarSize=new ResizeObserver(([entry])=>{
+    if (entry.contentRect.width>0) {
+      const clearance=Math.ceil(entry.contentRect.width+12)+'px';
+      instructions.style.setProperty('--lesson-clearance',clearance);
+      byId('hud').style.setProperty('--toolbar-span',clearance);
+    }
+  });
+  toolbarSize.observe(document.querySelector('.game-metrics'));
   applySettings();
   // Compile both sides of the first door behind the title. WebGL can otherwise
   // wait for the whole street program when the player steps outside. The

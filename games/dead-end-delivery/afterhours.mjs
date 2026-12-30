@@ -345,7 +345,7 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     },'bus','gold') : !s.onTrain ? routeButton(closest,'Zum Bahnsteig') : undefined;
     const exitDetail=selected?'Automatischer Ausstieg · '+selected.title+(s.railAfter?' · Weiter zu '+s.railAfter.name:''):
       'Wähle unten einen Ausstieg oder verlange unterwegs den nächsten Halt.';
-    if(s.onTrain)body.append(line('Inselbahn · An Bord',exitDetail,
+    if(s.onTrain)body.append(line(s.railApproach?'Inselbahn · Einfahrt':'Inselbahn · An Bord',exitDetail,
       selected?button('Ausstieg abwählen',()=>{chooseRailExit(s,null);changed();panel('discover');}):undefined));
     else body.append(line(closest.title,local.present?'Zug am Bahnsteig':
       'Zug in '+Math.ceil(local.arrival)+' s · Rufen spult die Wartezeit vor',boardAction));
@@ -353,7 +353,9 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     const hints={
       'rail-central':'Anschluss Stadtbus und Linie 8', 'rail-pass':'Wanderweg zum Schiefergrat und zur Kristallhöhle',
       'rail-forest':'Waldheim und Tannenwald', 'rail-copper':'Kupfermine und alter Bergweg',
-      'rail-terminal':'Flugplatz und Flugübungen', 'rail-harbour':'Schnellfähre nach Lichtbrück'
+      'rail-terminal':'Flugplatz und Flugübungen', 'rail-harbour':'Schnellfähre nach Lichtbrück',
+      'rail-quay':'Am Viadukt über dem Westkai', 'rail-city':'Schule am Kai und Sofias Ecke',
+      'rail-north':'Weiter zum Nordboulevard'
     };
     body.append(section('Abfahrten'));
     for(const {stop,present,departure} of departures){

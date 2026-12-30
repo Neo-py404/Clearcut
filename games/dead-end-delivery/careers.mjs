@@ -341,7 +341,7 @@ shifts.forEach(([, , ,jobs],i)=>jobs.forEach((job,j)=>{
 }));
 const band=hour=>hour>=6 && hour<14 ? 0 : hour>=14 && hour<22 ? 1 : 2;
 const worksite=state=>shifts[band(state.hour)];
-const foremen=[{x:-206,z:370},{x:-73,z:28},{x:-268,z:-3}];
+const foremen=[{x:-206,z:370},{x:-73,z:28},{x:-265,z:-8.8}];
 function clockIn(s) {
   if(!s.careers || s.careers.active || s.interior || occupied(s)) return null;
   const i=band(s.hour);

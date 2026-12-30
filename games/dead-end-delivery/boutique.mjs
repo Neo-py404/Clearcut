@@ -1,8 +1,8 @@
-import {OUTFIT_OPTIONS} from './cast-art.mjs';
+import {OUTFIT_OPTIONS,outfitSet} from './cast-art.mjs';
 import {closeUp} from './close-up.mjs';
 import {useOutfit,wardrobePrices} from './habitat.mjs';
 import {shopPrice,savingLabel} from './social-credit.mjs';
-import {homeLifestyleAction,isClothesShop} from './housing.mjs';
+import {homeLifestyleAction,isClothesShop,wearSet} from './housing.mjs';
 import {buildingFor} from './map.mjs';
 import {streetGames} from './street.mjs';
 import {sign} from './city-art.mjs';
@@ -18,12 +18,12 @@ const pigments={
 };
 const swatch=n=>'#'+n.toString(16).padStart(6,'0');
 
-function sample(key,n){
+function sample(key,n,colour){
   const picture=document.createElement('canvas');
   picture.width=32;picture.height=28;
   picture.setAttribute('aria-hidden','true');
   const g=picture.getContext('2d'),ink='#0e1429',trim='#ffe7bd',shade='#19163264';
-  const paint=swatch(pigments[key][n]);
+  const paint=swatch(colour??pigments[key][n]);
   const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h);};
   const block=(x,y,w,h,c=paint)=>{rect(x-1,y-1,w+2,h+2,ink);rect(x,y,w,h,c);};
   if(key==='top'){
@@ -62,6 +62,29 @@ function sample(key,n){
     for(let j=0;j<3;j++)for(let i=0;i<4;i++)if((j+i)%2===0)rect(10+i*3,13+j*2,3,2,n===5?ink:trim);
   }
   return picture;
+}
+
+// Keep sets with identical jackets distinguishable even on the small grid.
+function setSample(set){
+  const rack=document.createElement('canvas');
+  rack.width=80;rack.height=42;rack.className='wear-kit';
+  rack.setAttribute('aria-hidden','true');
+  const g=rack.getContext('2d');
+  const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h);};
+  const wood='#ba7350',edge='#10162e',thread='#ffe1a0',fabric=swatch(set.pants);
+  rect(0,4,80,4,edge);rect(1,4,78,2,wood);rect(1,4,78,1,thread);
+  for(const x of [16,40]){
+    rect(x-2,2,4,2,thread);rect(x+2,3,1,5,thread);rect(x,7,2,4,thread);
+  }
+  g.drawImage(sample('top',set.top,set.color),0,7);
+  for(const x of [32,41]){
+    rect(x,13,8,22,edge);rect(x+1,13,6,21,fabric);
+    rect(x+1,15,1,17,'#ffffff42');rect(x+1,31,6,2,'#15133866');
+  }
+  rect(32,11,17,8,edge);rect(33,12,15,6,fabric);rect(39,12,3,2,thread);
+  rect(0,36,80,5,edge);rect(1,36,78,3,wood);rect(1,36,78,1,thread);
+  g.drawImage(sample('shoes',set.shoes),48,12);
+  return rack;
 }
 
 // A small set in the existing PlayCanvas application. One model and one static
@@ -174,7 +197,8 @@ export function mountBoutique(tools,{world,target,effect}){
   const store=buildingFor('b:1:0:store');
   const still=s.stillCuts||matchMedia('(prefers-reduced-motion: reduce)').matches;
   const menu=body.closest('dialog');
-  let key='top',selected=s.outfit.top,drag=null,busy=false,timer;
+  const sets=closet&&s.rating==='brutal'?s.locker.sets.map(outfitSet):[];
+  let key=sets.length?'sets':'top',selected=sets.length?0:s.outfit.top,drag=null,busy=false,timer;
   heading.textContent=shop?'Studio Kim':closet?'Kleiderschrank':'Anprobe';
   menu.classList.add('fitting');
   const frame=node('div',null,'wear-stage'),controls=node('section',null,'wear-panel');
@@ -207,10 +231,24 @@ export function mountBoutique(tools,{world,target,effect}){
   });
   frame.addEventListener('lostpointercapture',e=>{if(e.pointerId===drag?.id)drag=null;});
 
-  const available=i=>s.clothes[key].includes(i)||key==='accessory'&&i===4;
+  const available=i=>key==='sets'||s.clothes[key].includes(i)||key==='accessory'&&i===4;
+  const wearingItem=i=>key==='sets'?s.outfit.set===sets[i].id&&s.outfit.shoes===sets[i].shoes&&
+    s.outfit.accessory===sets[i].accessory:s.outfit[key]===i&&!(key==='top'&&s.outfit.set);
   function apply(quote){
     const owned=available(selected);
-    if(busy || !menu.open || !body.contains(grid) || s.outfit[key]===selected)return;
+    if(busy || !menu.open || !body.contains(grid) || wearingItem(selected))return;
+    if(key==='sets'){
+      const first=!s.locker.changed;
+      if(!wearSet(s,sets[selected].id))return draw();
+      changed();
+      draw(true);
+      effect?.('select');
+      receipt.textContent=first?'✓ Kleiderwechsel geschafft':'✓ Outfit angezogen';
+      receipt.hidden=false;
+      clearTimeout(timer);
+      timer=setTimeout(()=>{receipt.hidden=true;},1800);
+      return;
+    }
     if(!isClothesShop(s)&&(!owned||homeLifestyleAction(s)?.id!=='home:wardrobe'))return;
     if(!owned&&quote!==shopPrice(s,wardrobePrices[key]))return draw();
     if(!useOutfit(s,key,selected)){message('Hier nicht verfügbar.');return;}
@@ -226,6 +264,15 @@ export function mountBoutique(tools,{world,target,effect}){
   }
   function updateAction(){
     action.replaceChildren();
+    if(key==='sets'){
+      const set=sets[selected];
+      picked.textContent=set.name+' · '+OUTFIT_OPTIONS.shoes[set.shoes];
+      balance.textContent=(selected+1)+' / '+sets.length;
+      if(s.highStreet?.laundry?.top===set.top)action.append(node('span','Jacke in der Wäscherei'));
+      else if(wearingItem(selected))action.append(button('Outfit ansehen',close,'shirt','gold'));
+      else action.append(button('Outfit anziehen',apply,'shirt','gold'));
+      return;
+    }
     const name=OUTFIT_OPTIONS[key][selected];
     const owned=available(selected);
     const prize=key==='accessory'&&!owned&&streetGames.find(game=>game.bag===selected);
@@ -235,7 +282,7 @@ export function mountBoutique(tools,{world,target,effect}){
     balance.textContent='$'+s.money;
     if(washing)action.append(node('span','In der Wäscherei'));
     else if(prize)action.append(button('Zu '+prize.name,()=>target(prize),'pin'));
-    else if(s.outfit[key]===selected){
+    else if(wearingItem(selected)){
       if(shop||closet)action.append(button('Outfit ansehen',close,'shirt','gold'));
       else action.append(routeButton({...store.door,id:store.id,name:store.name},'Zum Laden'));
     }else if(shop||owned&&closet){
@@ -250,13 +297,14 @@ export function mountBoutique(tools,{world,target,effect}){
     }else action.append(routeButton({...store.door,id:store.id,name:store.name},'Zum Laden · $'+price));
   }
   function draw(confirmed=false){
-    const items=OUTFIT_OPTIONS[key];
+    const items=key==='sets'?sets.map(set=>set.name):OUTFIT_OPTIONS[key];
+    grid.classList.toggle('wear-sets',key==='sets');
     for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.slot===key));
     grid.replaceChildren();
     items.forEach((name,i)=>{
-      const owned=available(i),wearing=s.outfit[key]===i;
+      const owned=available(i),wearing=wearingItem(i);
       const reward=key==='accessory'&&!owned&&i>=5;
-      const detail=wearing?'An':owned?'Im Schrank':reward?'Gewinn':'$'+shopPrice(s,wardrobePrices[key]);
+      const detail=wearing?'An':key==='sets'?OUTFIT_OPTIONS.shoes[sets[i].shoes]:owned?'Im Schrank':reward?'Gewinn':'$'+shopPrice(s,wardrobePrices[key]);
       const b=button('',()=>{
         if(selected===i)return;
         selected=i;
@@ -264,7 +312,9 @@ export function mountBoutique(tools,{world,target,effect}){
         effect?.('select');
       });
       b.dataset.choice=i;
-      b.append(sample(key,i),node('span',name),node('small',detail));
+      if(key==='sets')b.append(setSample(sets[i]));
+      else b.append(sample(key,i));
+      b.append(node('span',name),node('small',detail));
       b.setAttribute('aria-label',name+' · '+detail);
       b.classList.toggle('wearing',wearing);
       grid.append(b);
@@ -274,17 +324,26 @@ export function mountBoutique(tools,{world,target,effect}){
   }
   function refresh(confirmed){
     for(const item of grid.children)item.setAttribute('aria-pressed',String(+item.dataset.choice===selected));
-    stage.dress({...s.outfit,[key]:selected},confirmed);
+    const preview={...s.outfit};
+    if(key==='sets'){
+      const {top,shoes,accessory,id}=sets[selected];
+      Object.assign(preview,{top,shoes,accessory,set:id});
+    }else{
+      preview[key]=selected;
+      if(key==='top')delete preview.set;
+    }
+    stage.dress(preview,confirmed);
     updateAction();
   }
-  for(const [slot,label] of groups){
+  for(const [slot,label] of sets.length?[['sets','Outfits'],...groups]:groups){
     const tab=button(label,()=>{
       if(slot===key)return;
-      key=slot;selected=s.outfit[slot];
+      key=slot;selected=slot==='sets'?0:s.outfit[slot];
       draw();
     });
     tab.dataset.slot=slot;
-    tab.prepend(sample(slot,slot==='accessory'?1:0));
+    if(slot==='sets')tab.prepend(sample('top',0,sets[0].color));
+    else tab.prepend(sample(slot,slot==='accessory'?1:0));
     tabs.append(tab);
   }
   draw();

@@ -3,6 +3,7 @@ import {activityPictures,transport} from './city-symbols.mjs';
 import {fillPictures,streetPictures} from './shift-guide.mjs';
 import {stopPhrases} from './voice-cast.mjs';
 import {summitCover,stormOffer} from './summit-ui.mjs';
+import {guardCount,guardsDown} from './summit.mjs';
 
 export function shiftTime(secs){
   const left=Math.max(0,Math.ceil(secs));
@@ -67,7 +68,7 @@ export function travelStrip(tools,tasks,start,compact=false){
   }
   tasks.forEach((task,i)=>{
     const entry=compact?node('span'):button('',()=>select(i));
-    const noun=stepWord(task);
+    const noun=task.tycoon?'Wachen '+(i<start?guardCount:guardsDown(tools.state.profession))+'/'+guardCount:stepWord(task);
     entry.className='job-stop';
     entry.append(workIcon(stepPicture(task)));
     if(i<start)entry.classList.add('reached');

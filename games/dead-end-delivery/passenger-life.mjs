@@ -101,6 +101,7 @@ export function serviceBoard(s){
   if(!s.busRide&&!s.onTrain)return null;
   const b=s.busRide,t=s.onTrain?trainAt(s.time+(s.railOffset||0)):null;
   const color=b?'#50e4c4':'#ffc769',name=b?'8':'Inselbahn';
+  if(t&&s.railApproach)return {hint:t.next.title+' · Einfahrt',color,ratio:clamp(1-t.remaining/s.railApproach)};
   const repair=Math.ceil(railDelay(s));
   if(t&&repair&&!t.stop)return {hint:'Reparatur · '+repair+' s',color:'#ff856c',ratio:1-repair/28};
   if(doors(s,t)){

@@ -1,5 +1,5 @@
 import { sign } from './city-art.mjs';
-import { digBeat, drainStart, drainTile, floorTiles, junctions, shaftForCode, shaftNear, tile, searchShot } from './underworks.mjs';
+import { digBeat, drainStart, drainTile, floorTiles, junctions, shaftForCode, shaftNear, tile, searchShot, shelters } from './underworks.mjs';
 import { poster } from './custody.mjs';
 
 const ink=0x12202e, gold=0xffbd50, paper=0xfff1c2, jade=0x65ebd7, rust=0x984c37;
@@ -63,8 +63,107 @@ function intake(w){
   sign(w,0,3.36,3.39,'TRAKT B',.079,paper);
   for(const d of [-1,1])w.paint(d*1.66,1.25,3.407,.165,1.46,0xf26755);
 }
-function arch(w,light){
+function sleepingPlace(w,{color,post}){
+  // A dry timber pallet, quilt, pillow and a windbreak tied to the conduit.
+  w.box(1.8,.024,2.76,2.42,.13,1.34,0x69463a);
+  w.box(1.81,.154,2.76,2.31,.12,1.22,0xd7b98d);
+  w.box(2.62,.274,2.75,.46,.16,.91,0xffe4b7);
+  w.box(1.47,.274,2.76,1.64,.2,1.24,color);
+  for(const x of [.78,.97,2.08])w.floor(x,.475,2.76,.085,1.23,paper);
+  w.quad([.68,1.79,3.34],[3.15,1.79,3.34],[3.15,1.48,2.03],[.68,1.48,2.03],ink,color);
+  w.paint(1.915,1.32,2.03,2.47,.16,color);
+  for(const x of [.69,3.14])w.box(x,.051,2.08,.055,1.43,.055,0xc5915c);
+  // Lantern, an enamel mug and each person's belongings on a separate crate.
+  w.box(.03,.036,2.68,.86,.48,.77,0xa56340);
+  for(const y of [.081,.38])w.paint(.03,y,2.28,.87,.074,ink);
+  w.box(.14,.52,2.64,.23,.42,.23,gold);
+  w.box(.14,.58,2.63,.25,.28,.26,0xfff3a1);
+  w.box(.14,.94,2.64,.3,.072,.29,ink);
+  w.box(-.19,.52,2.49,.145,.165,.15,0x94c7c6);
+  w.floor(.14,.043,1.95,.23,.04,0xffbe66);
+  w.floor(.22,.044,1.88,.39,.034,0xb47649);
+  if(post.code==='H9'){
+    // Wayfinding at the fork. Facing the wall, +X points to screen left.
+    for(const d of [-1,1]){
+      const tint=d>0?gold:jade;
+      w.paint(d*2.28,2.59,3.42,2.18,.69,ink);
+      sign(w,d*2.08,2.776,3.395,d>0?'G7':'HAFEN',.071,tint);
+      for(let i=-2;i<=2;i++)w.paint(d*(3.16-.088*Math.abs(i)),2.91+i*.083,3.39,.146,.09,tint);
+    }
+    w.box(-2.62,.04,2.68,.64,.81,.47,0x34585b);
+    w.box(-2.62,.85,2.68,.68,.19,.5,color);
+    for(const x of [-2.84,-2.4])w.box(x,.33,2.42,.052,.72,.063,0xd8ac6f);
+    // Spare inner tube hanging from a brass hook.
+    w.box(-2.64,2.11,3.27,.1,.11,.22,gold);
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8;
+      w.paint(-2.64+.42*Math.cos(a),1.66+.42*Math.sin(a),3.24,.19,.19,ink);
+    }
+  }else if(post.code==='I7'){
+    for(let i=0;i<7;i++){
+      w.box(-2.62,.04+i*.11,2.74,.71,.11,.5,[rust,ink,color][i%3]);
+      w.paint(-2.64,.061+i*.11,2.48,.62,.07,paper);
+    }
+  }else{
+    w.box(-2.58,.034,2.68,1,.66,.48,ink);
+    w.paint(-2.76,.16,2.42,.47,.41,color);
+    for(let i=0;i<4;i++)w.paint(-2.76,.191+i*.093,2.41,.41,.042,ink);
+    w.paint(-2.29,.45,2.42,.29,.094,jade);
+    w.box(-2.92,.69,2.64,.035,1.1,.035,0xb1cccc);
+  }
+}
+
+function passage(n){
+  if(n.i===0&&n.j===-5)return 'sluice';
+  if(n.x>=-28&&n.x<0&&n.z>=-34&&n.z<8)return 'wharf';
+  if(n.x>0&&n.x<=28&&n.z>=-34&&n.z<8)return 'steam';
+  if(n.z>8&&n.id%3===0)return 'roots';
+  return ['sluice','steam','roots','wharf'][n.id%13];
+}
+function arch(w,light,kind){
   // Steel ribs and a warm light over the middle of each straight.
+  if(kind==='wharf'){
+    light=jade;
+    w.floor(0,.027,0,4.72,6.99,0x124353);
+    for(let i=-6;i<=6;i++){
+      w.floor(0,.034,.535*i,i%3?3.11:3.22,.505,i%2?0xa07852:0x846143);
+      for(const d of [-1,1])w.floor(d*1.27,.037,.535*i,.083,.083,ink);
+    }
+    for(const d of [-1,1]){
+      w.floor(1.85*d,.032,.72,.088,1.36,0x52a5ae);
+      w.floor(2*d,.032,-1.84,.051,.79,0x79cbc0);
+    }
+  }else if(kind==='steam'){
+    light=0xff8f55;
+    for(const d of [-1,1]){
+      w.box(1.81*d,3.47,0,.55,.55,6.98,0xb74c32,.54);
+      for(const end of [-1,1]){
+        w.box(1.81*d,3.42,2.22*end,.64,.65,.19,0xe59e4d);
+        w.box(1.81*d,4.07,2.22*end,.094,1.47,.1,ink);
+        w.box(2.63*d,3.46,3.21*end,1.73,.57,.56,0xa7472c,.56);
+        w.box(1.81*d,3.41,3.19*end,.66,.67,.66,0x3a3540);
+      }
+      for(let i=-3;i<=3;i++)w.floor(d*1.83,.03,i,.39,.16,0xfcaf5f);
+    }
+  }else if(kind==='roots'){
+    light=0xbde671;
+    for(const d of [-1,1])for(let i=0;i<9;i++){
+      const x=d*(1.23+i*.24),y=3.66-.13*((i*5)%7);
+      w.paint(x,y,.26,.087,4.8-y,0x70aa60,0x23453b);
+      w.paint(x+.11,y+.15,.29,.22,.127,0x95bc50);
+      w.paint(x-.09,y+.36,.29,.18,.125,0x4a9346);
+    }
+  }else if(kind==='sluice'){
+    light=0x90f6ff;
+    for(const d of [-1,1]){
+      for(let i=-3;i<=3;i++){
+        const u=.29*i;
+        w.floor(d*(2.1+u),.031,0,.28,6.99,i%2?0x194557:0x195367);
+        w.floor(d*(2.1+u),.034,Math.sin(12*i)*2,.054,.79,0x6ed5dd);
+      }
+      w.floor(d*1.055,.037,0,.084,6.99,0xdcc785);
+    }
+  }
   for(const d of [-1,1]){
     w.paint(d*3.32,0,.19,.32,4.77,ink,0x455667);
     w.paint(d*3.14,.42,.189,.047,3.24,light);
@@ -107,7 +206,7 @@ export function drawDrains(g) {
       g.floor(n.x+i*2.33,.015,n.z,2.29,6.905,i?0x495d62:0x53676b);
       g.floor(n.x+.56*i,.018,n.z+1.33*i,.61,.087,0x3c5458);
     }
-    if(!post)arch(facade(g,n,n.i%2?1:0,n.i%2?0:1),zone[2]);
+    if(!post)arch(facade(g,n,n.i%2?1:0,n.i%2?0:1),zone[2],passage(n));
     let labelled=false;
     for(const [ux,uz] of sides){
       const adjacent=drainTile(n.x+tile*ux,n.z+tile*uz);
@@ -115,6 +214,8 @@ export function drawDrains(g) {
       const w=facade(g,n,ux,uz);
       wallFace(w,n,zone);
       if(!post)continue;
+      const home=shelters.find(h=>h.post===post&&h.ux===ux&&h.uz===uz);
+      if(home)sleepingPlace(w,home);
       if(post.shaft?.ux===ux&&post.shaft.uz===uz)steps(w,post.shaft);
       else if(post===drainStart&&uz===-1)intake(w);
       else if(!labelled){
@@ -132,7 +233,64 @@ export function drawDrains(g) {
   }
 }
 
+function rat(g){
+  // A hunched back, pale muzzle, round ears and a curved tapering tail.
+  g.floor(0,0,-.025,.241,.49,0x232a32);
+  g.box(0,.042,-.028,.22,.168,.36,0x756363,.55);
+  g.box(0,.171,-.078,.172,.077,.215,0x947b70);
+  g.box(0,.081,.181,.174,.127,.134,0x9b857c,.76);
+  g.box(0,.071,.253,.095,.077,.079,0xe3be99);
+  g.box(0,.098,.302,.055,.042,.039,0xf18e84);
+  for(const d of [-1,1]){
+    g.box(d*.09,.191,.154,.077,.09,.062,0xb67973);
+    g.box(d*.09,.211,.182,.041,.052,.021,0xffae91);
+    g.box(d*.076,.145,.241,.033,.039,.03,0x0f1523);
+    for(const z of [-.124,.098])g.box(d*.091,.004,z,.069,.047,.099,0xc78270);
+  }
+  for(let i=0;i<6;i++)g.box(.064*Math.sin(i*.63),.023,-.24-i*.053,.069-i*.007,.034-i*.003,.074,0xd59889);
+}
+
+// Keep one small pool of meshes around the camera. Motion is tied to the
+// gallery and simulation clock so turning back never restarts a crossing.
+export function ratPosition(n,time,delay=0){
+  const a=(time-delay)*(.92+.076*(n.id%5))+n.id;
+  const across=2.39*Math.sin(a),along=1.15*Math.cos(a)+.31*Math.sin(a*3);
+  const dx=2.39*Math.cos(a),dz=-1.15*Math.sin(a)+.93*Math.cos(a*3);
+  const horizontal=n.i%2!==0;
+  return {x:n.x+(horizontal?along:across),z:n.z+(horizontal?across:along),
+    y:.045+.019*Math.abs(Math.sin(10*a)),heading:horizontal?Math.atan2(dz,dx):Math.atan2(dx,dz)};
+}
+function ratsNear(prop){
+  const pack=Array.from({length:8},(_,i)=>prop(rat,0,0,0,'Kanalratte '+i));
+  let lastTile,runs=[];
+  return s=>{
+    const here=drainTile(s.x,s.z);
+    if(here!==lastTile){
+      lastTile=here;
+      runs=[];
+      if(here)for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
+        const n=drainTile(here.x+i*tile,here.z+j*tile);
+        if(!n||!(n.i%2||n.j%2))continue;
+        runs.push({n,d:i*i+j*j,delay:0});
+        if((!n.i&&n.j===-5)||n.id%4===1)runs.push({n,d:i*i+j*j+.1,delay:.48});
+      }
+      runs.sort((a,b)=>a.d-b.d);
+    }
+    for(let i=0;i<pack.length;i++){
+      const mesh=pack[i],run=runs[i];
+      mesh.enabled=!!run;
+      if(!run)continue;
+      const p=ratPosition(run.n,s.time,run.delay);
+      mesh.setLocalPosition(p.x,p.y,p.z);
+      mesh.setLocalEulerAngles(0,p.heading*180/Math.PI,0);
+      const size=run.delay ? .78 : 1;
+      mesh.setLocalScale(size,size,size);
+    }
+  };
+}
+
 export function drainProps(prop){
+  const scurry=ratsNear(prop);
   // One movable lid suffices, since only the ladder being used is open.
   const cover=prop(g=>{
     g.box(0,0,0,2.33,.16,2.06,ink);
@@ -142,6 +300,7 @@ export function drainProps(prop){
     for(const d of [-1,1])g.box(d*.65,0,0,1.14,.14,.19,d===1?0x5dc3ff:0xff5a43);
   },0,3.98,drainStart.z-3.29,'Search lights');
   return s=>{
+    scurry(s);
     const move=s.jail?.transition||s.shaftMove;
     const m=move?.kind==='ladder'?shaftForCode(move.code):shaftNear(s);
     beacon.enabled=Boolean(s.jail?.pursuit||move?.kind==='pursuit');

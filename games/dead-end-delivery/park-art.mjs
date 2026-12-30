@@ -1,5 +1,6 @@
 import {sign} from './city-art.mjs';
 import {terrainHeight} from './island.mjs';
+import {parkGate,parkWalls} from './park-entry.mjs';
 import {rides,trackFor,frameAt,gateFractions,plus,cross,unit,onRide,parkSupports} from './park-rides.mjs';
 
 const ink=0x293453,cream=0xffeed6,gold=0xffbe4e,cherry=0xd93e5e,steel=0x6177a2,navy=0x284261;
@@ -76,13 +77,57 @@ function drawTrack(g,light,id) {
   }
 }
 
+function perimeter(g,light){
+  const {x,z}=parkGate;
+  for(const p of parkWalls){
+    const wide=p.w>p.d,len=wide?p.w:p.d,panels=Math.ceil(len/3.3);
+    function block(u,y,w,h,d,c,mesh=g){
+      mesh.box(p.x+(wide?u:0),y,p.z+(wide?0:u),wide?w:d,h,wide?d:w,c);
+    }
+    block(0,-.06,len,.63,.62,ink);
+    block(0,.57,len,2.41,.49,0x277583);
+    block(0,2.98,len,.27,.66,cream);
+    block(0,2.77,len,.13,.54,gold);
+    for(let j=0;j<panels;j++){
+      const u=-len/2+(j+.5)*len/panels;
+      block(u,1.1,len/panels-.48,1.27,.51,0x318897);
+      for(let k=-2;k<=2;k++)block(u,1.69+k*.14,.17+(2-Math.abs(k))*.28,.14,.54,k?cream:gold);
+    }
+    for(let j=0;j<=panels;j++){
+      const u=(len-.38)*(j/panels-.5);
+      block(u,0,.32,3.33,.59,navy);
+      block(u,3.33,.33,.19,.33,gold,light);
+    }
+  }
+  // A candy-striped pair of pilasters frames the only break in the wall.
+  for(const side of [-1,1]){
+    const post=x+side*2.9;
+    g.box(post,0,z,.8,5.25,.8,cherry);
+    for(let i=0;i<5;i++)g.box(post,.35+i*.68,z,.84,.25,.84,cream);
+    g.box(post,0,z,.94,.4,.96,ink);
+    light.box(post,5.25,z,.47,.48,.47,gold);
+  }
+  g.box(x,3.45,z,6.94,1.76,.77,ink);
+  g.box(x,3.58,z,6.66,1.48,.81,cherry);
+  for(const side of [-1,1]){
+    sign(light,x,3.88,z+side*.42,'LUNAPARK',.176,cream,side);
+    for(let j=-8;j<=8;j++)light.box(x+j*.385,4.9,z+side*.43,.125,.125,.08,gold);
+  }
+  g.box(254.2,1.21,z,3.89,1.23,.73,ink);
+  sign(light,254.2,1.49,z-.39,'KASSE',.135,gold);
+  for(let j=0;j<3;j++){
+    const a=256.36+j*.16;
+    light.box(a,1.41+j*.13,z-.34,.17,.83-j*.26,.18,gold);
+  }
+}
+
 function station(g,light) {
   // The existing two concessions anchor the marquee. Keep the central ticket
   // lane free for the original wheel, delivery stop and pedestrians.
   for(const [x,z,color] of [[250,334,cherry],[271,337,0x218886]]){
     g.box(x,3,z,.23,4.5,.23,navy);
     g.box(x,4.1,z,3.7,1.13,.22,ink);
-    sign(light,x,4.31,z-.13,x===250?'LOOP':'RUSH',.135,cream);
+    sign(light,x,4.31,z-.13,x===250?'POPCORN':'MINZE',.12,cream);
     for(let j=0;j<6;j++)g.box(x+.23+j*.33,6.06+j*.082,z,.34,1.17-j*.16,.12,j%2?gold:color);
     light.box(x,7.49,z,.39,.37,.39,gold);
   }
@@ -164,6 +209,14 @@ export function createLunaPark(pc,app,root,material,lights,Geometry) {
     light.render(pc,app,park,name+' · Licht',lights);
   };
   batch('Festplatz',station);
+  batch('Eingang',perimeter);
+  const shutter=new Geometry();
+  for(let j=0;j<12;j++){
+    shutter.box(parkGate.x+(j-5.5)*.41,0,parkGate.z,.405,parkGate.h,.28,j%2?cream:cherry);
+  }
+  shutter.box(parkGate.x,1.08,parkGate.z,4.9,1.16,.42,ink);
+  sign(shutter,parkGate.x,1.32,parkGate.z-.23,'EINGANG',.134,cream);
+  const gate=shutter.render(pc,app,park,'Einlass',material);
   const lines=rides.map((ride,id)=>{
     batch(ride.name,(g,light)=>drawTrack(g,light,id));
     const cars=[0,1,2].map(index=>{
@@ -179,6 +232,7 @@ export function createLunaPark(pc,app,root,material,lights,Geometry) {
   return (s,visible)=>{
     park.enabled=visible;
     if(!visible)return;
+    gate.enabled=!s.parkPass;
     for(const {cars,rider,track,id} of lines){
       const run=onRide(s)&&s.parkRide.id===id?s.parkRide:null;
       rider.enabled=!run||run.outside;

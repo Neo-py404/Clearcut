@@ -84,6 +84,21 @@ export const jumpLift=s=>s.leap?s.jumpY||0:0;
 export function sightDrop(s){
   return handDrift(s)+jumpLift(s)/(s.film?.scene==='raid'?3.45:s.interior?6:12);
 }
+// Preserve the original street-level sensitivity and zero. Beyond the old
+// shoulder range, move in angles, not directly in the tangent of the angle.
+// Both the renderer and the projectile consume this same calibrated value.
+export const lookLimit=1.68;
+export function sightPitch(input){
+  const direction=Math.sign(input), start=.8;
+  const length=Math.min(lookLimit,Math.abs(input));
+  if(length<=start)return input;
+  const slope=(start*9+direction*.48)/13.89;
+  const angle=Math.atan(slope),span=lookLimit-start;
+  const t=(length-start)/span;
+  const tangent=span*9/13.89/(1+slope*slope);
+  const radians=angle+t*(tangent+t*(Math.PI*87.5/180-angle-tangent));
+  return (direction*Math.tan(radians)*13.89-.48)/9;
+}
 export function aimHeight(s,d,base){
   return base+1.61+jumpLift(s)-((.48+s.aimPitch*9)/13.89+sightDrop(s))*(d-.11);
 }

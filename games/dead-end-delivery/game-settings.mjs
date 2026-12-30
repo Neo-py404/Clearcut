@@ -74,9 +74,9 @@ function skyline(canvas,prefs){
   }
 }
 
-const tabs=[['image','display','Grafik','Graphics'],['audio','listen','Ton','Sound'],['play','controls','Steuerung','Controls']];
+const tabs=[['image','display','Grafik','Graphics'],['audio','listen','Ton','Sound'],['play','controls','Steuerung','Controls'],['history','book','Kapitel','Chapters']];
 
-export function createSettings({prefs,defaults,apply,pause,resume,sound,voice,entered,readout,report,reports,startQuickTest}){
+export function createSettings({chapterMenu,prepareChapter,prefs,defaults,apply,pause,resume,sound,voice,entered,readout,report,reports,startQuickTest}){
   const dialog=byId('quick-settings'),header=byId('quick-heading'),art=byId('quick-skyline');
   const close=byId('quick-close'),strip=byId('quick-tabs'),sheet=byId('quick-sheet');
   const reset=byId('quick-reset'),status=byId('quick-status'),done=byId('quick-done');
@@ -358,11 +358,58 @@ export function createSettings({prefs,defaults,apply,pause,resume,sound,voice,en
     toggle(camera,'touchAssist',t('Feines Zielen mit dem Finger','Precision touch aiming'));
     toggle(camera,'driveAssist',t('Sanfte Touch-Lenkung','Smooth touch steering'));
     selector(camera,'sensitivity',t('Drehen','Turn speed'),[[.65,t('Langsam','Slow')],[1,'Normal'],[1.45,t('Schnell','Fast')]]);
+    selector(camera,'hudScale',t('Spielanzeigen','HUD size'),[[1,t('Kompakt','Compact')],[1.18,t('Gross','Large')],[1.34,'XL']]);
     selector(camera,'size',t('Tasten','Buttons'),[[.88,t('Klein','Small')],[1,'Standard'],[1.16,t('Gross','Large')],[1.3,'XL']]);
     const subtitles=group(t('Untertitel','Subtitles'),true);
     selector(subtitles,'captions',t('Grösse','Size'),[[.87,t('Klein','Small')],[1.02,'Standard'],[1.25,t('Gross','Large')],[1.5,'XL']]);
     selector(subtitles,'background',t('Kontrast','Contrast'),[['soft',t('Dezent','Soft')],['dark',t('Dunkel','Dark')],['solid',t('Schwarz','Black')]]);
     sheet.append(el('p','quick-note',t('Die Stimmen bleiben auf Deutsch. Weitere Optionen unter Handy → Einstellungen.','Voices stay in German. More options in Handy → Einstellungen.')));
+  }
+  function chapterPanel(){
+    const {rows,reason,replay}=chapterMenu();
+    const begin=id=>{
+      const play=prepareChapter(id);
+      if(!play){render();return;}
+      afterClose=null;
+      dialog.close();
+      finish(true);
+      play();
+    };
+    if(reason){
+      const blocked={
+        empty:t('Starte eine Welt, um das erste Kapitel freizuschalten.','Start a world to unlock chapter one.'),
+        damaged:t('Spielstand nicht lesbar. Wähle eine andere Welt oder lade eine Sicherung.','This save could not be read. Choose a different world or load a backup.'),
+        storage:t('Sichere zuerst deinen Spielstand auf dem Handy.','Save your world on your phone first.'),
+        crew:t('Verlasse zuerst den Mehrspielermodus.','Leave multiplayer first.'),
+        wait:t('Sobald das Spiel bereit ist, kannst du ein Kapitel starten.','Chapters are available once the game is ready.')
+      };
+      sheet.append(el('p','chapter-notice',blocked[reason]));
+      return;
+    }
+    if(replay)sheet.append(button('chapter-return',t('Zurück zur Welt','Return to world'),()=>begin('resume'),'back'));
+    const info=el('p','chapter-note',t('Nochmal spielen · Deine Welt bleibt erhalten.','Replay a chapter · Your world stays safe.'));
+    info.prepend(icon('reset'));
+    const deck=el('div','chapter-deck');
+    const cells=['flat','route','bank','escape','gate','call','highway','job','shift'];
+    for(const {id,num,glyph,de,en,open} of rows){
+      const tile=button('chapter-card','',()=>begin(id));
+      tile.dataset.chapter=id;
+      tile.disabled=!open;
+      const name=t(de,en);
+      const selected=replay===id;
+      if(selected)tile.setAttribute('aria-current','true');
+      tile.setAttribute('aria-label',name+' · '+(open?t('Wiederholen','Replay'):t('Noch gesperrt','Locked')));
+      const photo=el('span','chapter-photo');
+      const n=id==='courier'?8:cells.indexOf(id);
+      photo.style.backgroundPosition=(n%3*50)+'% '+(Math.floor(n/3)*50)+'%';
+      photo.append(el('b','chapter-index',num));
+      const caption=el('span','chapter-name',name);
+      caption.prepend(icon(glyph));
+      caption.append(icon(open?(selected?'reset':'next'):'padlock'));
+      tile.append(photo,caption);
+      deck.append(tile);
+    }
+    sheet.append(info,deck);
   }
   function render(){
     sound.previewEnd();
@@ -390,13 +437,16 @@ export function createSettings({prefs,defaults,apply,pause,resume,sound,voice,en
     }
     sheet.dataset.section=current;
     sheet.scrollTop=0;
-    if(current==='audio')audioPanel();
+    reset.hidden=status.hidden=current==='history';
+    if(current==='history')chapterPanel();
+    else if(current==='audio')audioPanel();
     else if(current==='play')controlPanel();
     else imagePanel();
     skyline(art,prefs);
     refresh();
   }
   reset.addEventListener('click',()=>{
+    if(current==='history')return;
     if(current==='image')Object.assign(prefs,{
       rendering:defaults.rendering,rayLight:false,rayDepth:false,surfaceRays:false,adaptive:defaults.adaptive,
       renderScale:displayDefaults.renderScale,viewDistance:0,telemetry:defaults.telemetry,look:defaults.look
@@ -405,7 +455,7 @@ export function createSettings({prefs,defaults,apply,pause,resume,sound,voice,en
       // A volume reset must never opt a muted player into sound.
       sound.previewEnd();
       Object.assign(prefs,mixDefaults,{voiceVolume:defaults.voiceVolume,masterMix:displayDefaults.masterMix});
-    }else for(const k of ['lefty','radar','sensitivity','touchAssist','driveAssist','size','captions','background','captionLanguage','liveNews'])prefs[k]=defaults[k];
+    }else for(const k of ['lefty','radar','sensitivity','touchAssist','driveAssist','hudScale','size','captions','background','captionLanguage','liveNews'])prefs[k]=defaults[k];
     if(current==='play'&&controls.has('autoFocus'))prefs.autoFocus=defaults.autoFocus;
     storage=apply(current==='audio'?'masterMix':'reset')!==false;
     skyline(art,prefs);refresh();
@@ -418,11 +468,12 @@ export function createSettings({prefs,defaults,apply,pause,resume,sound,voice,en
     }
     origin=trigger;
     afterClose=after;
-    current='image';
+    current=entered()&&chapterMenu().replay?'history':'image';
     if(entered())pause();
     render();
     dialog.showModal();
-    strip.firstElementChild.focus({preventScroll:true});
+    sheet.scrollTop=0;
+    strip.querySelector('[aria-pressed=true]').focus({preventScroll:true});
   }
   titleButton.addEventListener('click',()=>open(titleButton));
   hudButton.addEventListener('click',()=>open(hudButton));
@@ -438,7 +489,7 @@ export function createSettings({prefs,defaults,apply,pause,resume,sound,voice,en
       }
     }
   },{passive:false});
-  function finish(){
+  function finish(changing=false){
     if(dialog.open||!origin)return;
     sound.previewEnd();
     byId('start-sound').checked=prefs.sound;
@@ -447,7 +498,7 @@ export function createSettings({prefs,defaults,apply,pause,resume,sound,voice,en
     sheet.replaceChildren();
     strip.replaceChildren();
     summary=detail=soundHint=null;
-    if(entered())resume();
+    if(changing!==true&&entered())resume();
     origin.focus({preventScroll:true});
     origin=null;
     afterClose?.();

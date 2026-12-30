@@ -36,7 +36,7 @@ export function restoreEmergency(s,raw){
 export function needRescue(s){
   // Never interrupt a checkpoint, tutorial or custody sequence. The caller
   // retries as soon as it becomes safe. Zero HP belongs to the defeat timer.
-  return s.rating==='brutal' && s.health>0 && s.health<10 && !s.defeat && !s.plunge &&
+  return s.rating==='brutal' && s.health>0 && s.health<10 && !(s.wreckSurvivor&&s.health===1) && !(s.inCar&&s.parked?.burnUntil) && !s.defeat && !s.plunge &&
     !s.jail && !s.arrest && !s.detained && !s.streetDuelCall && !s.police?.surrender &&
     !s.onTrain && !s.busRide && !s.ferry && !s.crossing && !s.swing && !s.downhill &&
     !s.construction?.operating && !s.shaftMove && !s.storyClip && !s.film.talking && !(s.altitude>2) &&

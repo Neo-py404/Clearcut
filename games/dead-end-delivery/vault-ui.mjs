@@ -87,7 +87,7 @@ export function createVaultUI({state:s,done,save,refresh,speak,stopVoice,voiceLe
     }
     const tobi=garage&&f.reply?.startsWith('Handy');
     if(greeting||f.reply){
-      caller?.play();
+      caller?.play(f.reply||answer.textContent);
       const playback=speak?.(f.reply||answer.textContent,ward?'Vera':packing||garage?tobi?'Tobi':'Kira':'Juri',
         ward?'landlord':packing||garage?tobi?'tobi-garage':'kira-garage':'banker');
       if(f.answerUntil)waitForDigits(playback,f.answerUntil,v=>{f.answerUntil=v;},()=>f.answerUntil);

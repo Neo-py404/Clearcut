@@ -237,6 +237,7 @@ export function parkSurface(x,z){
 }
 
 export function cityRoadWidth(cx, cz, horizontal) {
+  if(horizontal&&cz===0&&cx===-5)return 11.8;
   if(cx<=-8){
     if(horizontal ? cz===-1||cz===3 : cx===-12)return 0;
     return lichtBlock(cx,cz)&&lichtBlock(cx-(horizontal?0:1),cz-(horizontal?1:0)) ? 12 : 0;
@@ -260,6 +261,7 @@ export function cityRoadWidth(cx, cz, horizontal) {
 }
 
 export function isRoad(x, z) {
+  if(x>=-480&&x<=-270&&Math.abs(z)<5.98)return true;
   if(x< -475 && z<420) {
     const type=lichtSurface(x,z);
     if(type!=='sea')return type==='street'||type==='bridge';
@@ -594,8 +596,9 @@ export function buildingFor(id) {
   return buildingsFor(Number(parsed[1]), Number(parsed[2])).find(building => building.id === id) ?? null;
 }
 
+import {parkEntrance} from './park-entry.mjs';
 export const cityAttractions = [
-  {id:'fair',kind:'fair',name:'Lunapark am See',x:260,z:331},
+  {id:'fair',kind:'fair',name:'Lunapark am See · Eingang',...parkEntrance},
   ...Object.entries(publicOffices).map(([id,site])=>({id,...site,...buildingFor(id).door}))
 ];
 
@@ -727,7 +730,7 @@ export function propsFor(cx, cz) {
     else add('fence', left ? 392 : 448, -310, [44, 0.26, 2.95]);
   }
   if (cx === -5 && cz < 6) {
-    for (let i = 4; i < BLOCK; i += 8) add('quayPost', -269.5, cz * BLOCK + i, [0.65, 0.65, 1.09]);
+    for (let i = 4; i < BLOCK; i += 8) if(Math.abs(cz*BLOCK+i)>6.2)add('quayPost', -269.5, cz * BLOCK + i, [0.65, 0.65, 1.09]);
   }
   for (const b of buildings) {
     if (b.roof === 'gable' || (!b.tower && !b.landmark && b.palette % 3 && !APARTMENT_IDS.includes(b.id))) continue;
@@ -943,7 +946,12 @@ export function interiorFor(id) {
     // Leave the central aisle and the nearest pair of seats open. A single
     // set of reservations drives the audience and the player's seat picker.
     for(const index of [1,9,14,19,28,32,37,45])room.seats[index].reserved=true;
-    for(const chair of room.seats)Object.assign(chair,{auditorium:true,heading:Math.atan2(-chair.x,back-chair.z)});
+    room.seats.forEach((chair,i)=>{
+      // Front row A, numbered from left to right when looking at the screen.
+      const row='DCBA'[Math.floor(i/12)], place=i%12;
+      Object.assign(chair,{auditorium:true,number:row+(place<6?7+place:12-place),
+        heading:Math.atan2(-chair.x,back-chair.z)});
+    });
     room.spawn.z=room.exit.z+2.20;
   }
   rooms.set(id, room);

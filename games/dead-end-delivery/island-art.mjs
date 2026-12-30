@@ -416,7 +416,8 @@ function drawRail(g, i) {
     deck(edge-.15,edge+.15,-.1,cream);
     deck(side * .94-.09,side * .94+.09,0,0xd9e3d7);
     // A riveted lattice and handrail on exposed spans over the quays.
-    if (p.x < -260 || (p.y-groundLevel(p.x,p.z)>10 && p.z>480)) {
+    if ((p.x < -260 || (p.y-groundLevel(p.x,p.z)>10 && p.z>480)) &&
+      !trainStops.some(stop=>Math.abs(stop.track.s-p.s)<14)) {
       const at = (t,h)=>{
         const u=a(edge,h),v=b(edge,h);
         return u.map((n,j)=>n+(v[j]-n)*t);
@@ -444,15 +445,39 @@ function station(g, stop) {
   const deck = track.y + .52;
   const pad = (h, w, d, height, c) => g.box(u,h,v,east ? d : w,height,east ? w : d,c);
   pad(deck-.66,22,3.6,.66,cream);
-  pad(deck+3.2,18,4,.27,teal);
-  pad(deck+3.46,18.2,4.3,.15,gold);
+  // Leave a sightline through the middle bay for the platform camera.
+  const edge=east?sx:sz;
+  const detail=(along,across,h,w,d,height,color)=>g.box(u+(east?across:along),deck+h,
+    v+(east?along:across),east?d:w,height,east?w:d,color);
+  detail(0,-edge*1.48,.005,21.9,.24,.035,gold);
+  detail(0,-edge*1.71,.005,21.9,.09,.04,ink);
+  const label=stop.title.toUpperCase().replaceAll('Ü','UE').replaceAll('Ö','OE');
+  const glyphs=east?{quad:(a,b,c,d,color)=>g.quad(...[a,b,c,d].map(([x,y,z])=>[u-z,y,v+x]),color)}:g;
   for (const side of [-1,1]) {
-    const a = u + (east ? 0 : side * 7), b = v + (east ? side * 7 : 0);
-    g.box(a,deck,b,.27,3.23,.27,ink);
+    const run=side*7.38;
+    detail(run,0,3.2,6.8,3.92,.22,teal);
+    detail(run,0,3.42,7,4,.11,gold);
+    detail(run,-edge,3.11,5.1,.18,.09,0xfff1bf);
+    for(const end of [-1,1])detail(run+end*2.8,edge*.93,0,.21,.21,3.25,ink);
+    detail(run,edge*1.13,1.7,5.7,.13,.91,ink);
+    detail(run,edge*1.13,1.68,5.76,.16,.075,gold);
+    const face=east?edge:-edge;
+    sign(glyphs,(east?0:u)+run,deck+1.9,(east?0:v)-face*1.05,label,.103,cream,face);
+    detail(run,edge*.65,.41,4.1,.63,.15,teal);
+    for(const end of [-1,1])detail(run+end*1.41,edge*.65,0,.14,.52,.41,ink);
   }
-  if (Math.hypot(x-u,z-v)>8) {
-    g.box((x+u)/2,deck-.5,(z+v)/2,Math.abs(x-u)+1,.5,2.78,cream);
-    for (const s of [-1,1]) g.box((x+u)/2,deck+.85,(z+v)/2+s*1.26,Math.abs(x-u),.16,.14,gold);
+  const span=Math.hypot(x-u,z-v);
+  if(span>1.9){
+    detail(0,edge*span/2,-.5,2.78,span+1,.5,cream);
+    for(const s of [-1,1]){
+      detail(s*1.26,edge*(span+1.63)/2,.85,.14,span-1.63,.16,gold);
+      for(let d=1.78;d<span;d+=3)detail(s*1.26,edge*d,0,.12,.12,.88,teal);
+    }
+  }
+  // The quay entrance turns onto the pavement to clear the bridge lane.
+  if(stop.id==='rail-harbour'){
+    g.box(x,deck-.5,(z+v)*.5,2.78,.5,Math.abs(z-v)+1.05,cream);
+    g.box(x+1.3,deck+.79,(z+v)*.5,.12,.16,Math.abs(z-v)+.73,gold);
   }
   // Glass lift enclosure with an inset, accessible ground-level ticket pad.
   const lift = liftFor(stop), dx = lift.x-x, dz = lift.z-z;
@@ -573,6 +598,11 @@ export function islandChunk(Geometry,x,z,construction,rich=false) {
         const depth=p.y<=SEA_LEVEL?waterDepth(p.x,p.z):0;
         g.box(p.x,p.y-depth-1,p.z,p.w,p.h+depth+1,p.d,0x9f877e,.54);
         g.box(p.x,p.y+p.h-.65,p.z,2.76,.58,2.76,cream);
+        if(p.beam){
+          const alongX=p.beam==='x',x=p.x-(alongX?8:0),z=p.z-(alongX?0:8);
+          g.box(x,p.h-.98,z,alongX?17.9:1.32,.98,alongX?1.32:17.9,teal);
+          g.box(x,p.h-1.04,z,alongX?17.92:1.36,.13,alongX?1.36:17.92,gold);
+        }
         if(depth>1){
           g.box(p.x,p.y-depth-.58,p.z,2.37,1.57,2.37,0x324e5c);
           g.box(p.x,p.y-.77,p.z,1.74,1.05,1.74,0x335e67);
@@ -648,7 +678,11 @@ export function carriage(Geometry, cab, open=false) {
   }
   for (const s of [-1,1]) {
     const x = s*1.47;
-    g.box(x,.54,0,.1,.86,8.52,teal);
+    // Both waist rails must break at the sliding door.
+    for(const end of [-1,1]){
+      g.box(x,.54,end*2.42,.1,.86,3.68,teal);
+      g.box(x,1.24,end*2.42,.11,.24,3.68,gold);
+    }
     for (const side of [-1,1]) {
       g.box(s*1.04,.56,side*2.53,.69,.4,2.35,rust);
       g.box(s*1.33,.93,side*2.53,.14,.48,2.35,rust);
@@ -657,13 +691,13 @@ export function carriage(Geometry, cab, open=false) {
     if(!open)g.box(s*.65,3.01,0,.14,.05,7.86,0xffe3a2);
     g.box(0,.02,s*2.9,2.14,.35,1.92,ink);
     g.box(0,.35,s*4.45,1.02,.23,.59,ink);
-    g.box(x,1.24,0,.11,.24,8.53,gold);
-    g.box(x,2.83,0,.14,.24,8.5,rust);
+    if(open)for(const end of [-1,1])g.box(x,2.83,end*2.86,.14,.24,2.78,rust);
+    else g.box(x,2.83,0,.14,.24,8.5,rust);
     for (let i=-3;i<=3;i++) {
       const z = i*1.2;
       if (i !== 0) {
         if (!cab) g.box(x,1.46,z,.06,1.46,1.18,0x35495d,.49);
-        g.box(x,2.59,z,.08,.24,1.12,0x668499);
+        if(!open||Math.abs(i)>1)g.box(x,2.59,z,.08,.24,1.12,0x668499);
         g.box(x,1.43,z+.58,.14,1.45,.12,cream);
       } else if(!open) {
         g.box(x, .56,z,.15,2.44,1.29,rust);

@@ -63,18 +63,18 @@ export function groundControl(s,spec,turn,slide,traction,dt) {
   const gain=loss>0 ? 4.4+wet*1.6 : 2.5*traction/(1+.29*wet);
   s.drift=approach(s.drift||0,loss,dt*gain);
   const counter=(s.slip||0)*turn<0;
-  const slew=counter?8.2:turn ? 6.1-Math.min(2.55,speed*.085) : 8.4;
+  const slew=counter?9.1:turn ? 6.75-Math.min(2.68,speed*.089) : 9.2;
   s.steering=approach(s.steering||0,turn,dt*slew);
-  const lock=1-Math.min(.56,speed*.019);
+  const lock=1-Math.min(.55,speed*.0185);
   const direction=clamp(s.speed/2.2,-1,1);
-  const yaw=s.steering*direction*spec.steering*lock*(1+.62*s.drift)*(s.towId?.75:1);
+  const yaw=s.steering*direction*spec.steering*lock*(1+.67*s.drift)*(s.towId?.75:1);
   if (s.rideLift>0) return 0;
   const lateral=yaw*clamp((speed-4)*.003,0,.08)*(s.braking?1.6:1)*(1-.13*grip)/traction**2;
-  const slip=clamp(lateral + s.drift*yaw*(.34+.095*wet),-.78-.12*wet,.78+.12*wet);
+  const slip=clamp(lateral + s.drift*yaw*(.365+.12*wet),-.81-.14*wet,.81+.14*wet);
   // Grip can diminish as the chassis rotates, but the slide cannot lead
   // the turn. Otherwise a fresh handbrake tap initially steers backwards.
   const growing=!counter && Math.abs(slip)>Math.abs(s.slip||0);
-  const adjust=growing ? Math.abs(yaw)*(.86+.12*wet*s.drift) : (counter ? 2.75 : 1.61)*traction;
+  const adjust=growing ? Math.abs(yaw)*(.86+.12*wet*s.drift) : (counter ? 3.20 : 1.58)*traction;
   s.slip=approach(s.slip||0,slip,dt*adjust);
   s.slideDistance=s.drift>.15 && Math.abs(s.slip)>.21 ? (s.slideDistance||0)+speed*dt : 0;
   return yaw;

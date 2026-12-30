@@ -1,5 +1,6 @@
 import {castFor,lineKey,lineText,bankIntro,bankEnd,numberWords} from './voice-cast.mjs';
 import {packs,cues} from './voice-index.mjs';
+import {portraitFps,quietLines} from './call-motion.mjs';
 import {reading} from './speech-text.mjs';
 import {masterLevel} from './preferences.mjs';
 
@@ -199,8 +200,18 @@ export function createGameVoice(host=globalThis){
     const [bank,at,duration]=job.plan[index];
     const a=media??=new host.Audio();
     job.media=true;
+    // Native media exposes the seek clock but not the decoded samples.
+    // Use the same measured envelopes as silent calls. Keep the face at
+    // rest during seeks and throughout a failed backend's quiet retry.
+    const track=quietLines[lineKey(castFor(job.speaker,job.person),job.text)];
     let start=at/1000,end=(at+duration)/1000;
     let positioned=false,loaded=false,retries=0;
+    job.mouth=()=>{
+      if(!positioned||a.muted||a.seeking||a.paused)return 0;
+      if(!track)return null;
+      const frame=Math.floor(Math.max(0,a.currentTime-start)*portraitFps);
+      return {open:parseInt(track[frame]||'0',16)/15,bright:0};
+    };
     const active=()=>job===current&&job.index===index&&media===a;
     const failed=()=>{
       if(!active())return;
@@ -321,22 +332,36 @@ export function createGameVoice(host=globalThis){
       }
     });
   }
-  function level(){
-    if(held||!current?.parts)return 0;
+  // Sample the scheduled source, before the volume fader. An upcoming
+  // consonant narrows the jaw even when the waveform is still quite loud.
+  function articulation(name){
+    if(!enabled||!volume)return null;
+    if(held||!current)return 0;
+    if(name&&current.speaker.split(' ')[0]!==name.split(' ')[0])return 0;
+    if(current.media)return current.mouth();
+    if(!current.parts)return current.system?null:0;
     const now=context.currentTime;
     for(const p of current.parts){
       const t=(now-p.at)*current.tempo;
       if(t<0||t>=p.duration)continue;
       const data=p.buffer.getChannelData(0);
       const i=Math.floor((p.offset+t)*p.buffer.sampleRate);
-      const end=Math.min(data.length,i+Math.floor(p.buffer.sampleRate*.03));
-      let sum=0;
-      for(let k=i;k<end;k+=6)sum+=data[k]*data[k];
-      return Math.min(1,6*Math.sqrt(sum*6/Math.max(1,end-i)));
+      const end=Math.min(data.length,i+Math.floor(p.buffer.sampleRate*Math.min(.042,p.duration-t)));
+      let sum=0,changes=0;
+      const stride=Math.max(1,Math.floor(p.buffer.sampleRate/12000));
+      for(let k=i;k<end;k+=stride){
+        sum+=data[k]*data[k];
+        if(k>i&&data[k]*data[k-stride]<0)changes++;
+      }
+      const count=Math.max(1,(end-i)/stride);
+      const bright=Math.min(1,changes/count*4);
+      const open=Math.min(1,Math.max(0,7*Math.sqrt(sum/count)-.04))*(1-.44*bright);
+      return {open,bright};
     }
     return 0;
   }
-  return {available,recorded:web||native,speak,enable,configure,stop,wake,warm,level,hold,
+  function level(){return articulation()?.open||0;}
+  return {available,recorded:web||native,speak,enable,configure,stop,wake,warm,level,articulation,hold,
     phoneLevel:()=>current?.owner==='phone'&&current.plan&&context?level():null,
     get owner(){return current?.owner;},get person(){return current?.person;},get speaking(){return !!current;}};
 }

@@ -1,4 +1,5 @@
 import {shopPrice,savingLabel,shopDiscount} from './social-credit.mjs';
+import {sampled,taste} from './park-entry.mjs';
 
 // The same directory entry drives the shop sign, the room and its counter.
 export const highStreet = {
@@ -171,6 +172,7 @@ export function serveShop(s, room, action, { door, outfit, clothes } = {}) {
     progress.laundry = { top:s.outfit.top, ready:s.time + 35 };
     s.money -= price;
     s.outfit.top = 0;
+    delete s.outfit.set;
     return tell(s,'Die Reinigung dauert 35 Sekunden aktiver Spielzeit.','handover');
   }
   if (shop.service === 'bike' && kind === 'bike') {
@@ -187,6 +189,12 @@ export function serveShop(s, room, action, { door, outfit, clothes } = {}) {
     const index = Number(value);
     if (!item || !item.options.includes(index) || !clothes?.(item.key,index)) return '';
     return tell(s,outfit[item.key][index]+' angezogen.');
+  }
+  if(kind==='sample'){
+    const product=products[shop.service]?.find(([id])=>id===value);
+    const stats=Object.hasOwn(effects,value)&&effects[value];
+    if(!product||!stats||!stats.food&&!stats.drink)return '';
+    return taste(s,product[1],stats.food?'food':'drink');
   }
   const item = products[shop.service]?.find(([id]) => id === kind);
   if (!item || productStatus(s,kind)) return '';
@@ -230,6 +238,8 @@ export function renderHighStreet(t, context) {
     const buy = button('Kaufen · $'+price,()=>order(id));
     buy.disabled = !!unavailable || s.money < price;
     body.append(line(title,(unavailable || effect)+savingLabel(base,price),buy));
+    if((effects[id]?.food||effects[id]?.drink)&&!sampled(s,title))
+      body.append(button(title+' gratis probieren',()=>order('sample:'+id)));
   }
   const style = styles[shop.service];
   if (style) {

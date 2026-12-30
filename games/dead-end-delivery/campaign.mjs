@@ -143,7 +143,7 @@ export const scenes = {
   home: ['04', 'Funkstille', 'Tobi · Nachricht', 'Kira bringt deinen Umschlag nach Hause. Hol ihn in Wohnung 101 an der Marktgasse 17.'],
   inver: ['04', 'Raus aus Westkai', 'Tobi · Funk', 'Deine Adresse ist aufgeflogen. Nimm den Wagen und fahr über die A7 nach Inver!'],
   landing: ['04', 'Fester Boden', 'Tobi · Funk', 'Die Küstenstrasse bleibt dicht. Vergiss die Werft. Kira hat dir Stellen hier in Westkai rausgesucht. Schau in Wohnung 101 nach.'],
-  profession: ['04', 'Der erste Auftrag', 'Milo', 'So kann es nicht weitergehen. Ich brauche Arbeit. Was will ich morgen machen?'],
+  profession: ['05', 'Der erste Auftrag', 'Milo', 'So kann es nicht weitergehen. Ich brauche Arbeit. Was will ich morgen machen?'],
   dealer: ['05', 'Unter den Gleisen', 'Nela · Nachricht', 'Unter der Bahnbrücke am Hafen, mittlerer Stand mit violettem Dach. Bring Bargeld mit und lass genug für die Miete übrig.'],
   pay: ['05', 'Der erste Schlüssel', 'Nela · Nachtmarkt', 'Überweis die 180 am Küchentisch. Wenn es nicht reicht, hat Sofia noch eine Schicht für dich.'],
   end: ['05', 'Der Schlüssel bleibt', 'Vera · Hausverwaltung', 'Die 180 sind da. Du kannst bleiben. Nächsten Monat bitte pünktlich.']

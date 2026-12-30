@@ -1,4 +1,4 @@
-import {metroStops,metroLine,metroLines,metroFloor,metroTiming} from './metro.mjs';
+import {metroStops,metroLine,metroLines,metroFloor,metroTiming,metroArrival} from './metro.mjs';
 import {sign} from './city-art.mjs';
 import {terrainHeight} from './island.mjs';
 
@@ -202,6 +202,13 @@ function concourse(g,p,color){
   sign(g,0,4.023,4.654,label(p.label),.111,ice);
   p.lines.forEach((id,i)=>lineBadge(g,i?-3.74:3.74,4.31,4.643,id,-1,.089));
   g.box(0,3.54,5.01,25,.14,.22,ice);
+  // The empty bed and tunnel stay fixed as the entrance train brakes.
+  g.box(0,0,12.79,25,8,.18,night);
+  g.box(0,1.22,12.62,25,.06,.11,steel);
+  g.box(0,2.2,12.62,25,.06,.11,ocean);
+  g.floor(0,.011,8,25,5.72,night);
+  for(let j=-13;j<=13;j++)g.floor(j*.92,.012,8,.21,3.55,shade);
+  for(const z of [6.66,9.34])g.floor(0,.014,z,25,.128,steel);
 }
 
 function carriage(g,color){
@@ -215,9 +222,6 @@ function carriage(g,color){
     if(n>0){
       g.box(0,.052,z,24.85,.93,.18,ocean);
       g.box(0,2.58,z,24.85,.79,.18,shade);
-      g.box(0,0,12.79,25,8,.18,night);
-      g.box(0,1.22,12.62,25,.06,.11,steel);
-      g.box(0,2.2,12.62,25,.06,.11,ocean);
       g.box(0,2.611,z-.14,4.83,.61,.16,black);
     }
     for(let index=-4;index<=4;index++){
@@ -322,15 +326,17 @@ export function metroPlatform(pc,app,root,Geometry,material,room){
   const g=new Geometry(),color=metroLine(room.stop).color;
   stairs(g,color,room.stop);
   concourse(g,room.stop,color);
-  carriage(g,color);
   const node=g.render(pc,app,root,room.name,material);
+  const shell=new Geometry();
+  carriage(shell,color);
+  const train=shell.render(pc,app,node,'Metro',material);
   const doors=[-1,1].map(side=>{
     const leaf=new Geometry();
     leaf.box(0,.06,5.61,1.66,2.86,.113,steel);
     leaf.box(0,.78,5.61,1.66,.33,.16,color);
     leaf.box(0,1.3,5.61,1.34,1.24,.15,shade);
     leaf.box(side*.723,.12,5.61,.09,2.75,.18,gold);
-    return leaf.render(pc,app,node,'Schiebetür',material);
+    return leaf.render(pc,app,train,'Schiebetür',material);
   });
   const streak=new Geometry();
   for(let i=-4;i<=4;i++){
@@ -353,15 +359,17 @@ export function metroPlatform(pc,app,root,Geometry,material,room){
   const cane=caneArt.render(pc,app,node,'Fietes Stock',material);
   let stopBoard,shownStop,shownLine;
   return {node,update:s=>{
-    const timing=metroTiming(s);
+    const timing=metroTiming(s),arrival=metroArrival(s);
+    train.setLocalPosition(arrival?.x||0,0,0);
     const next=timing?.next||room.stop,line=timing?.service;
     if(next!==shownStop||line!==shownLine){
       stopBoard?.destroy();
-      stopBoard=nextStopBoard(Geometry,next,line).render(pc,app,node,'Haltestelle',material);
+      stopBoard=nextStopBoard(Geometry,next,line).render(pc,app,train,'Haltestelle',material);
       shownStop=next;
       shownLine=line;
     }
-    for(const [i,door] of doors.entries())door.setLocalPosition((i*2-1)*(2.56-1.73*(timing?.doors||0)),0,0);
+    const closed=timing?.doors||arrival?.doors||0;
+    for(const [i,door] of doors.entries())door.setLocalPosition((i*2-1)*(2.56-1.73*closed),0,0);
     const t=timing?.ratio||0;
     const track=(t*t*(3-2*t)*(s.metro?.ride?.duration||0)*9)%5.58;
     tunnel.setLocalPosition(-track,0,0);

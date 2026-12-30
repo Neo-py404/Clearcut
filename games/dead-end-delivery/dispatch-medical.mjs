@@ -1,4 +1,5 @@
 import { injureHero } from './injuries.mjs';
+import { outfitSet, streetOutfit } from './cast-art.mjs';
 import { detailedImpact, detachPiece, validLosses } from './impact.mjs';
 import { distance, groundFits } from './habitat.mjs';
 import { recordDispatch } from './story-player.mjs';
@@ -38,9 +39,12 @@ export function requestAid(s, actor, cause) {
     // contract flag again (the mission may already be on its next step).
     injuredAt: s.time, patient: { id, name, variant, kind, role:actor.role, look:actor.tycoon?'host':actor.look },
     heading:actor.heading || 0, height:actor.y, cause, destination: incidentPoint(actor) };
+  if (s.rating==='brutal' && (kind==='person'||kind==='worker') &&
+      !actor.unhoused && !actor.crew && !actor.contractKind && !actor.stall && !actor.tycoon &&
+      s.police?.disguise?.id!==id) entry.outfitId=streetOutfit(actor)?.id;
   Object.assign(actor, { pose: 'down', emotion: 'neutral', talkUntil: 0, fleeUntil: 0 });
-  if(id==='patrol-officer'){
-    s.police.officer=null;
+  if(id==='patrol-officer'||id==='patrol-partner'){
+    if(s.police.officer===actor)s.police.officer=null;
     s.police.driver=false;
     s.police.speed=0;
     entry.radioAt=s.time+1.1;
@@ -64,6 +68,7 @@ export function savePatients(s){
     saved.push({id,x,z,unit,interior,heading,height,cause,patient,injuredAt,wound,fatal,previousX,previousZ,callAt,reliefAt,
       radioAt,losses:validLosses(e.losses),helped:e.helped===true,called:e.called===true,
       ...(e.settled?{settled:true}:{}),
+      ...(e.outfitId?{outfitId:e.outfitId,taken:e.taken===true}:{}),
       ...(e.impactAt!=null?{impactAt:e.impactAt,impactSide:e.impactSide}:{}),
       discharge:e.transported?(e.hospitalAt?e.until:s.time+30):undefined});
   }
@@ -78,7 +83,7 @@ export function loadPatients(raw,now){
     const p=e.patient;
     if(p.kind==='child'||p.kind==='medic'||e.id==='hero')continue;
     const patient={id:e.id,name:safeLabel(p.name),role:safeLabel(p.role),
-      kind:safeLabel(p.kind,24)||'person',variant:Number.isInteger(p.variant)?Math.min(256,Math.max(0,p.variant)):0,
+      kind:safeLabel(p.kind,24)||'person',variant:Number.isInteger(p.variant)?Math.min(996,Math.max(0,p.variant)):0,
       look:safeLabel(p.look,32)};
     const time=v=>Number.isFinite(v)?Math.min(v,now+130):undefined;
     const discharge=time(e.discharge);
@@ -91,6 +96,10 @@ export function loadPatients(raw,now){
       losses:validLosses(e.losses),settled:e.settled===true,
       previousX:validCoord(e.previousX)?e.previousX:undefined,previousZ:validCoord(e.previousZ)?e.previousZ:undefined,
       radioAt:time(e.radioAt),reliefAt:time(e.reliefAt),callAt:time(e.callAt),helped:e.helped===true,called:e.called===true};
+    if ((patient.kind==='person'||patient.kind==='worker') && outfitSet(e.outfitId)) {
+      entry.outfitId=e.outfitId;
+      entry.taken=entry.fatal&&e.taken===true;
+    }
     if(entry.fatal&&!entry.interior&&Number.isFinite(e.impactAt)&&e.impactAt>=entry.injuredAt&&e.impactAt<=now){
       entry.impactAt=entry.lastImpact=e.impactAt;
       entry.impactSide=e.impactSide<0?-1:1;
@@ -169,7 +178,7 @@ export function showPatients(s,people){
       injury:graphic?e.wound:undefined,losses:graphic?e.losses||0:0,
       impactAge:impact?(s.stillCuts?1:s.time-e.impactAt):undefined,
       impactSide:impact?e.impactSide:undefined,
-      fatal:!!e.fatal,injuryCrawl:e.crawling,requesting:e.radioAt!=null&&!e.fatal&&s.time-e.radioAt<4,
+      fatal:!!e.fatal,noJacket:e.taken===true,injuryCrawl:e.crawling,requesting:e.radioAt!=null&&!e.fatal&&s.time-e.radioAt<4,
       x:e.x,z:e.z,heading:e.heading,injuredAt:e.injuredAt-(e.settled?.82:0),interior:e.interior,unit:e.unit,
       y:e.height??(e.interior?.04:terrainHeight(e.x,e.z)+.08)};
     if(carried)Object.assign(figure,{x:s.x+Math.sin(s.heading)*.22,z:s.z+Math.cos(s.heading)*.22,
@@ -299,7 +308,7 @@ export function blastPatients(s,people){
     const {kind,x,z,radius,at}=event;
     if(s.time-at>2 || !(radius>0&&radius<=12))continue;
     const near=distance(s,event);
-    if(kind==='vehicle'&&near<radius&&!s.onRoof&&!(s.altitude>3)){
+    if(kind==='vehicle'&&!(s.blastGrace>at)&&!event.occupied&&near<radius&&!s.onRoof&&!(s.altitude>3)){
       s.health=Math.max(0,s.health-Math.ceil((radius-near)*(s.inCar?4:9)));
       injureHero(s,s.inCar?'arm':'leg',Math.ceil(12+(radius-near)*2));
       s.rideImpact={at:s.time,force:.97,side:Math.sign(x-s.x)};
@@ -475,7 +484,7 @@ function transport(s, entry, dt, traffic) {
     const x = medic.x + Math.cos(medic.heading) * 0.63, z = medic.z - Math.sin(medic.heading) * 0.63;
     const graphic = s.rating==='brutal' && s.graphicHits!==false;
     const raise = v.air ? Math.min(1,(s.time-v.started)/.48) : 0;
-    s.responders.push({ ...patient, x, z, id: v.id + '-patient', heading: medic.heading,
+    s.responders.push({ ...patient, x, z, id: v.id + '-patient', heading: medic.heading, noJacket:entry.taken===true,
       y: v.air ? medic.y + .18 + .57 * raise : terrainHeight(x, z) + 0.85, airlift: !!v.air,
       injury: graphic ? entry.wound : undefined, losses: graphic ? entry.losses || 0 : 0,
       visible: true, responder: true, stretcher: true, pose: 'patient', emotion: 'neutral' });
@@ -492,18 +501,19 @@ function callBackup(s,e){
     s.events.push({type:'subtitle',speaker:'Streifenfunk',text});
     if(s.stars)s.police.noMoreQuestions=true;
   }
-  if(s.time<e.reliefAt||s.down['patrol-officer']!==e)return;
+  const original=e.patient.id;
+  if(s.time<e.reliefAt||s.down[original]!==e)return;
   // Transfer the same actor to the medical team. Preserve the original
   // investigation, but the unoccupied car cannot drive or see the player.
   const v=s.police;
-  if(v.active&&!v.officer&&v.driver===false){
+  if(v.active&&!v.officer&&!v.paired&&v.driver===false){
     e.car={id:'empty-patrol-'+e.injuredAt,rideType:'police',x:v.x,z:v.z,heading:v.heading,
       solid:true,visible:true,lights:true,door:.82,driver:false,damage:v.damage||0,speed:0};
     Object.assign(v,{active:false,officer:null,driver:true,phase:'idle',speed:0,damage:0,route:null,contact:0});
   }
-  const id='relieved-'+e.injuredAt;
+  const id='relieved-'+original+'-'+e.injuredAt;
   e.patient.id=id;
-  delete s.down['patrol-officer'];
+  delete s.down[original];
   s.down[id]=e;
   delete e.radioAt;
   delete e.reliefAt;

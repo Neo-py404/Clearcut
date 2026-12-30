@@ -1,3 +1,4 @@
+import {bridgeDeck,deckY} from './harbor-span.mjs';
 // Westkai's city is still addressed in 60 m blocks. Outside the quays the
 // physical surface, map, railway and road navigation all use world metres.
 import {onSand,beachHeight,surfBays} from './strand.mjs';
@@ -160,7 +161,11 @@ const route = [[91,411],[100,411],[115,415],[120,430],[120,470],[125,500],
   [183,540],[260,532],[359,550],[447,511],[500,441],[501,350],[530,243],[512,158],
   [542,43],[529,-75],[544,-182],[510,-284],[501,-411],[456,-466],[366,-478],
   [250,-459],[119,-483],[10,-461],[-90,-478],[-209,-467],[-285,-430],[-304,-326],
-  [-291,-170],[-309,2],[-326,153],[-330,292],[-311,357],[-233,411],[-118,411],[12,411]];
+  // The return viaduct follows the streets above Westkai and the city.
+  // Straight approach sections keep carriage floors parallel to the bays.
+  [-291,-170],[-309,2],[-306,33],[-290,54],[-270,60],[-220,60],[-155,60],
+  [-90,60],[-53,60],[-33,60],[-15,60],[-4,64],[0,75],[0,100],[0,162],
+  [0,212],[0,286],[0,363],[0,392],[5,406],[19,411],[48,411]];
 export const railLine = spline(route, true, 6);
 let length = 0;
 for (let i = 0; i < railLine.length; i++) {
@@ -185,7 +190,10 @@ export const trainStops = [
   ['forest', 'Tannenwald', 11, 506, 350],
   ['copper', 'Kupfertal', 14, 547, 43],
   ['terminal', 'Flughafen Süd', 22, 119, -478],
-  ['harbour', 'Westkai', 29, -265, 2]
+  ['harbour', 'Westkai', 29, -265, 5.7],
+  ['quay', 'Kaiquartier', 34, -155, 68.5],
+  ['city', 'Innenstadt', 37, -33, 51.5],
+  ['north', 'Nordhang', 43, -8.5, 212]
 ].map(([id, title, i, x, z]) => {
   const [u, v] = route[i];
   const track = railLine.find(p => p.x === u && p.z === v);
@@ -345,12 +353,14 @@ export function groundLevel(x,z) {
   return onCountryRoute(x,z,.91) ? top : basinHeight(x,z);
 }
 export function islandWater(x, z) {
+  if(bridgeDeck(x,z))return false;
   if(inAlps(x,z))return alpineWater(x,z);
   if(inLicht(x,z))return lichtSurface(x,z)==='canal';
   if(wall(x,z))return !onSand(x,z);
   return city(x, z) ? pool(x, z) : groundLevel(x, z) < SEA_LEVEL;
 }
 export function terrainHeight(x, z) {
+  if(bridgeDeck(x,z))return deckY(x);
   if(inAlps(x,z))return alpineHeight(x,z);
   if(inLicht(x,z))return lichtSurface(x,z)==='canal'?SEA_LEVEL:0;
   if (city(x, z)) return pool(x, z) ? .116 : cityHeight(x,z);
@@ -512,7 +522,14 @@ for(const {x,z,depth,points} of bridges) {
   }
 }
 // Shape the elevated viaduct with a maximum 6% ramp and continuous clearance.
-for (const p of railLine) p.y = Math.max(0, groundLevel(p.x, p.z)) + 6.6;
+for (const p of railLine) {
+  // Keep the road camera below the deck, including on long buses.
+  const viaduct=p.s>=trainStops[5].track.s-32&&p.x<=1&&p.z<=393;
+  // The KAI skywalk crosses the northbound track at y=15.4. Allow
+  // pedestrian headroom beneath the rail deck and its steel lip.
+  const skywalk=p.x===0&&p.z>=90&&p.z<=115;
+  p.y=Math.max(skywalk?19:viaduct?12.8:6.6,groundLevel(p.x,p.z)+6.6);
+}
 const platforms = trainStops.map(stop => railLine.filter(p => {
   const d = mod(p.s-stop.track.s+length*.5,length)-length*.5;
   return d >= -24 && d <= 10;
@@ -569,11 +586,26 @@ for(const span of bridges) {
 for (let i=0; i<railLine.length-1; i+=5) {
   const p = railLine[i], {x,z} = p;
   // A longer bridge span keeps the tide survey channel clear for boats.
+  if(x< -300&&x> -320&&Math.abs(z)<8){
+    // Span both driving lanes instead of planting a rail column in the road.
+    for(const side of [-1,1])fixture({id:'harbor-pier:'+side,kind:'railPier',x,z:side*8,
+      y:SEA_LEVEL,w:1.3,d:1.3,h:p.y-SEA_LEVEL-1,beam:side===1?'z':null});
+    continue;
+  }
   if (x < -270 && z > 160 && z < 190) continue;
   if (city(x,z) && (z < 410 || z > 413 || Math.abs(x-Math.round(x/60)*60) < 10)) continue;
   if (onCountryRoute(x,z,3,'paths') || trainStops.some(stop => dist(stop,p)<10)) continue;
   const y = terrainHeight(x,z);
   fixture({ id:'pier:'+i,kind:'railPier',x,y,z,w:1.48,d:1.48,h:p.y-y-1 });
+}
+// Crossheads span the roadway. Only the two pavement columns collide.
+for(const [x,z] of [[-220,60],[-90,60],[0,145],[0,270],[0,326],[0,390]]){
+  const deck=railLine.reduce((a,b)=>dist(a,{x,z})<dist(b,{x,z})?a:b);
+  for(const side of [-1,1]){
+    const u=x?x:side*8,v=x?z+side*8:z;
+    fixture({id:'viaduct:'+x+':'+z+':'+side,kind:'railPier',x:u,z:v,y:0,w:.81,d:.81,
+      h:deck.y-1.05,beam:side===1?(x?'z':'x'):null});
+  }
 }
 export function liftFor(stop) {
   const vertical = Math.abs(stop.track.x-stop.x) > Math.abs(stop.track.z-stop.z);
@@ -626,7 +658,7 @@ export function hillsideProps(cx, cz) {
   for (let i = 0; i < count; i++) {
     const x = cx * 60 + 2 + random() * 56, z = cz * 60 + 2 + random() * 56;
     const y = terrainHeight(x, z);
-    if (y < 1.7 || reservedOuter(x,z) || onCountryRoute(x, z, 4, true) || lookouts.some(p=>Math.hypot(x-p.x,z-p.z)<4) ||
+    if (y < 1.7 || bridgeDeck(x,z) || reservedOuter(x,z) || onCountryRoute(x, z, 4, true) || lookouts.some(p=>Math.hypot(x-p.x,z-p.z)<4) ||
       islandPortals.some(p => Math.hypot(x - p.x, z - p.z) < 12) ||
       trainStops.some(p => Math.hypot(x - p.x, z - p.z) < 15)) continue;
     const type = random();

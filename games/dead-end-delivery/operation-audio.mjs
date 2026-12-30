@@ -194,6 +194,8 @@ export function createOperationMix(sound,profile){
           play(id==='linie'?'rrip':'alarmBell',.25,w.pan,id==='linie'?1.63:1.12,.162);
           break;
         case 'siren':play('beacon',.27,w.pan,1.21);play('beacon',.26,w.pan,1.48,.24);break;
+        case 'boost':play('whip'+v,.34,0,.78);play('clutch',.24,.1,1.38,.12);break;
+        case 'tyres':play('clutch',.32,0,.65);play('skid',.18,0,1.1,.09);break;
         case 'pass':play('whip'+v,.237,.37,1.47);play('panel',.181,0,1.31,.088);break;
         case 'vault':play('cloth'+v,.237,.19,1.28);play('metal'+v,.165,-.27,1.19,.045);break;
         case 'launch':play('hush',.4,w.pan,.76);play('whip'+v,.33,w.pan,.64,.24);break;

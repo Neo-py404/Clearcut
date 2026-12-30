@@ -105,7 +105,7 @@ function lesson(s, next, actor, objective, point) {
   if (scene === 'ward' || scene === 'shift' && age < 9) {
     if (next && scene==='ward')return [(fine?'E · ':'')+next.label,use,'ward'];
     if (next?.id === 'pizzeria') return [next.label,use + ' · ' + (fine ? 'Leertaste zum Springen' : rightStick?'Unten links springen':'Unten rechts springen')];
-    return [scene === 'ward' ? 'Zum Brief am Küchentisch' : 'Geh zum goldenen Ring', fine ? 'W folgt der Kamera · Ziehen oder V für Maussicht · E benutzen' :
+    return [scene === 'ward' ? 'Zum Brief am Küchentisch' : 'Geh zum goldenen Ring', fine ? 'W Laufen · Alt Maus · V Zoom · E Aktion' :
       rightStick?'Rechts steuern · Links wischen zum Umsehen':'Links steuern · Rechts wischen zum Umsehen'];
   }
   if (scene === 'shift') {
@@ -170,8 +170,8 @@ function lesson(s, next, actor, objective, point) {
     return ['Ein Schuss löst Fahndung aus',fine?'R schiessen · 1 wegstecken':'Roter Knopf schiesst · Waffe antippen zum Wegstecken'];
   if (point && scene !== 'pay' && scene !== 'dealer') return [point.label, next ? use : point.detail + ' · ' + Math.ceil(distance(s, point)) + ' m',
     scene==='hideout'||scene==='inver'||scene==='home'?scene:null];
-  if (s.vehicleClaim) return ['Fahrertür', fine ? 'E fünfmal drücken · Nicht gedrückt halten' : 'Fünfmal antippen · Nicht gedrückt halten'];
-  if (s.inCar && s.parked.damage >= 95) return ['Motorschaden', 'Anhalten und aussteigen · Werkstatt oder Abschlepper'];
+  if (s.vehicleClaim) return ['Schlüssel holen', 'Folge der Spur zum Schloss'];
+  if (s.inCar && s.parked.damage >= 95 && !s.parked.burnUntil && s.health>1) return ['Motorschaden', 'Anhalten und aussteigen · Werkstatt oder Abschlepper'];
   return null;
 }
 

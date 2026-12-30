@@ -4,7 +4,7 @@
 import { distance, groundFits } from './habitat.mjs';
 import { isRoad } from './map.mjs';
 import { usesFuel, vacantAt } from './fleet.mjs';
-import { depart, disabled, driveTo, getOut, localDepot, onFoot, policeBay } from './dispatch.mjs';
+import { depart, disabled, driveTo, getOut, localDepot, onFoot, policeBay, walkBack } from './dispatch.mjs';
 import { trusted, changeTrust } from './social-credit.mjs';
 
 export const wantedNames=['','Kontrolle','Verfolgung','Festnahme','Spezialeinheit','Kettenpanzer'];
@@ -216,7 +216,7 @@ export function searchArea(s,a,fix,seen,dt,traffic){
   return true;
 }
 
-function approach(s,v,unit,traffic,dt,{detect,boardAgain,takeIntoCustody}){
+function approach(s,v,unit,traffic,dt,{detect,boardAgain,takeIntoCustody,leaveVehicle}){
   if(v.officer&&s.down[v.officer.id]){
     v.officer=null;
     v.abandoned=true;
@@ -263,11 +263,100 @@ function approach(s,v,unit,traffic,dt,{detect,boardAgain,takeIntoCustody}){
     return;
   }
   if(moving||distance(v,goal)>35||!parked&&(distance(v,goal)>23||v.speed>3.5))return;
-  const officer=getOut(s,v,{id:'rapid-agent',name:'Mira',kind:'police',role:'Agentin',variant:8,special:true},traffic,goal);
-  if(!officer)return;
-  v.officer=officer;
-  v.returnTo={x:officer.x,z:officer.z};
-  v.speed=0;
+  leaveVehicle(s,v,traffic,goal,true);
+}
+
+const squad=['Alex','Kim','Bela','Ria','Nico','Eli','Emil','Romy','Leon','Iris'];
+
+// Use the long passenger chassis for ten seats and a real turning circle.
+// Each pair exits at clear doors. Never place officers at the suspect.
+function deploySquad(s,dt,traffic,{detect,takeIntoCustody}){
+  const p=s.police;
+  const needed=s.stars>=3&&s.film?.scene==='free'&&!s.customCast&&!p.released&&!p.surrender&&
+    !p.interview&&!(p.graceUntil>s.time)&&!!p.lastSeen;
+  let v=p.tactical;
+  if(!v){
+    if(!needed||s.interior||s.swimming||s.onRoof)return;
+    if(squad.some((_,slot)=>s.down['tactical-'+slot]))return;
+    v={id:'tactical-car',rideType:'bus',tactical:true,paint:0x223e67,crew:[],seats:squad.map((_,i)=>i)};
+    // Let the faster specialist unit clear the bay at four and five stars.
+    if(!depart(s,v,localDepot(s,policeBay),traffic,s.stars>=4?4.5:2.05))return;
+    p.tactical=v;
+    tell(s,'Mannschaftswagen unterwegs · Zehn Einsatzkräfte');
+  }
+  v.door=Math.max(0,v.door-dt);
+  if(v.crew.some(a=>a.pose==='down'))v.crew=v.crew.filter(a=>a.pose!=='down');
+  v.emergency=needed&&v.damage<100&&(v.seats.length>0||v.crew.length>0);
+  const moving=s.inCar&&Math.abs(s.speed)>2;
+  const board=!needed||moving&&distance(v,p.lastSeen)>25;
+  if(board&&v.damage<100){
+    let ready=true;
+    for(const a of v.crew){
+      a.closeSince=null;
+      if(!walkBack(s,v,a,a.door,dt,traffic,4.9))ready=false;
+    }
+    if(ready&&v.crew.length){
+      v.driver=true;
+      v.seats.unshift(...v.crew.map(a=>a.slot));
+      v.crew=[];
+      v.route=null;
+      v.leaveAt=s.time+.65;
+    }
+    if(!needed&&ready&&v.driver&&driveTo(s,v,localDepot(v,policeBay),dt,traffic,16,3.5))v.active=false;
+  }
+  if(!needed&&(!v.active||distance(v,s)>145&&!s.interior)){
+    p.tactical=null;
+    return;
+  }
+  if(needed&&v.driver&&v.damage<100&&!disabled(s,v)){
+    const goal=p.lastSeen;
+    const near=driveTo(s,v,goal,dt,traffic,21.5,moving?7:15);
+    if(!moving&&s.time>=v.leaveAt&&distance(v,goal)<31&&(near||v.speed<3.5)){
+      v.speed=0;
+      v.driver=false;
+      v.phase='deploy';
+      v.nextPair=s.time;
+      tell(s,'Einsatzkräfte steigen aus · Geh in Deckung!');
+    }
+  }
+  if(needed&&!board&&!v.driver&&v.seats.length&&v.damage<100&&s.time>=v.nextPair){
+    for(let i=0;i<2;i++){
+      const slot=v.seats[0];
+      if(slot==null)break;
+      const side=slot%2?1:-1;
+      const target={x:v.x+Math.cos(v.heading)*side*5,z:v.z-Math.sin(v.heading)*side*5};
+      const id='tactical-'+slot;
+      const a=getOut(s,v,{id,name:squad[slot],slot,kind:'police',role:'Polizist',
+        special:true,tactical:true,variant:slot%9},traffic,target,v.crew);
+      if(!a)break;
+      a.door={x:a.x,z:a.z};
+      v.crew.push(a);
+      v.seats.shift();
+    }
+    v.nextPair=s.time+.23;
+  }
+  for(const a of v.crew){
+    s.responders.push(a);
+    if(!needed||board||s.detained)continue;
+    const seen=detect(s,a);
+    if(seen)transmit(s,a);
+    const goal=p.lastSeen;
+    const angle=a.slot*Math.PI/5;
+    const radius=s.inCar?3.9:1.55;
+    const flank={x:goal.x+Math.sin(angle)*radius,z:goal.z+Math.cos(angle)*radius};
+    const clear=groundFits(s,flank.x,flank.z,.38)&&vacantAt(s,flank.x,flank.z,.38,traffic,a);
+    const reached=onFoot(s,a,clear?flank:goal,dt,traffic,s.difficulty==='easy'?4.1:s.difficulty==='hard'?6.1:5.3,clear?.32:1.5);
+    if(!seen||!reached||s.jumpAge||moving||distance(a,s)>radius+.33||!detect(s,a)){
+      a.closeSince=null;
+      if(reached)a.pose='phone';
+      continue;
+    }
+    a.heading=Math.atan2(s.x-a.x,s.z-a.z);
+    a.pose='talk';
+    a.closeSince??=s.time;
+    if(s.time-a.closeSince>2.6)takeIntoCustody(s,a,s.stars);
+  }
+  s.responseVehicles.push(v);
 }
 
 export function deployUnits(s,dt,traffic,behaviour){
@@ -277,7 +366,7 @@ export function deployUnits(s,dt,traffic,behaviour){
     const needed=s.stars>=unit.rank&&freeNight(s)&&!p.released&&!p.surrender&&!p.interview&&
       !(p.graceUntil>s.time)&&!!p.lastSeen;
     if(!v){
-      if(!needed||s.down?.['rapid-agent']&&unit.id==='rapid')continue;
+      if(!needed||unit.id==='rapid'&&(s.down?.['rapid-agent']||s.down?.['rapid-partner']))continue;
       v={id:unit.id+'-car',rideType:'police',special:true,armoured:unit.id==='armour',
         armor:unit.id==='armour'?7:3,paint:unit.paint};
       if(!depart(s,v,localDepot(s,policeBay),traffic,unit.delay))continue;
@@ -299,6 +388,8 @@ export function deployUnits(s,dt,traffic,behaviour){
       if(!v.active){p[unit.id]=null;continue;}
     }
     if(v.officer)s.responders.push(v.officer);
+    if(v.partner)behaviour.coverPartner(s,v,dt,traffic);
     s.responseVehicles.push(v);
   }
+  deploySquad(s,dt,traffic,behaviour);
 }

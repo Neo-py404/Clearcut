@@ -1,5 +1,7 @@
 // Closed, faceted crowns. Latitude rings use the same vertices on both
 // sides of each seam. Irregular profiles come from world position alone.
+import {SURFACE,tagSurface} from './surface-detail.mjs';
+
 const spring=[0x234744,0x397253,0x659954,0xa9bd62];
 const lime=[0x254e46,0x417c50,0x77a44e,0xbccc66];
 const rust=[0x763f40,0xaf593f,0xe28442,0xffbf61];
@@ -96,6 +98,7 @@ export function canopy(g,{x,y=0,z,h,kind,w},theme='',detail=false,park=false) {
     shrub(g,x,y,z,h,turn);
     return;
   }
+  const first=g.colors?.length;
   const pine=kind==='fir', slim=kind==='poplar';
   const lean=turn*.064;
   const species=pine&&!park?pines[((Math.floor(x*71)^Math.floor(z*43))>>>3)%pines.length]:null;
@@ -113,4 +116,5 @@ export function canopy(g,{x,y=0,z,h,kind,w},theme='',detail=false,park=false) {
     lathe(g,x+Math.cos(a)*width*.77,y+start+.08*h,z+Math.sin(a)*width*.77,
       h*(side===1?.32:.39),width*.55,turn+side,5,bare,palette,side*.16,.12,true);
   }
+  if(first!=null)tagSurface(g,first,SURFACE.tree);
 }

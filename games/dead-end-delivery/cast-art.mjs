@@ -103,6 +103,9 @@ function rig(Geometry, detailed) {
             m[j]*=node.fold;
             m[j+1]*=node.fold;
             m[j+2]*=node.fold;
+          }else if(node===joints.lip){
+            m[j]*=node.width;
+            m[j+1]*=node.height;
           }
           m[j + 3] = p[j] * x + p[j + 1] * y + p[j + 2] * z + p[j + 3];
         }
@@ -248,6 +251,7 @@ const kanalhof = {
 };
 const uniforms = new Map();
 for (const [look, roles] of Object.entries({
+  guard: ['Leibwache'],
   pizza: ['Pizzabäckerin'],
   chef: ['Bäckerin', 'Koch', 'Köchin', 'Konditorin'],
   doctor: ['Ärztin', 'Arzt', 'Pfleger'],
@@ -270,16 +274,49 @@ const jackets = {
   biker: 0x345278, courier: 0xdf5965, chess: 0x354b66, patchwork: 0x934c66, inmate: 0x7798b2, guard: 0x303957
 };
 function wardrobe(actor) {
+  if (actor.noJacket) return 'undershirt';
   if(actor.surgeon)return 'surgeon';
   if(actor.tycoon||actor.look==='host')return 'host';
   if (actor.special && actor.kind === 'police') return 'agent';
-  if (actor.noJacket) return 'undershirt';
   if (actor.kind === 'player' && actor.komet) return 'komet';
   if (actor.helmet) return 'helmet';
+  if (actor.kind === 'player') return outfitSet(actor.outfit?.set)?.look || '';
   if (actor.id === 'singer' && actor.role === 'Sängerin') return '';
-  if (actor.kind === 'player' || actor.kind === 'child' || actor.kind === 'police') return '';
+  if (actor.kind === 'child' || actor.kind === 'police') return '';
   return namedLooks.get(actor.id) || uniforms.get(actor.role) || (actor.unhoused ? 'patchwork' :
     actor.kind === 'worker' && !actor.role ? 'site' : '');
+}
+
+// A slot stores a garment combination, never the source character's identity,
+// body, facial features, equipment, or permissions. Identical sets stack once.
+const streetTop = v => (v * 5 + Math.floor(v / 3)) % 6;
+const streetPants = [0x424065, 0x684357, 0x3b697e, 0x59614b];
+const styles = {
+  pizza:'Pizzeria',chef:'Küche',bank:'Bank',host:'Empfang',uniform:'Hafen',counter:'Café',
+  garden:'Garten',night:'Nacht',mechanic:'Werkstatt',sport:'Sport',biker:'Biker',courier:'Kurier',
+  chess:'Schach',patchwork:'Patchwork',site:'Baustelle',guard:'Wache'
+};
+const sets = new Map();
+function garmentId(look,v) {
+  if (look) return look + ':' + (look === 'site' ? 4 : v % 5);
+  return 'street:' + streetTop(v) + (v % 5) + (v % 4);
+}
+for (const look of ['', ...Object.keys(styles)]) {
+  // The street palette repeats after lcm(9 jacket indices, 5 shoes, 4 trousers).
+  for (let v=0; v<(look?5:180); v++) {
+    const id=garmentId(look,v);
+    // A uniform overlays the free basic top. It does not grant a shop jacket.
+    const top=look?0:streetTop(v), shoe=look==='site'?4:v%5;
+    sets.set(id,{id,look,top,shoes:shoe,accessory:look==='courier'?0:look?4:(v+3)%5,
+      pants:look?0x303653:streetPants[v%4],color:look==='site'?0xf48437:jackets[look]??tops[top],
+      name:styles[look]||OUTFIT_OPTIONS.top[top]});
+  }
+}
+export const outfitSet = id => sets.get(id);
+export function streetOutfit(actor) {
+  const look=wardrobe(actor);
+  const id=garmentId(look,Math.abs(Math.trunc(actor.variant||0)));
+  return sets.get(id);
 }
 
 function details(r, look, width, shirt, variant) {
@@ -514,10 +551,10 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     ? 0x384d79
     : worker
     ? 0xf48437
-    : tops[hero ? outfit.top % 6 : (v * 5 + Math.floor(v / 3)) % 6]);
+    : tops[hero ? outfit.top % 6 : streetTop(v)]);
   const trim = police || worker ? gold : hero || medic ? white : tint(shirt, .68);
-  const pants = crew?crew.pants:komet ? kometColors.dark : look === 'patient' ? 0xc7e9e3 : look === 'inmate' ? shirt : hero || police || medic || look ? 0x303653 :
-    [0x424065, 0x684357, 0x3b697e, 0x59614b][v % 4];
+  const pants = crew?crew.pants:komet ? kometColors.dark : look === 'patient' ? 0xc7e9e3 : look === 'inmate' ? shirt :
+    hero ? outfitSet(outfit.set)?.pants ?? 0x303653 : police || medic || look ? 0x303653 : streetPants[v % 4];
   const boot = crew?crew.boot:komet ? kometColors.plate : hero ? shoes[outfit.shoes % 5] : police || worker ? ink : shoes[v % 5];
   const extra = komet ? 4 : hero ? outfit.accessory : look === 'courier' || child ? 0 : police || look || medic ? 4 : (v + 3) % 5;
   const width = hero || police ? .46 : .409 + .023 * (v % 5);
@@ -832,8 +869,8 @@ function human(r, kind, v, outfit, emotion, armed, look, kometLoad, kometColors,
     patch(side*.179,-.115,.224,.044,.124,0x9d1731,side*.09);
   }
   if(detailed && !masked && !komet && !injury && look!=='helmet' && look!=='biker' && look!=='surgeon'){
-    // The lower lip slides out from inside the head only during a voiced syllable.
-    joint('lip','head',0,-.129,0);
+    // Keep the upper edge against the resting mouth as the jaw opens.
+    joint('lip','head',0,-.129,.227);
     patch(0,0,0,.091,.052,ink);
     patch(0,-.014,.001,.055,.012,look==='relay'?0x57f3e9:0xd56365);
   }
@@ -1557,10 +1594,11 @@ function groundedStep(thigh, shin, foot, hips, side, gait, cover=0, favour=false
 
 function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   if(b.lip){
-    const strength=actor.speechLevel||0;
-    b.lip.y=-.127-strength*.024;
-    b.lip.z=strength>.08?.23:.19;
-    b.lip.pitch=(1-strength)*.8;
+    const strength=min(1,max(0,actor.speechLevel||0));
+    const bright=min(1,max(0,actor.speechBrightness||0));
+    b.lip.y=-.127-strength*.015;
+    b.lip.width=.76+.23*strength+.31*bright;
+    b.lip.height=strength;
   }
   const mobile = (pose === 'aim' || pose === 'shoot' || pose === 'phone') && actor.kind === 'player';
   const pace = mobile ? Math.abs(actor.speed || 0) : 0;
@@ -2286,6 +2324,7 @@ function build(Geometry, actor, v, detailed, emotion, armed, prop, look) {
   if (animalKind) animal(r, kind, v);
   else {
     const outfit = Object.fromEntries(labels.map((key) => [key, outfitIndex(actor.outfit, key)]));
+    if (kind === 'player') outfit.set = actor.outfit?.set;
     human(r, kind, v, outfit, emotion, armed, look, actor.kometLoad, suits[actor.suit]||kometColors,actor.injury,actor.raidOfficer,actor.mask!=null,actor.losses,actor.loot);
     if (actor.cueProp) handheld(r,actor.cueProp);
     else if (prop) heldItem(r, prop);
@@ -2463,6 +2502,7 @@ export function createCast(pc, app, root, material, Geometry) {
       const previous = active.get(a.id);
       const distance2 = (camera.x - a.x) ** 2 + (camera.z - a.z) ** 2;
       const hero = a.kind === 'player';
+      const paced = hero || a.sentry != null || a.tycoon;
       const priority = priorityFigure(a, scoped);
       if (!hero && distance2 > (priority?195:65) ** 2) continue;
       if (view && !hero && !a.performance && offscreen(view, camera, a)) {
@@ -2488,7 +2528,7 @@ export function createCast(pc, app, root, material, Geometry) {
       if (hero) { for (const k of labels) outfit = outfit * 10 + outfitIndex(a.outfit, k); }
       let entry = previous;
       const fresh = !previous || previous.kind !== a.kind || previous.variant !== v ||
-        previous.detailed !== detailed || previous.look !== look ||
+        previous.detailed !== detailed || previous.look !== look || previous.set !== a.outfit?.set ||
         previous.emotion !== emotion || previous.armed !== armed || previous.outfit !== outfit || previous.prop !== prop ||
         previous.kometLoad !== kometLoad || previous.suit!==a.suit || previous.injury!==a.injury ||
         previous.masked!==(a.mask!=null)||previous.losses!==a.losses||previous.loot!==a.loot;
@@ -2497,11 +2537,12 @@ export function createCast(pc, app, root, material, Geometry) {
         entry = build(Geometry, a, v, detailed, emotion, armed, prop, look);
         Object.assign(entry, { kind: a.kind, variant: v, emotion, armed, outfit, prop, look, kometLoad, suit:a.suit });
         entry.detailed = detailed;
+        entry.set = a.outfit?.set;
         entry.injury=a.injury;
         entry.losses=a.losses;
         entry.masked=a.mask!=null;
         entry.loot=a.loot;
-        if (hero) entry.gait = previous?.gait ?? { phase: 0, weight: 0, run: 0, direction: 1 };
+        if (paced) entry.gait = previous?.gait ?? { phase: 0, weight: 0, run: 0, direction: 1 };
         active.set(a.id, entry);
       }
       const dt = previous && time >= previous.frameTime ? min(.15,time - previous.frameTime) : 0;
@@ -2512,11 +2553,12 @@ export function createCast(pc, app, root, material, Geometry) {
       entry.heading = heading - delta*Math.exp(-21*dt);
       entry.onFoot = onFoot;
       entry.frameTime = time;
-      if (hero) stepGait(entry.gait,a,dt);
+      if (paced) stepGait(entry.gait,a,dt);
       const resting = emotion === 'neutral' && (a.pose === 'idle' || a.pose === 'sit');
       const staticBody=a.fatal&&a.pose==='down'&&!a.performance&&time-a.injuredAt>1.1&&
         (a.impactAge==null||a.impactAge>.51);
-      const interval = staticBody&&entry.staticBody?Infinity:a.performance || a.counter || a.duelPose ? 0 : hero
+      const speaking=detailed&&a.speechLevel>0;
+      const interval = staticBody&&entry.staticBody?Infinity:a.performance || a.counter || a.duelPose || speaking || entry.speaking ? 0 : hero
         ? resting ? 1 / 30 : 0
         : detailed
         ? resting ? 1 / 15 : 1 / 30
@@ -2541,6 +2583,7 @@ export function createCast(pc, app, root, material, Geometry) {
         entry.time = time;
         entry.pose = a.pose;
         entry.staticBody=staticBody;
+        entry.speaking=speaking;
       }
       entry.entity.setLocalPosition(a.x, a.y ?? 0, a.z);
       entry.entity.setLocalEulerAngles(0, entry.heading * 180 / PI, 0);
