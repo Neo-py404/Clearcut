@@ -99,9 +99,6 @@
 @media(max-height:480px) {
   #speech[data-phase=near] .speech-button {padding:6px;gap:5px;font-size:.8rem}
   #speech[data-phase=near] .work-icon {width:20px;height:20px}
-  .hud:has(#speech.left[data-phase=near]:not([hidden])) .navigation .objective {
-    max-width:calc(109px - var(--side));padding-inline:5px;overflow-wrap:anywhere
-  }
   #speech:not([data-phase=near]) { max-height:calc(100dvh - 178px); }
   #game .hud:has(#speech:not([hidden]):not([data-phase=near])) #sprint {display:none}
 }
@@ -118,6 +115,17 @@
 @media(max-width:580px) and (orientation:landscape) {
   #speech { max-width:39vw; }
   #speech[data-phase="near"] { max-width:35vw; }
+}
+
+/* A pair of nearby actions fits beside the character, below the lesson. */
+@media(max-width:600px) and (orientation:landscape) {
+  #speech[data-phase=near]:has(#local-use[hidden]):has(#speech-actions button:only-child) {
+    flex-direction:row; gap:4px; padding:4px;
+  }
+  #speech[data-phase=near]:has(#local-use[hidden]):has(#speech-actions button:only-child) .speech-button {
+    width:68px; min-height:52px; flex-direction:column; justify-content:center;
+    text-align:center; font-size:.7rem; line-height:1.15; padding:4px; gap:3px;
+  }
 }
 
 @media(max-width:580px) and (max-height:360px) and (orientation:landscape) {

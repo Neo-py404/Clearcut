@@ -353,6 +353,33 @@ export function detailRoom(g, room) {
     g.box(0,0,back-.065,2.49,2.83,.12,ink);
     g.box(0,.045,back-.136,2.23,2.65,.09,0x187b6c);
     g.box(0,.96,back-.229,1.88,.136,.106,light);
+    // Keep a point of reference at eye height when the upper exit sign
+    // is above the first-person crop. The frosted panel shares the room mesh.
+    const pane=back-.243;
+    g.box(0,1.301,back-.193,1.09,.64,.082,0x104953);
+    g.box(0,1.323,pane,1.026,.596,.035,0x223043);
+    g.quad([-.47,1.36,pane-.021],[.47,1.36,pane-.021],[.47,1.88,pane-.021],[-.47,1.88,pane-.021],0xf0b67a,0x6dc8cf);
+    for(const side of [-1,1]){
+      for(let i=0;i<3;i++){
+        const x=side*(.184+.114*i),h=[.098,.21,.167][i];
+        g.box(x,1.36,pane-.026,.113,h,.008,0x61838a);
+        g.box(x-.024,1.392,pane-.032,.042,.025,.006,0xffdda2);
+      }
+      g.box(side*.254,1.351,pane-.039,.018,.54,.036,0x283b4d);
+      g.box(side*.495,1.615,pane-.022,.014,.014,.02,0xa6c3bc);
+      g.box(side*.85,.915,back-.224,.118,.22,.15,ink);
+      g.box(side*.81,1.245,back-.181,.355,.499,.026,0x19665e);
+      for(let j=0;j<3;j++)g.box(side*.81,1.553-.065*j,back-.201,.248,.018,.028,0x258b79);
+    }
+    // White chevron on the teal centre decal repeats the route marker.
+    g.box(0,1.463,pane-.041,.283,.285,.024,0x105352);
+    for(let row=0;row<5;row++){
+      const half=[.027,.098,.07,.042,.014][row],z=pane-.06;
+      const y=row===0?1.511:1.54+row*.029,top=1.569+row*.029;
+      g.quad([-half,y,z],[half,y,z],[half,top,z],[-half,top,z],light);
+    }
+    g.box(0,1.144,back-.191,.437,.154,.04,ink);
+    sign(g,0,1.174,back-.215,'WEST',.019,gold);
     g.box(0,2.12,back-.206,2.1,.49,.09,0x173943);
     sign(g,0,2.23,back-.268,'AUSGANG',.06,light);
     g.box(0,2.59,back-.194,2.15,.087,.08,ink);

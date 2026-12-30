@@ -577,6 +577,7 @@ function say(event) {
     receiptEnds=elapsed+5.5;
   } else {
     setText(byId('toast'), event.text);
+    byId('toast').classList.toggle('star-update',event.text.startsWith('Fahndungsstufe '));
     show('toast', true);
     toastEnds = elapsed + 3.5;
     if (event.text.includes('Fahndung') || event.text.includes('Hilferuf')) sound.play('notice');
@@ -648,6 +649,7 @@ function action(requested) {
     return;
   }
   if (!running() || dialogue?.active || state.police.interview || state.film.talking || state.film.keypad || state.wheelUntil>state.time) return;
+  if(!requested&&!byId('stop-options').hidden)return revealStop();
   const primary = currentInteraction();
   if(primary?.disabled&&primary.id.startsWith('pine:photo:'))return;
   if(primary?.id==='fitness:lift'&&(!requested||requested===primary.id)){
@@ -1060,6 +1062,7 @@ function streetHud(locked) {
   if(reporting)chase.style.setProperty('--report-time',String(Math.min(1,(patrol.graceUntil-state.time)/5)));
   // The vault countdown already shows the only active dispatch while escaping.
   const bankCountdown=state.film.scene==='evade'&&state.time<state.film.dispatchAt;
+  byId('hud').classList.toggle('bank-run',state.film.scene==='evade'&&!state.interior&&!state.inCar&&state.time-state.film.since<6);
   show('chase',state.stars>0&&!bankCountdown);
   if(!active) {
     alertedPatrol=null;
@@ -1097,6 +1100,13 @@ function streetHud(locked) {
 }
 
 let lastLife=null,hitUntil=0,hitStart=0,harm=0;
+// The first step in the day story is walking to Sofia. Leave the bus,
+// parked van and bystanders one tap away without hiding the ring.
+let firstStop=false;
+function revealStop(){
+  firstStop=false;
+  refreshHud();
+}
 function refreshHud() {
   const locked=statusOverlays();
   const health = Math.ceil(state.health);
@@ -1129,7 +1139,12 @@ function refreshHud() {
   streetHud(locked);
   if(document.pointerLockElement===canvas && (state.film.talking || state.film.keypad || state.police.interview ||
     state.talkTarget || state.doorPuzzle)) document.exitPointerLock();
-  const next = state.police.interview || state.film.talking || state.film.keypad || state.wheelUntil>state.time ? null : currentInteraction();
+  const stop=localStop(state);
+  const offer=state.police.interview || state.film.talking || state.film.keypad || state.wheelUntil>state.time ? null : currentInteraction();
+  if(firstStop && (stop?.id!=='bus-mitte'||state.film.scene!=='shift'||state.talkTarget||state.journal.waypoint))firstStop=false;
+  const folded=firstStop && offer?.id==='bus:ride' && offer.stop===stop;
+  show('stop-options',folded);
+  const next=folded?null:offer;
   const inside=updateNavigation(next);
   alternate.hidden = !next?.alternate;
   alternate.disabled=!!next?.alternate?.disabled;
@@ -1256,18 +1271,25 @@ function refreshHud() {
   const home = !inOpening(state) && myRoom(state);
   const canPark = !state.interior && !state.onRoof && !state.altitude && Math.hypot(state.x + 20, state.z - 28) <= 12 && Math.abs(state.speed) < 1;
   const wardrobe = roomFor(state)?.kind === 'shopping';
-  const stop = localStop(state);
-  show('nearby', !!(home || canPark || wardrobe || stop));
+  show('nearby', !folded && !!(home || canPark || wardrobe || stop));
   if (home || canPark || wardrobe || stop) {
-    byId('nearby').dataset.page = home ? 'home' : canPark ? 'garage' : wardrobe ? 'wardrobe' : 'bus';
-    setText(byId('nearby'), home ? 'Einrichten' : canPark ? 'Werkstatt' : wardrobe ? 'Kleidung' : 'Stadtbus');
+    const button=byId('nearby');
+    const page=home?'home':canPark?'garage':wardrobe?'wardrobe':'bus';
+    if(button.dataset.page!==page){
+      const label=document.createElement('span');
+      label.textContent=home?'Einrichten':canPark?'Werkstatt':wardrobe?'Kleidung':'Stadtbus';
+      button.dataset.page=page;
+      button.title=label.textContent;
+      button.replaceChildren(icon(home?'house':canPark?'car':wardrobe?'shirt':'bus'),label);
+    }
   }
   if (followUpLines.length && messageEnds <= elapsed) presentLine(followUpLines.shift());
   byId('subtitle').hidden = messageEnds <= elapsed || !!state.film.talking || !!state.film.keypad;
   byId('toast').hidden = toastEnds <= elapsed;
   // Anchor only once the local venue, inventory and captions are laid out.
-  dialogue.update(nearbyActor,next);
-  updateHints(state, world, state.parkRound||state.downhill||next?.pulse?null:next, nearbyActor, currentObjective(), storyPoint, filmCue(state),inside);
+  const speaker=folded?null:nearbyActor;
+  dialogue.update(speaker,next);
+  updateHints(state, world, state.parkRound||state.downhill||next?.pulse?null:next, speaker, currentObjective(), storyPoint, filmCue(state),inside);
   const turnBack=!vaultTurn && storyPoint && state.film.scene==='return' && !framing(state) && !next &&
     Math.cos(footView()-Math.atan2(storyPoint.x-state.x,storyPoint.z-state.z))<-.60;
   show('vault-turn',turnBack);
@@ -1534,6 +1556,7 @@ function chooseNearby(){
   if(state.parkRound){action('round:'+state.parkRound.p.key+':quit');return;}
   showChoices(currentInteraction(),byId('action-list'));
 }
+control('stop-options',revealStop);
 control('action-list',chooseNearby);
 control('alternate', () => action(alternate.dataset.action));
 control('jump', jump);
@@ -1894,7 +1917,10 @@ window.addEventListener('keydown', event => {
   else if (k === 'x' && !alternate.hidden) action(alternate.dataset.action);
   else if (k === 'c') switchCamera();
   else if (k === 'z') takePhoto();
-  else if (k === 'f' && nearbyActor) dialogue.start();
+  else if (k === 'f' && nearbyActor) {
+    if(!byId('stop-options').hidden)revealStop();
+    dialogue.start();
+  }
   else if (k === 'q') aim();
   else if (k === 'g') scope();
   else if (k === 'r') {
@@ -2025,6 +2051,7 @@ function beginPlay(prepared=false) {
   state.rating = document.querySelector('input[name="rating"]:checked').value === 'brutal' ? 'brutal' : 'friendly';
   state.stars=Math.min(state.stars,maxStars(state));
   if (!hasSave&&!prepared) newCampaign(state, state.rating,true);
+  firstStop=(!hasSave||prepared) && state.film.scene==='shift' && state.film.help;
   refreshCast(state);
   world.reset(state);
   restoreView();

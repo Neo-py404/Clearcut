@@ -60,6 +60,42 @@
   background:linear-gradient(to right,#5fe2c1 var(--dug),#2e4656 var(--dug)); border-radius:3px;
 }
 #hud.drain-shot :is(.game-top,.game-bottom,.on-road,#lesson,#focus-action) {visibility:hidden;}
+
+/* The plan replaces the route strip in the tunnels. Keep the current cell
+   task and the warden's timer in separate columns above both thumbs. */
+@media(max-width:767px),(max-height:570px) {
+  #hud { --watch-top:calc(var(--top) + 102px); }
+  #hud:has(#cell-watch:not([hidden]),#sewer-plan:not([hidden])) #district { display:none; }
+  #hud:has(#sewer-plan:not([hidden])) #lesson { display:none; }
+  #hud:has(#cell-watch:not([hidden])) #lesson {
+    margin-top:var(--watch-top); left:var(--side); transform:none;
+    max-width:min(275px,50vw - var(--side) - 4px);
+  }
+  #hud:has(#cell-watch:not([hidden])) #lesson-art i:not(.here),
+  #hud:has(#cell-watch:not([hidden])) #lesson-art i::after { display:none; }
+  #hud #sewer-plan:not([hidden]) {
+    top:var(--watch-top); left:var(--side); padding:6px 10px; font-variant-numeric:tabular-nums;
+  }
+  #hud #cell-watch:not([hidden],.wall-work) {
+    top:var(--watch-top); right:var(--side); padding:7px 10px;
+    max-width:min(290px,50vw - var(--side) - 4px);
+    font-size:.79rem; font-variant-numeric:tabular-nums;
+  }
+  #cell-watch:not(.wall-work) strong {font-size:.86rem;}
+  #cell-watch:not(.wall-work):has(#cell-stow:not([hidden])) span { display:none; }
+  #cell-watch #cell-stow { font-size:.8rem; padding:6px; }
+}
+@media(min-width:535px) and (max-height:361px) {
+  #hud { --watch-top:calc(var(--top) + 53px); }
+}
+@media(min-width:481px) and (max-height:500px) {
+  #hud #cell-watch:not([hidden],.wall-work):has(#cell-stow:not([hidden])) {
+    flex-direction:row; align-items:center; gap:8px; padding:3px 4px 3px 10px;
+  }
+}
+@media(max-width:380px) and (orientation:portrait) {
+  #hud #file-pulse:not([hidden]) { bottom:max(25dvh,calc(158px + var(--pad-y))); }
+}
 #game #menu[data-sketch][open] {
   width:min(94vw,795px,calc((100dvh - var(--top) - max(16px,env(safe-area-inset-bottom)) - 204px) * 1.19 + 34px));
   min-width:min(340px,92vw);

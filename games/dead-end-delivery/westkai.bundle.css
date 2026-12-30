@@ -946,23 +946,23 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   display:flex; align-items:center; gap:8px; color:#162039; background:#ffca62; min-height:49px;
   box-shadow:0 3px #904e48,0 6px 16px #07122559; pointer-events:auto; touch-action:none; }
 #chapter[hidden],#lesson[hidden],#focus-action[hidden] { display:none; }
-@media(min-width:1001px) and (max-width:1310px) {
-  #lesson { left:38%; max-width:28vw; }
-}
 @media(max-width:1000px) {
-  #lesson { margin-top:calc(var(--top) + 56px); max-width:34vw; left:43%; padding:6px 10px; }
+  #lesson { padding:6px 10px; }
   .provisions span::after { width:28px; }
 }
 @media(max-width:730px),(max-height:500px) {
-  #lesson { margin-top:calc(var(--top) + 100px); max-width:43vw; left:53%; font-size:.74rem; }
+  #lesson { font-size:.74rem; }
   #chapter { top:calc(var(--top) + 124px); }
   #chapter strong { font-size:1.22rem; }
   .provisions span::after { width:20px; }
   .vitals { gap:7px; padding:4px 8px; }
   .world-choice { max-width:166px; font-size:.8rem; }
 }
+@media(max-width:767px) {
+  #lesson { margin-top:calc(var(--top) + 101px); left:54%; max-width:47vw; }
+}
 @media(max-width:480px) {
-  #lesson { margin-top:calc(var(--top) + 101px); left:65%; max-width:59vw; }
+  #lesson { left:69%; max-width:54vw; }
   #chapter { top:calc(var(--top) + 196px); }
   .provisions { gap:4px; }
   .provisions span { font-size:0; gap:0; }
@@ -971,11 +971,119 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media(prefers-reduced-motion:reduce) {
   .dizzy :is(#canvas,.webgl-copy) { animation:none; }
 }
-@media(min-width:768px) and (max-width:1000px) {
-  #lesson { margin-top:var(--top); left:calc(50% - 68px); max-width:min(34vw,100vw - 2 * var(--side) - 564px); }
+/* Keep the lesson clear of both rows of controls, even when it wraps.
+   At tablet widths the return link and the five-star status share this row. */
+@media(min-width:768px) {
+  #lesson {
+    --right:508px;
+    --room:min(31vw,100vw - 2 * var(--side) - 206px - var(--right));
+    margin-top:var(--top); max-width:var(--room);
+    left:min(45%,100% - var(--side) - var(--right) - var(--room) / 2);
+  }
+  .mouse-play #lesson { --right:610px; }
 }
-@media(min-width:678px) and (max-height:500px) {
-  #lesson { margin-top:var(--top); left:calc(50% - 32px); max-width:min(38vw,100vw - 2 * var(--side) - 476px); }
+@media(min-width:768px) and (max-width:1023px), (min-width:768px) and (max-width:1160px) and (hover:hover) {
+  .quick-actions span { display:none; }
+  #lesson,.mouse-play #lesson { --right:376px; }
+  #hud.bank-run #lesson { --right:384px; }
+  .game .vitals { gap:9px; padding-inline:9px; }
+}
+/* Narrow landscape uses the gap between navigation and thumb actions.
+   On the shortest screens the toolbar takes just one row. */
+@media(min-width:481px) and (max-width:767px) and (max-height:500px) {
+  #lesson { left:calc(50% - 36px); max-width:clamp(138px,100vw - 2 * var(--side) - 405px,38vw); }
+  #hud:has(.game-bottom.lefty) #lesson { left:calc(50% + 36px); }
+}
+@media(max-height:570px) and (orientation:landscape) {
+  #hud:has(.game-bottom.lefty) .on-road {
+    left:auto; right:max(var(--side),env(safe-area-inset-right)); top:calc(var(--top) + 101px);
+  }
+  #hud:has(.game-bottom.lefty) :is(.on-road,.navigation) { justify-items:end; }
+}
+@media(max-height:390px) and (orientation:landscape) {
+  #hud { --top:max(8px,env(safe-area-inset-top)); }
+  .game-bottom .vehicle-actions { gap:6px; }
+  .action-stack,.interaction-group { row-gap:4px; }
+}
+@media(min-width:535px) and (max-height:361px) {
+  #lesson { margin-top:calc(var(--top) + 52px); }
+  #hud:has(.game-bottom.lefty) .on-road { top:calc(var(--top) + 54px); }
+}
+/* Preserve the sight line past a stop and a parked car on short phones.
+   The icon keeps the same touch target and the span is its accessible name. */
+#nearby .icon { display:none; }
+#stop-options { font-size:.84rem; padding-inline:10px; }
+#stop-options > .icon { color:var(--mint); width:21px; height:21px; }
+#stop-options span .icon { width:15px; height:15px; }
+.mouse-play #stop-options::before { content:"E"; color:var(--mint); }
+@media(max-width:380px) and (max-height:720px) and (orientation:portrait) {
+  #nearby { width:44px; min-width:44px; padding:0; }
+  #nearby .icon { display:block; width:24px; height:24px; color:var(--mint); }
+  #nearby span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; white-space:nowrap; }
+  .extra-actions #alternate { padding-inline:5px; font-size:.78rem; }
+}
+@media(max-width:360px) and (orientation:portrait) {
+  .action-stack { width:calc(100vw - 116px); }
+}
+/* On a short screen the free space for captions is between the two thumbs.
+   Leave the armed belt and its own caption lane alone. */
+@media(max-width:900px) and (orientation:portrait) {
+  #hud:has(#quick-gear[hidden]) .messages { bottom:max(22px,env(safe-area-inset-bottom)); }
+}
+@media(max-width:600px) {
+  #hud:has(#quick-gear[hidden]) .messages {
+    bottom:max(12px,env(safe-area-inset-bottom)); left:calc(50% + 22px);
+    width:min(58vw,100vw - 184px); font-size:min(.8rem,var(--caption-size));
+  }
+  #hud:has(.lefty #quick-gear[hidden]) .messages { left:calc(50% - 22px); }
+  #hud:has(#quick-gear[hidden]) .messages > p { padding:5px 7px; }
+}
+/* On small screens the bank countdown and Kira's escape route have
+   priority over the chapter title and indoor room label. */
+@media(max-width:600px), (max-height:490px) {
+  #hud:has(#vault-clock:not([hidden])) :is(#chapter,#district) { display:none; }
+}
+@media(max-width:600px) and (orientation:portrait) {
+  #hud:has(#vault-clock:not([hidden])):not(.bank-run) .messages > p {
+    font-size:.85em; padding:4px 7px; text-wrap:balance;
+  }
+}
+/* Kira calls as the mask comes off. The stars and the route are already
+   in the top bar. Keep her words below Milo and above the thumb controls. */
+@media(max-width:900px) and (orientation:portrait), (max-width:767px) and (max-height:500px) {
+  #hud.bank-run:has(#subtitle:not([hidden])) #toast.star-update,
+  #hud.bank-run .navigation :is(#district,#objective,#direction) { display:none; }
+}
+@media(max-width:767px) and (max-height:500px) and (orientation:landscape) {
+  #hud.bank-run:has(.game-bottom) #lesson { left:26%; max-width:44vw; }
+  #hud.bank-run #vault-clock:not(.last-call) {
+    top:calc(var(--top) + 108px); left:74%; max-width:44vw;
+  }
+}
+@media(max-width:767px) and (max-height:465px) and (orientation:landscape) {
+  #hud.bank-run:has(.game-bottom) .on-road { top:calc(var(--top) + 157px); }
+}
+@media(max-width:767px) and (max-height:361px) and (orientation:landscape) {
+  #hud.bank-run:has(.game-bottom) .on-road { top:calc(var(--top) + 106px); }
+  #hud.bank-run #vault-clock:not(.last-call) { top:calc(var(--top) + 60px); }
+}
+@media(max-width:620px) and (orientation:landscape) {
+  #hud.bank-run:has(#quick-gear:not([hidden])) .messages { left:36%; width:35vw; }
+  #hud.bank-run:has(#quick-gear:not([hidden])):has(.lefty) .messages { left:64%; }
+}
+@media(max-width:900px) and (orientation:portrait) {
+  #hud:has(#vault-clock:not([hidden])):has(#interaction-detail:not([hidden])) .messages { margin-bottom:10px; }
+  #hud.bank-run:has(#interact[hidden]) .messages {
+    bottom:calc(max(var(--pad-y),env(safe-area-inset-bottom)) + (clamp(86px,16vmin,130px) + 54px) * var(--size) + 18px);
+    width:min(90vw,490px);
+  }
+  #hud.bank-run .messages > p { padding:6px 10px; }
+}
+@media(max-width:600px) and (orientation:portrait) {
+  #hud.bank-run #vault-clock:not(.last-call) { left:69%; max-width:54vw; }
+}
+@media(max-width:365px) and (orientation:portrait) {
+  #hud.bank-run .messages > p { font-size:.88em; padding:4px 6px; text-wrap:balance; }
 }
 /* Keep the visible brand and the full accessible link name at phone widths.
    The fifth star and reputation field also need room for three-digit values. */
@@ -1335,9 +1443,6 @@ canvas.pocket-course { display:block; width:100%; height:auto; aspect-ratio:216/
 @media(max-height:480px) {
   #speech[data-phase=near] .speech-button {padding:6px;gap:5px;font-size:.8rem}
   #speech[data-phase=near] .work-icon {width:20px;height:20px}
-  .hud:has(#speech.left[data-phase=near]:not([hidden])) .navigation .objective {
-    max-width:calc(109px - var(--side));padding-inline:5px;overflow-wrap:anywhere
-  }
   #speech:not([data-phase=near]) { max-height:calc(100dvh - 178px); }
   #game .hud:has(#speech:not([hidden]):not([data-phase=near])) #sprint {display:none}
 }
@@ -1354,6 +1459,17 @@ canvas.pocket-course { display:block; width:100%; height:auto; aspect-ratio:216/
 @media(max-width:580px) and (orientation:landscape) {
   #speech { max-width:39vw; }
   #speech[data-phase="near"] { max-width:35vw; }
+}
+
+/* A pair of nearby actions fits beside the character, below the lesson. */
+@media(max-width:600px) and (orientation:landscape) {
+  #speech[data-phase=near]:has(#local-use[hidden]):has(#speech-actions button:only-child) {
+    flex-direction:row; gap:4px; padding:4px;
+  }
+  #speech[data-phase=near]:has(#local-use[hidden]):has(#speech-actions button:only-child) .speech-button {
+    width:68px; min-height:52px; flex-direction:column; justify-content:center;
+    text-align:center; font-size:.7rem; line-height:1.15; padding:4px; gap:3px;
+  }
 }
 
 @media(max-width:580px) and (max-height:360px) and (orientation:landscape) {
@@ -4650,6 +4766,42 @@ summary.duty-heading::after {
   background:linear-gradient(to right,#5fe2c1 var(--dug),#2e4656 var(--dug)); border-radius:3px;
 }
 #hud.drain-shot :is(.game-top,.game-bottom,.on-road,#lesson,#focus-action) {visibility:hidden;}
+
+/* The plan replaces the route strip in the tunnels. Keep the current cell
+   task and the warden's timer in separate columns above both thumbs. */
+@media(max-width:767px),(max-height:570px) {
+  #hud { --watch-top:calc(var(--top) + 102px); }
+  #hud:has(#cell-watch:not([hidden]),#sewer-plan:not([hidden])) #district { display:none; }
+  #hud:has(#sewer-plan:not([hidden])) #lesson { display:none; }
+  #hud:has(#cell-watch:not([hidden])) #lesson {
+    margin-top:var(--watch-top); left:var(--side); transform:none;
+    max-width:min(275px,50vw - var(--side) - 4px);
+  }
+  #hud:has(#cell-watch:not([hidden])) #lesson-art i:not(.here),
+  #hud:has(#cell-watch:not([hidden])) #lesson-art i::after { display:none; }
+  #hud #sewer-plan:not([hidden]) {
+    top:var(--watch-top); left:var(--side); padding:6px 10px; font-variant-numeric:tabular-nums;
+  }
+  #hud #cell-watch:not([hidden],.wall-work) {
+    top:var(--watch-top); right:var(--side); padding:7px 10px;
+    max-width:min(290px,50vw - var(--side) - 4px);
+    font-size:.79rem; font-variant-numeric:tabular-nums;
+  }
+  #cell-watch:not(.wall-work) strong {font-size:.86rem;}
+  #cell-watch:not(.wall-work):has(#cell-stow:not([hidden])) span { display:none; }
+  #cell-watch #cell-stow { font-size:.8rem; padding:6px; }
+}
+@media(min-width:535px) and (max-height:361px) {
+  #hud { --watch-top:calc(var(--top) + 53px); }
+}
+@media(min-width:481px) and (max-height:500px) {
+  #hud #cell-watch:not([hidden],.wall-work):has(#cell-stow:not([hidden])) {
+    flex-direction:row; align-items:center; gap:8px; padding:3px 4px 3px 10px;
+  }
+}
+@media(max-width:380px) and (orientation:portrait) {
+  #hud #file-pulse:not([hidden]) { bottom:max(25dvh,calc(158px + var(--pad-y))); }
+}
 #game #menu[data-sketch][open] {
   width:min(94vw,795px,calc((100dvh - var(--top) - max(16px,env(safe-area-inset-bottom)) - 204px) * 1.19 + 34px));
   min-width:min(340px,92vw);

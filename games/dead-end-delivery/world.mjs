@@ -37,6 +37,7 @@ import { banner, concourses, crown, curtainWall, streetFront, streetPalette, ter
   towerCanopy, towerColor, towerLobby, treeBed } from './skyline.mjs';
 import { drawArchitecture, drawCityProp, drawDistrict, drawRoomDetails, drawStreetDetails, highStreetDisplay, facadeSign } from './city-art.mjs';
 import { roomFor, worldHeight, clamp, nearbyProps } from './habitat.mjs';
+import { sites, streetExit } from './premises.mjs';
 import { createSceneLife } from './scene-life.mjs';
 import { sampleCut, frameCut } from './moments.mjs';
 import { transitCamera } from './transit-art.mjs';
@@ -1105,8 +1106,11 @@ export function roomEye(room, x, z, ex, ey, ez, avoidProps = true, insert = fals
     const cz=clamp(z+dz*Math.max(0,t),-mz,10.018);
     return [cx,clamp(ey,metroFloor(cz)+.74,cz>=5.2?3.1:7.76),cz];
   }
+  // The inset service door, glass and crash bar project into the hall.
+  // Reserve eye relief at the door even when walking into the wall.
+  const maxZ=room.kind==='service'&&!avoidProps?room.d/2-1.03:mz;
   return [clamp(x + dx*Math.max(0,t), -mx, mx), clamp(ey,.35,indoorCeiling-.38),
-    clamp(z + dz*Math.max(0,t), -mz, mz)];
+    clamp(z + dz*Math.max(0,t), -mz, maxZ)];
 }
 
 const guidewaySegments = tramTrack.slice(1).map((b, i) => {
@@ -1446,7 +1450,14 @@ function airGate() {
 // streets. The rear camera can be the first to see it. Submit one triangle
 // with zero area on the title frame so the driver prepares the program before
 // the player can enter a car. No pixels, placeholder models or asset waits.
-function warmStreetProps(pc, app, camera) {
+function warmStreetProps(pc, app, camera, material) {
+  // The first car with transparent windows can be just outside a door.
+  // Compile its blended variant on the same zero-area mesh as the lit props.
+  const glass = material.clone();
+  glass.blendType = pc.BLEND_NORMAL;
+  glass.opacity = .28;
+  glass.depthWrite = false;
+  glass.update();
   const paint = new pc.StandardMaterial();
   paint.useMetalness = true;
   paint.metalness = 0;
@@ -1463,13 +1474,14 @@ function warmStreetProps(pc, app, camera) {
   mesh.update();
   const prop = new pc.Entity('Street material warmup', app);
   prop.addComponent('render', {
-    meshInstances: [new pc.MeshInstance(mesh, paint, prop)],
+    meshInstances: [new pc.MeshInstance(mesh, paint, prop), new pc.MeshInstance(mesh, glass, prop)],
     castShadows: false, receiveShadows: false
   });
   camera.addChild(prop);
   app.once('postrender', () => {
     prop.destroy();
     paint.destroy();
+    glass.destroy();
   });
 }
 
@@ -1507,7 +1519,7 @@ export function createWorld(pc, app) {
   const camera = child('Chase camera');
   const targetPoint = new pc.Vec3(), screenPoint = new pc.Vec3();
   camera.addComponent('camera', { clearColor: horizons.sunset, nearClip: 0.14, farClip: 370, fov: 56 });
-  warmStreetProps(pc, app, camera);
+  warmStreetProps(pc, app, camera, material);
   const mirror=createMirror(pc,app,child,camera);
   Object.assign(app.scene.fog, { type: pc.FOG_LINEAR, color: horizons.sunset, start: 40, end: 132 });
   app.scene.ambientLight = new pc.Color(0.71, 0.69, 0.77);
@@ -1660,8 +1672,9 @@ export function createWorld(pc, app) {
     arm = Infinity;
     if (draw&&lastState) update(lastState, 0);
   }
-  let cinema;
+  let cinema, streetDelay = 0;
   function renderRoom(room) {
+    streetDelay = 0;
     cinema?.dispose();
     cinema=null;
     roomNode?.destroy();
@@ -2000,7 +2013,7 @@ export function createWorld(pc, app) {
     const height = worldHeight(state);
     const device=app.graphicsDevice;
     const portrait=clamp(2-2*device.width/device.height,0,1);
-    const frameView=sampleCut(state);
+    const frameView=sampleCut(state,cameraMode);
     let lowObstacles;
     const rentCall=state.film.talking&&state.film.scene==='ward';
     // Stay on the phone side and leave the other side free for Vera's portrait.
@@ -2054,7 +2067,7 @@ export function createWorld(pc, app) {
       const a=x+dx*limit,b=z+dz*limit;
       return [a,Math.max(terrainHeight(a,b)+.38,Math.min(height+ceiling,ey)),b];
     }));
-    insertActive=!!insert;
+    insertActive=!!insert||!!frameView?.eyeLevel;
     const atWindow=leaning(state);
     let first = !insert && (cameraMode === 'first'||state.scoped||atWindow) && !state.defeat && !state.emergency && state.knockedAt==null && !state.arrest && !state.plunge &&
       !state.handsetOpen && !hook && (!focus||!inCar&&!state.seat) && !state.film.talking && !state.rideView && maskProgress(state)>=1;
@@ -2312,6 +2325,10 @@ export function createWorld(pc, app) {
       placeEye(px + dx * front, eyeY + step + motion, pz + dz * front, false);
       camera.lookAt(px + dx * 14, eyeY + motion - 0.48 - elevation * 9 - sightDrop(state)*13.89, pz + dz * 14);
       if(weight>.01)camera.translateLocal(sway,0,0);
+      if(frameView?.eyeLevel) {
+        const dip=Math.sin(Math.PI*frameView.t)**2;
+        camera.rotateLocal(-6*dip,0,1.4*dip);
+      }
     } else if (room) {
       const metro=room.kind==='metro';
       const underground = room.kind==='tunnel'||metro;
@@ -2405,7 +2422,7 @@ export function createWorld(pc, app) {
       });
     mirror(state,height,!!room||!!insert||!!state.rideView||!!state.storyClip,first&&!atWindow);
     updateCockpit(state, first&&!atWindow);
-    hands(state,!wildlifePrint&&first&&state.crossing?.mode!=='flight',driverRig);
+    hands(state,!wildlifePrint&&first&&state.crossing?.mode!=='flight',driverRig,frameView?.eyeLevel?frameView.t:null);
     if (!room) thrown(state,first);
     // The shutter captures one frame through the player's own lens. Omit
     // Milo's back and guidance overlay without changing bearing or viewpoint.
@@ -2419,7 +2436,21 @@ export function createWorld(pc, app) {
     const objective = wildlifePrint?null:getObjective(state);
     const active = wildlifePrint?null:state.swing?.course || state.downhill ? objective : waypoint ?? objective;
     groundTrail(state,room,state.emergency||insert||state.crossing||state.swing||state.onRoof||state.downhill?null:active,room&&!insert&&!state.emergency?filmPoint(state):null);
-    if (room) return;
+    if (room) {
+      // Stage the actual exit while the player crosses the bank. Use the
+      // flight budget of one tile per turn, never the indoor coordinates.
+      // Early exits still synchronously finish nearby cover below.
+      if (dt > 0 && state.interior === sites.bank &&
+          (state.film.scene === 'leave' || state.film.scene === 'service')) {
+        streetDelay -= dt;
+        if (streetDelay <= 0) {
+          const door = streetExit(state.interior, state.unit);
+          blocks.update(door.x, door.z, radius, state, true);
+          streetDelay = blocks.pending ? .065 : Infinity;
+        }
+      }
+      return;
+    }
     reflections?.update(state,life.visibleVehicles,compactReflections);
     const position = camera.getPosition();
     // The low horizon belongs near sea level even when climbing an office
@@ -2579,6 +2610,7 @@ export function createWorld(pc, app) {
       streets.setQuality(value);
       if(distance!==viewDistance)lightKey='';
       viewDistance=distance;
+      streetDelay = 0;
       blocks.setOptions(rayLight,compact);
       compactReflections=compact;
       if(surfaceRays&&rayLight==='deep'&&!app.graphicsDevice.isWebGPU){
@@ -2590,7 +2622,7 @@ export function createWorld(pc, app) {
     },
     setWaypoint(value) { waypoint = value; },
     get pending() {
-      // Indoor updates leave the exterior queue parked until the next exit.
+      // A staged street must not show a loading indicator indoors.
       return outdoors.enabled ? blocks.pending : 0;
     },
     get style() { return style; },

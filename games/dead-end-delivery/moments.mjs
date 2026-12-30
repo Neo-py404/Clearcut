@@ -11,7 +11,8 @@ const always=new Set([...whileArrested,'cuffs-out','unlock','snatch','shake-down
 const duos=new Set(['duet','reply','shoulder']);
 const broad=new Set(['fly','wide','rear','door','cab','wheel','saddle']);
 const openAir=new Set(['vista','summit']);
-const departures=new Set(['front-exit','alley','home-lobby','westbound']);
+const bankExits=new Set(['front-exit','alley']);
+const departures=new Set([...bankExits,'home-lobby','westbound']);
 const uninterrupted=new Set(['booking','loose-bars','long-term','cuffs-out','unseal','safe-home',
   'blind-side','snatch','shake-down','give-in','caught','till-take','food-theft','shot-call','summit','quiet-exit',
   'stand-aside','new-life','handover','lift','wardrobe','night-market','daybreak','counter','door-open']);
@@ -154,7 +155,7 @@ export function currentCut(s) {
   return m;
 }
 
-export function sampleCut(s) {
+export function sampleCut(s,view='third') {
   const m=currentCut(s);
   if(!m)return null;
   const t=(s.time-m.at)/m.shot.seconds;
@@ -178,7 +179,8 @@ export function sampleCut(s) {
   // Track a short step, never pin a walking actor to an old mark. The
   // approach to the street and garage drive-off follow the full departure.
   const moving=free&&stride>.45;
-  return {m,t,amount:ease(t*8)*ease((1-t)*4.2),x,z,d,focusPair,blocked,moving,
+  const eyeLevel=!blocked&&view==='first'&&bankExits.has(m.shot.id);
+  return {m,t,amount:ease(t*8)*ease((1-t)*4.2),x,z,d,focusPair,blocked,moving,eyeLevel,
     heroX:free?s.seat?.x??s.x:m.x,heroZ:free?s.seat?.z??s.z:m.z};
 }
 
@@ -280,7 +282,9 @@ export function lensFor(frame,y,portrait=0,turn=0) {
   const targetHeight=mix(plan[4],plan[5],lens==='collapse'||lens==='kneel'?ease(t*2.41):v)+(openAir.has(lens)?v*.65:0);
   const aim=[cx+Math.sin(heading)*forward,y+targetHeight,cz+Math.cos(heading)*forward];
   if(lens==='toss')aim[1]+=.86*Math.sin(Math.PI*clamp(t*shot.seconds/.48));
-  const eye=[cx+Math.sin(angle)*radius,y+height,cz+Math.cos(angle)*radius];
+  // Portrait inserts must end inside the camera return arm (6.6 m).
+  const arm=bankExits.has(shot.id)?Math.min(6.2,radius):radius;
+  const eye=[cx+Math.sin(angle)*arm,y+height,cz+Math.cos(angle)*arm];
   const fov=plan[6]+portrait*12-arc*(lens==='reply'?5:2);
   return {eye,aim,fov};
 }
@@ -298,7 +302,7 @@ export function doorRoutePoint(route, progress) {
 const range=(a,b)=>Math.hypot(a[0]-b[0],a[2]-b[2]);
 const alternatives=[0,53*rad,-53*rad,99*rad,-99*rad,Math.PI];
 export function frameCut(s,frame,y,portrait,clipEye) {
-  if(!frame||frame.blocked)return null;
+  if(!frame||frame.blocked||frame.eyeLevel)return null;
   const {m}=frame;
   if(m.shot.id==='train-brake'&&s.railIncident)return railShot(s,frame.t,portrait);
   // Stay on the street side of the facade. A normal shoulder camera would
@@ -319,7 +323,10 @@ export function frameCut(s,frame,y,portrait,clipEye) {
     let best=-Infinity;
     // For a held object, check the other shoulder before retreating
     // behind the speaker. Mirror the entire arc, not just its first frame.
-    const turns=m.door?[0,16*rad,-16*rad,36*rad,-36*rad]:m.shot.speakerProp?
+    // The bank facade is beside Milo. Keep the last frame looking down
+    // the escape route even if a passing vehicle masks the first shoulder.
+    const turns=bankExits.has(m.shot.id)?[0,12*rad,-6*rad,25*rad]:
+      m.door?[0,16*rad,-16*rad,36*rad,-36*rad]:m.shot.speakerProp?
       [0,-(m.shot.start+m.shot.end)*rad*m.side,53*rad,-53*rad,99*rad,-99*rad]:alternatives;
     for(const turn of turns){
       let score=1;

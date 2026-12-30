@@ -4,6 +4,7 @@ import { terrainHeight } from './island.mjs';
 import { clamp } from './habitat.mjs';
 import { hasCabin } from './fleet.mjs';
 import { bodyLanguage } from './moments.mjs';
+import { handheld } from './moment-art.mjs';
 import { carriedSupply, supplyGesture } from './inventory.mjs';
 
 const shirts=[0xd33b43,0x216c84,0xf7b846,0x8b5ca2,0x429d91,0x293c63];
@@ -146,11 +147,58 @@ function shoe(g,color){
   for(let i=0;i<3;i++)g.box(0,.061+i*.034,.008,.121,.014,.029,0xf2f3e7);
 }
 
+// Draw the same bag under the right fist and a folded knit hood in the
+// left. Both meshes are created on demand and follow the camera, never the
+// simulation transform. The ordinary running pose is restored at each end.
+function bankProps(pc,app,camera,material,Geometry) {
+  const cloth=new Geometry(),caseMesh=new Geometry();
+  const block=(x,y,z,w,h,d,c)=>caseMesh.box(x+.06,y-.282-h*.5,z-.077,w,h,d,c);
+  handheld({joint(){},box:block,bevel:block},'bag');
+  const knit=0x162137,edge=0x293958;
+  cloth.box(0,-.04,0,.139,.052,.089,edge);
+  cloth.box(0,-.084,0,.194,.052,.103,knit);
+  for(const side of sides)cloth.box(.092*side,-.128,0,.042,.065,.095,knit);
+  cloth.box(0,-.164,0,.227,.046,.106,knit);
+  cloth.box(-.01,-.218,0,.203,.07,.1,knit);
+  cloth.box(-.015,-.233,0,.222,.026,.124,edge);
+  cloth.box(-.017,-.25,.004,.23,.019,.121,0x10192c);
+  cloth.box(-.065,-.151,.053,.019,.065,.008,edge);
+  const bag=caseMesh.render(pc,app,camera,'Getaway bag',material);
+  bag.setLocalScale(.86,.86,.86);
+  return {hood:cloth.render(pc,app,camera,'Folded hood',material),bag};
+}
+
+function ease(x) {
+  const u=clamp(x,0,1);
+  return u*u*(3-2*u);
+}
+function unmask({hood,bag},left,right,t,span) {
+  const reach=ease(t/.33), release=ease((t-.4)/.46);
+  const lower=ease((t-.83)/.17);
+  const hx=-(.26-.084*reach+.102*release)*span;
+  const hy=-.36+.96*reach-.72*release-.25*lower;
+  const hz=-.48+.073*reach-.242*release;
+  left.setLocalPosition(hx,hy,hz);
+  left.setLocalEulerAngles(-7+63*reach-54*release,-22+12*reach,-19-20*reach+23*release);
+  hood.enabled=t>.35&&t<.97;
+  hood.setLocalPosition(hx+.03,hy-.03,hz-.082);
+  hood.setLocalEulerAngles(3+12*release,-17,18-27*release);
+  const lift=ease(t/.36)*ease((1-t)/.26);
+  const x=(.253+.036*lift)*span,y=-.355+.27*lift,z=-.48-.183*lift;
+  right.setLocalPosition(x,y,z);
+  right.setLocalEulerAngles(-7+16*lift,22-9*lift,19-28*lift);
+  bag.enabled=true;
+  bag.setLocalPosition(x,y,z);
+  bag.setLocalEulerAngles(-9+5*lift,-20-8*lift,3-11*lift);
+}
+
 // The camera carries the arm roots. A shared gait phase moves elbows, wrists
 // and the equipped prop together even while looking up, sprinting or landing.
 export function createHands(pc,app,camera,material,Geometry,bright=material) {
   let pose='', left,right,brass,flame,boot,shoeIndex, lastItem='', switchedAt=0;
-  return (s,first,driverRig)=>{
+  let props;
+  return (s,first,driverRig,exitTime=null)=>{
+    if(props)props.hood.enabled=props.bag.enabled=false;
     if(brass)brass.enabled=flame.enabled=false;
     if(boot)boot.enabled=false;
     const on = first && !s.onTrain && !s.busRide && !s.handsetOpen && !(s.scoped && s.aiming);
@@ -159,7 +207,7 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
     const grip=s.inCar && !s.leaning && s.rideType!=='skate';
     const bars=grip && ['motorcycle','bike'].includes(s.rideType);
     const gun=s.aiming || s.life.item==='pistol' && ['counter','till'].includes(s.film.scene) ? s.life.item : '';
-    const canCarry=!gun&&!s.inCar&&!s.swimming&&!s.seat&&!s.climb&&!s.ferry&&!s.arrest&&!s.defeat&&!s.jail;
+    const canCarry=exitTime==null&&!gun&&!s.inCar&&!s.swimming&&!s.seat&&!s.climb&&!s.ferry&&!s.arrest&&!s.defeat&&!s.jail;
     const use=canCarry?supplyGesture(s):null;
     const supply=canCarry&&(use?.id||carriedSupply(s));
     const item=gun||supply||'';
@@ -190,6 +238,11 @@ export function createHands(pc,app,camera,material,Geometry,bright=material) {
     const stumble=stumbleMix(s);
     const aspect=app.graphicsDevice.width/app.graphicsDevice.height;
     const span=Math.min(1,aspect/.94);
+    if(exitTime!=null&&!grip&&!gun&&!s.stillCuts){
+      props??=bankProps(pc,app,camera,material,Geometry);
+      unmask(props,left,right,exitTime,span);
+      return;
+    }
     const entry = s.stillCuts ? 0 : (1 - clamp((s.time - switchedAt) / .27, 0, 1)) ** 2;
     if(actual&&age>=0&&age<.39&&!s.stillCuts){
       if(!brass){

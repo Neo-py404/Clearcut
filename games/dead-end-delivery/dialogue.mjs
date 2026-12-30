@@ -58,6 +58,9 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
   const touchAreas=[get('interact')?.closest?.('.interaction-group'),get('sidegames')?.closest?.('.extra-actions'),
     get('belt'),get('jump')?.closest?.('.round-actions'),get('sprint'),get('joystick'),
     captions,get('incoming')].filter(Boolean);
+  const guide=get('lesson');
+  const overhead=[guide,get('study-return'),get('radar'),get('objective')?.parentElement,
+    get('camera-mode')?.parentElement,get('health')?.parentElement].filter(Boolean);
   let partner=null, status='', key='', ending=0, first=true;
   let framed, framedRight, anchor, challenge, joined;
   const quickRow=get('sidegames')?.closest('.extra-actions');
@@ -646,6 +649,36 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     cloud.hidden=false;
     showText((report.claim?.who || 'Jemand')+' meldet einen Raub. Lügen oder Flucht können zur Haft führen.');
   }
+  // Only run when a nearby speaker needs a new anchor. Slide along the
+  // edges of visible controls before letting a passive prompt cover a tap.
+  function freeSpot(x,y,w,h,controls){
+    const boxes=controls.concat(overhead.map(el=>el.getBoundingClientRect())).filter(b=>b.width&&b.height);
+    // In tight spaces a face is a softer constraint than a usable button.
+    const hero=world.projectSpot(s,1.4);
+    const hx=hero.x*innerWidth,hy=hero.y*innerHeight;
+    if(hero.z>=0&&hx>0&&hx<innerWidth&&hy>0&&hy<innerHeight)
+      boxes.push({left:hx-26,right:hx+26,top:hy-24,bottom:hy+34,weight:.001});
+    const overlap=(u,v)=>boxes.reduce((area,b)=>area+
+      (b.weight??1)*
+      Math.max(0,Math.min(u+w,b.right+5)-Math.max(u,b.left-5))*
+      Math.max(0,Math.min(v+h,b.bottom+5)-Math.max(v,b.top-5)),0);
+    let best=overlap(x,y)*1e6,px=x,py=y;
+    if(!best)return [x,y];
+    const xs=new Set([x]),ys=new Set([y]);
+    for(const b of boxes){
+      if(b.left>=w+13)xs.add(b.left-5-w);
+      if(b.right+w+13<=innerWidth)xs.add(b.right+5);
+      if(b.top>=h+13)ys.add(b.top-5-h);
+      if(b.bottom+h+13<=innerHeight)ys.add(b.bottom+5);
+    }
+    for(const u of xs)for(const v of ys){
+      const distance=(u-x)**2+(v-y)**2;
+      if(distance>=best)continue;
+      const score=distance+overlap(u,v)*1e6;
+      if(score<best){px=u;py=v;best=score;}
+    }
+    return [px,py];
+  }
   function position() {
     if (!partner || cloud.hidden || performance.now()<blockedUntil) return;
     const p=world.projectSpot(partner,partner.animal?.64:1.53);
@@ -655,7 +688,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     // Avoid chasing head bob, a turning camera and the first steps of a
     // passer-by. Resize, a substantial move or another menu may re-anchor.
     if(!first && anchor && anchor.w===w && anchor.h===h && anchor.phase===status &&
-        anchor.width===innerWidth && anchor.height===innerHeight &&
+        anchor.width===innerWidth && anchor.height===innerHeight && anchor.guide===guide?.hidden &&
         (status!=='near'||cloud.matches(':hover')&&matchMedia('(hover:hover)').matches||
          anchor.quiet===captions?.hidden&&anchor.rowH===rowH&&anchor.rowW===rowW&&Math.abs(left-anchor.left)<Math.min(115,innerWidth*.13) && Math.abs(high-anchor.high)<66))return;
     // Keep the character's face clear without covering the nearby speaker.
@@ -687,7 +720,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
       framedRight=challenge?innerHeight>=520:partner.animal?hero<innerWidth*.5:space<0;
     }
     framed=edge;
-    const right=edge?framedRight:s.talkTarget && left>w+72 ? false : penalty(true)<=penalty(false);
+    let right=edge?framedRight:s.talkTarget && left>w+72 ? false : penalty(true)<=penalty(false);
     let x=edge?(right?innerWidth-w-14:14):forSide(right);
     // A passer-by on the pavement can stand right beside the destination
     // chip. Use the spare part of the pointer gap before obscuring the name.
@@ -715,9 +748,13 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
       const receipt=get('work-receipt');
       if(!receipt.hidden)ceiling=Math.max(top,receipt.getBoundingClientRect().bottom+5);
     }
-    const y=clamp(edge?top:high-h*.46,Math.min(ceiling,Math.max(12,bottom-h)),Math.max(12,bottom-h));
+    let y=clamp(edge?top:high-h*.46,Math.min(ceiling,Math.max(12,bottom-h)),Math.max(12,bottom-h));
+    if(status==='near'&&!edge&&(innerHeight<=570||innerWidth<=600)){
+      [x,y]=freeSpot(x,y,w,h,controls);
+      right=x+w/2>left;
+    }
     const id=Math.round(x)+','+Math.round(y);
-    anchor={x,y,left,high,w,h,rowH,rowW,width:innerWidth,height:innerHeight,phase:status,quiet:captions?.hidden};
+    anchor={x,y,left,high,w,h,rowH,rowW,width:innerWidth,height:innerHeight,phase:status,quiet:captions?.hidden,guide:guide?.hidden};
     if (first || cloud.dataset.xy!==id || cloud.classList.contains('left')===right) {
       cloud.dataset.xy=id;
       cloud.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0)';

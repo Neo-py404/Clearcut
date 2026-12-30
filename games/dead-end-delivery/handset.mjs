@@ -72,7 +72,7 @@ function lesson(s, next, actor, objective, point) {
       !run.stage ? 'Springe mit dem Board.' : run.trickAt!=null?'Landung abwarten':fine?'Leertaste beim Absprung zweimal drücken':'Beim Absprung zweimal auf Springen tippen'];
   }
   if (s.construction?.operating) return ['Kransteuerung', fine ? 'WASD drehen und ausfahren · I / K Höhe · E bedienen · X aussteigen' :
-    'Links drehen und ausfahren · Pfeile für die Höhe · Tippen zum Greifen'];
+    'Mit dem Stick drehen und ausfahren · Pfeile für die Höhe · Tippen zum Greifen'];
   if(s.unit==='tunnel')return ['Kanalnetz','Skizze im Inventar · Gelbe Leitern führen hinauf','ladder'];
   if (s.jail) {
     const c=s.jail;
@@ -99,21 +99,23 @@ function lesson(s, next, actor, objective, point) {
   const age = s.time - s.film.since;
   const use = fine ? 'E drücken' : 'Goldene Taste antippen';
   if(s.film.tour||s.film.ring)return null;
-  if(s.film.firstSteps)return [fine?'W A S D · Zum Handy':'Linker Stick · Zum Handy',
-    fine?'Mit der Maus ziehen und umsehen':'Rechts wischen und umsehen'];
+  const rightStick=controls?.classList.contains('lefty');
+  if(s.film.firstSteps)return [fine?'W A S D · Zum Handy':rightStick?'Rechter Stick · Zum Handy':'Linker Stick · Zum Handy',
+    fine?'Mit der Maus ziehen und umsehen':rightStick?'Links wischen und umsehen':'Rechts wischen und umsehen'];
   if (scene === 'ward' || scene === 'shift' && age < 9) {
     if (next && scene==='ward')return [(fine?'E · ':'')+next.label,use,'ward'];
-    if (next?.id === 'pizzeria') return [next.label,use + ' · ' + (fine ? 'Leertaste zum Springen' : 'Rechts unten springst du')];
+    if (next?.id === 'pizzeria') return [next.label,use + ' · ' + (fine ? 'Leertaste zum Springen' : rightStick?'Unten links springen':'Unten rechts springen')];
     return [scene === 'ward' ? 'Zum Brief am Küchentisch' : 'Geh zum goldenen Ring', fine ? 'W folgt der Kamera · Ziehen oder V für Maussicht · E benutzen' :
-      'Links steuern · Rechts wischen zum Umsehen'];
+      rightStick?'Rechts steuern · Links wischen zum Umsehen':'Links steuern · Rechts wischen zum Umsehen'];
   }
   if (scene === 'shift') {
     if (age > 25) return null;
     if (actor) return ['Leute kennenlernen', fine ? 'F reden · E benutzen · M Karte' : 'Auf die Sprechblase tippen · Weggehen beendet das Gespräch'];
-    return ['Unterwegs', fine ? 'Leertaste springen · Umschalt sprinten · C Kamera' : 'Links sprinten · Rechts springen · Oben die Kamera wechseln'];
+    return ['Unterwegs', fine ? 'Leertaste springen · Umschalt sprinten · C Kamera' :
+      rightStick?'Rechts sprinten · Links springen · Kamera oben':'Links sprinten · Rechts springen · Kamera oben'];
   }
   if (scene === 'bag') return [fine?'1 · Pistole ausrüsten':'Pistole ausrüsten',
-    fine?'Mit 1 direkt wählen oder mit B den Rucksack öffnen.':'Tippe unten rechts auf die Pistole oder öffne den Rucksack.','bag'];
+    fine?'Mit 1 direkt wählen oder mit B den Rucksack öffnen.':'Tippe unten auf die Pistole oder öffne den Rucksack.','bag'];
   if (scene === 'counter') return [next?.id==='film:counter'&&fine?'E · Juri ansprechen':'Juri · Schalter 2',
     (fine ? 'E Reden · Q Zielen · R Schiessen' : 'Juri ansprechen oder zielen') + ' · Schüsse verkürzen die Frist','counter'];
   if (scene === 'till' && s.film.juriDown) return s.film.keycard||s.film.code
@@ -130,7 +132,7 @@ function lesson(s, next, actor, objective, point) {
       s.film.bloodless?'Haupteingang 2 Sterne · Personalgang vor Ablauf 1, danach 3':'Schüsse oder Knall · Beide Ausgänge 3 Sterne','exit'];
   }
   if (scene==='leave')return [point.label,point.detail+' · Wechsel an der anderen Tür möglich','exit'];
-  if (scene==='service')return [point.label,point.detail+' · Am Eingang geht es zurück'];
+  if (scene==='service')return [point.label,point.detail+' · Am Eingang geht es zurück','exit'];
   if (scene === 'vault') return [point?.label || 'Geld einpacken',
     Number.isFinite(s.film.collectingAt)?'Milo packt das Geld ein …':next?use:
     s.film.bundles?'Im Mittelgang bleiben · Zurück zur Tür für den Ausstieg':'Im Mittelgang bis zum ersten Tisch gehen.','vault'];
@@ -163,7 +165,7 @@ function lesson(s, next, actor, objective, point) {
   }
   if (scene==='end' && s.film.chosen==='care'&&!deferRentGuide(s))
     return [s.film.rentCancelled?'Miete ausgesetzt · $0':'Wohnung gesichert · $180 bezahlt','Karriere → Maras B-Seite · '+s.careers.history.family.length+'/3 Kapitel'];
-  if(s.inCar&&s.leaning&&!s.stars)return ['Am Seitenfenster',fine?'Maus zum Zielen · R schiessen · Q zurück':'Rechts ziehen zum Zielen · Rot schiesst'];
+  if(s.inCar&&s.leaning&&!s.stars)return ['Am Seitenfenster',fine?'Maus zum Zielen · R schiessen · Q zurück':'Zum Zielen wischen · Rot schiesst'];
   if (scene==='free' && s.aiming && ['pistol','sniper','compact','mg'].includes(s.life.item) && !s.stars && !s.life.history.length)
     return ['Ein Schuss löst Fahndung aus',fine?'R schiessen · 1 wegstecken':'Roter Knopf schiesst · Waffe antippen zum Wegstecken'];
   if (point && scene !== 'pay' && scene !== 'dealer') return [point.label, next ? use : point.detail + ' · ' + Math.ceil(distance(s, point)) + ' m',
@@ -242,7 +244,7 @@ export function updateHints(s, world, next, actor, objective, point, cue, inside
   const duplicate=Number.isFinite(s.film.collectingAt)||point?.fixed||next?.shelter||next?.id==='cell:file'||s.jail?.digging||
     ready&&(indoor||next.radio||actor&&!get('local-use').hidden||next.id.startsWith('contract:')&&next.disabled||
       next.prop?.auditorium||
-      point&&(s.unit==='bank'&&['unlocked','leave'].includes(s.film.scene)||s.unit==='vault')||
+      point&&(s.unit==='bank'&&['unlocked','leave'].includes(s.film.scene)||s.unit==='vault'||s.unit==='service')||
       point&&(next.id==='film:bag'||small||s.aiming&&s.film.scene==='counter')||small&&next.id.startsWith('claim-'));
   marker.hidden = next?.id==='cell:library' || next?.id==='desk'&&!indoor || duplicate || (world.insertActive && !!s.moment?.tower) || s.film.scene==='raid' && s.aiming || !target || !Number.isFinite(target.z) || s.film.talking || s.film.keypad || (s.aiming && !point) || (actor && !point && !next?.id?.startsWith('claim-')) ||
     !!cue?.wide && cue.age < 1.6 || s.inCar || s.onTrain || s.ferry;

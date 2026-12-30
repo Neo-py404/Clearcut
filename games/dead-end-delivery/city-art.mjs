@@ -17,8 +17,8 @@ const accents = [0x9a6277, 0xcd6550, 0x397485, 0x729458, 0x526693, 0x9e614f];
 const letters = {
   A: '25755', B: '65656', C: '34443', D: '65556', E: '74647', F: '74644',
   G: '34553', H: '55755', I: '72227', J: '11152', K: '55655', L: '44447',
-  M: '57755', N: '57775', O: '25552', P: '65644', Q: '25573', R: '65655',
-  S: '34216', T: '72222', U: '55557', V: '55552', W: '55775', X: '55255',
+  M: [17,27,21,17,17], N: [17,25,21,19,17], O: '25552', P: '65644', Q: '25573', R: '65655',
+  S: '34216', T: '72222', U: '55557', V: '55552', W: [17,17,21,21,10], X: '55255',
   Y: '55222', Z: '71247', '0': '75557', '1': '26227', '2': '71247', '7': '71122',
   '3': '71717', '4':'55711', '5':'74717', '6':'74757', '8':'75757', '9':'75717',
   '!': '22202', ' ': '00000'
@@ -31,19 +31,26 @@ function panel(g, x, y, z, w, h, color, top = color) {
 
 export function sign(g, x, y, z, text, cell, color, side = -1) {
   // Looking along +Z, screen right is -X. Merge runs on each scanline.
-  let left = -(text.length * 4 - 1) * 0.5;
+  // M, N and W need five columns for their diagonals. Fit the entire
+  // word in its old panel so the same signs still clear frames and trim.
+  const units=text.length*4-1;
+  let width=units;
+  for(const ch of text)if(Array.isArray(letters[ch]))width+=2;
+  const step=cell*units/width;
+  let left=-width*.5;
   for (const ch of text) {
+    const glyph=letters[ch],columns=Array.isArray(glyph)?5:3,mask=1<<(columns-1);
     for (let row = 0; row < 5; row++) {
-      const bits = Number(letters[ch][row]);
-      for (let i = 0; i < 3; i++) {
-        if (!(bits & (4 >> i))) continue;
+      const bits = Number(glyph[row]);
+      for (let i = 0; i < columns; i++) {
+        if (!(bits & (mask >> i))) continue;
         const from = i;
-        while (i < 2 && bits & (4 >> (i + 1))) i++;
-        panel(g, x + side * (left + (from + i + 1) / 2) * cell, y + (4 - row) * cell,
-          z, cell * (i - from + 1), cell, color);
+        while (i+1<columns && bits & (mask >> (i + 1))) i++;
+        panel(g, x + side * (left + (from + i + 1) / 2) * step, y + (4 - row) * cell,
+          z, step * (i - from + 1), cell, color);
       }
     }
-    left += 4;
+    left += columns+1;
   }
 }
 

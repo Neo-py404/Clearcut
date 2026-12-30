@@ -1816,7 +1816,7 @@ export function createPhone(ctx) {
       ['Minispiele', 'Im Handy findest du 25 Spiele. Mit Üben kannst du sie überall ausprobieren. Für Geld und Rekorde folgst du der Route zum jeweiligen Spielort.'],
       ['Taxi', 'Wähle auf der Karte ein Gebäude als Ziel. Öffne draussen zu Fuss die Taxi-App. Die Fahrt kostet Geld. Bei einer Fahndung oder mit einer Lieferung musst du selbst fahren.'],
       ['Spielstände', 'Alle vier Plätze beginnen in Westkai. Das Archiv bewahrt ältere Stadtbesuche. Kinderfreundlich und Brutal werden getrennt gespeichert. Unter Einstellungen kommst du mit «Zum Start» zurück.'],
-      ['Unterwegs', 'W oder Stick nach vorne folgt deinem Blick. A und D bewegen dich seitwärts. Rechts wischen, die Maus ziehen oder ← / → drehen die Kamera. C wechselt die Perspektive. Umschalt zum Sprinten, Leertaste zum Springen oder Bremsen.'],
+      ['Unterwegs', 'W oder Stick nach vorne folgt deinem Blick. A und D bewegen dich seitwärts. Zum Umsehen über die freie Fläche wischen, mit der Maus ziehen oder ← / → drücken. C wechselt die Perspektive. Umschalt zum Sprinten, Leertaste zum Springen oder Bremsen.'],
       ['Interagieren', 'E führt die goldene Aktion aus. X wählt die zweite Aktion. Drücke neben einem besetzten Fahrzeug fünfmal hintereinander auf die Aktionstaste.'],
       ['Gespräche', 'Schau zu einer Person und tippe auf ihren Namen oder drücke F. Stehen mehrere Leute beieinander, kannst du im Gespräch unter «Auch in der Nähe» zu einer anderen Person wechseln.'],
       ['Eine eigene Geschichte', 'J öffnet die Missionen. Im Reiter Geschichte hilfst du Mina bei ihrem Film. Für Sofias Pizzaschicht und die Suche nach Lu öffnest du Klassiker. Unter Freizeit findest du kleine Herausforderungen.'],

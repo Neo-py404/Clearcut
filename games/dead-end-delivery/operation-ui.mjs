@@ -152,7 +152,7 @@ export function createOpsUI(root,profile,prefs){
     root.classList.toggle('op-touch',touch);
     nodes.pc.innerHTML=tag('WASD','Laufen')+tag('␣','Zeitsprung')+tag('F','Rolle')+tag('G','Granate')+tag('Q','Waffe')+tag('L','Nachladen')+tag('V','Maus');
     nodes['guide-keys'].innerHTML=touch?
-      '<p>Links laufen, rechts zum Zielen ziehen. Halte das Fadenkreuz gedrückt und ziehe zum Feuern mit dem Daumen.</p>'+
+      '<p>'+(prefs.lefty?'Rechts laufen, links zum Zielen ziehen.':'Links laufen, rechts zum Zielen ziehen.')+' Halte das Fadenkreuz gedrückt und ziehe zum Feuern mit dem Daumen.</p>'+
       '<p>Tippe auf die Waffe zum Wechseln und auf die Munition zum Nachladen. Nutze die Rolle zum Ausweichen.</p>':
       tag('WASD','Laufen')+tag('Shift','Sprint')+tag('Maus','Zielen')+tag('Klick / R','Feuern')+tag('Rechtsklick','Zoom')+
       tag('Leertaste','Zeitsprung')+tag('G','Granate')+tag('F','Rolle')+tag('Q','Waffe')+tag('L','Nachladen')+
@@ -454,7 +454,7 @@ export function createOpsUI(root,profile,prefs){
     const hint=r.inver?.arrival!=null?(r.touch?'Zum H laufen · Kufe antippen':'Zum H laufen · E zum Festhalten'):
       aim.wall?.kind==='drum'?'Gasfass · Abstand halten!':
       bark|| (r.clock<=r.hintUntil?r.hint:!r.practice&&r.clock<4.5&&!r.stats.shots&&!r.leap?
-      (r.touch?'Rechts ziehen · Feuerknopf halten und zielen':'Ziehen zum Zielen · Linksklick halten zum Feuern'):'');
+      (r.touch?'Ziehen zum Zielen · Feuerknopf halten':'Ziehen zum Zielen · Linksklick halten zum Feuern'):'');
     ids.hint.classList.toggle('op-bark',!!bark);
     put(ids.hint,hint);
     visible(ids.hint,!!hint&&!near);
