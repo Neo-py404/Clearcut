@@ -1,4 +1,4 @@
-const cacheName = 'studyflow-learning-v9-8cd9ffe1d74a';
+const cacheName = 'studyflow-learning-v11-ac414fa5b499';
 const files = [
   './index.html', './styles/site.css', './learning/app.js', './learning/curriculum.js',
   './learning/practice.js', './learning/locales.js', './manifest.json', './assets/icon.png', './assets/icon-192.png',

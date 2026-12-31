@@ -1118,7 +1118,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media(max-width:460px) {
   #study-return { font-size:0; max-width:88px; gap:3px; }
   #study-return .icon { width:14px; height:14px; flex:none; }
-  #study-return::after { content:'Studyflow'; font-size:.71rem; }
+  #study-return::after { content:'Lernen'; font-size:.71rem; }
 }
 @media(max-width:400px) {
   .game .game-metrics .vitals { gap:4px; padding-inline:5px; }
@@ -2603,7 +2603,7 @@ body.mouse-play #interact::before,body.mouse-play #alternate::before,body.mouse-
 }
 #story-film:not([hidden]) ~ .hud {visibility:hidden}
 /* Let the decoder finish before the first line or the dissolve. Keep
-   Pause, recovery controls and the return to StudyFlow available. */
+   Pause, recovery controls and the return to Clearcut available. */
 #story-film.waiting-frame.hold-scene {
   background:linear-gradient(#080a14d9, #080a1459 30% 70%, #080a14d9);
 }
@@ -3033,7 +3033,7 @@ button.pack-slot {cursor:pointer;touch-action:manipulation}
 #vehicle-grip p.missed{color:#ffaaa2}
 #vehicle-grip button{width:100%;min-height:44px}
 
-/* Sperrfeuer uses the city canvas and the persistent StudyFlow return. */
+/* Sperrfeuer uses the city canvas and the persistent Clearcut return. */
 @media(max-width:400px) and (max-height:665px) and (orientation:portrait){
   .startup.afterdark { padding-bottom:max(2vh,env(safe-area-inset-bottom)); }
   .startup.afterdark h1 { width:min(72vw,39dvh); margin-bottom:1vh; }
@@ -3241,7 +3241,7 @@ button.pack-slot {cursor:pointer;touch-action:manipulation}
 .op-mirror .op-pad button>* { transform:scaleX(-1); }
 
 /* Reflex actions replace the clutter around the sight. Health, pause and
-   the persistent StudyFlow return stay visible while the world slows. */
+   the persistent Clearcut return stay visible while the world slows. */
 #operations .op-reflex { padding:7px 14px; color:#adffda; background:#082525eb; min-height:44px; border-color:#7df2c69c; }
 #op-hint.op-bark { background:#061b20ec; color:#ecfff6; border-left:3px solid #92f8c9; font-size:14px; }
 .op-counter #op-live { background:linear-gradient(0deg,#03110f 0 4%,#04171191 4%,transparent 39% 82%,#05191580 96%,#03110f 96%);
@@ -5616,7 +5616,7 @@ summary.duty-heading::after {
 /* A second toolbar row would cover context actions on short landscape phones. */
 @media(max-height:361px) and (min-width:535px) {
   .game:has(#hud:not([hidden])) #study-return { font-size:0; padding-inline:6px; gap:2px; }
-  .game:has(#hud:not([hidden])) #study-return::after { content:'Studyflow'; font-size:.71rem; }
+  .game:has(#hud:not([hidden])) #study-return::after { content:'Lernen'; font-size:.71rem; }
   .game .game-metrics { display:grid; grid-template-columns:auto auto; gap:5px; align-items:start; }
   .game-metrics > p { grid-column:1/-1; justify-self:end; }
   .game .quick-actions { gap:3px; }
@@ -5716,7 +5716,7 @@ summary.duty-heading::after {
   }
 }
 @media(min-width:768px) and (min-height:491px) {
-  /* Centre between the StudyFlow return and the complete toolbar. A
+  /* Centre between the Clearcut return and the complete toolbar. A
      connected mouse, tablet rotation or long translation changes the gap. */
   #hud #rear-view, #hud:has(#mouse-view:not([hidden])) #rear-view {
     --right-edge:calc(var(--toolbar-span,508px) + var(--side) + 8px);

@@ -1,4 +1,4 @@
-/* Sperrfeuer uses the city canvas and the persistent StudyFlow return. */
+/* Sperrfeuer uses the city canvas and the persistent Clearcut return. */
 @media(max-width:400px) and (max-height:665px) and (orientation:portrait){
   .startup.afterdark { padding-bottom:max(2vh,env(safe-area-inset-bottom)); }
   .startup.afterdark h1 { width:min(72vw,39dvh); margin-bottom:1vh; }
@@ -206,7 +206,7 @@
 .op-mirror .op-pad button>* { transform:scaleX(-1); }
 
 /* Reflex actions replace the clutter around the sight. Health, pause and
-   the persistent StudyFlow return stay visible while the world slows. */
+   the persistent Clearcut return stay visible while the world slows. */
 #operations .op-reflex { padding:7px 14px; color:#adffda; background:#082525eb; min-height:44px; border-color:#7df2c69c; }
 #op-hint.op-bark { background:#061b20ec; color:#ecfff6; border-left:3px solid #92f8c9; font-size:14px; }
 .op-counter #op-live { background:linear-gradient(0deg,#03110f 0 4%,#04171191 4%,transparent 39% 82%,#05191580 96%,#03110f 96%);

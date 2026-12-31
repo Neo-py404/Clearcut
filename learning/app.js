@@ -240,7 +240,7 @@ function renderContent() {
   const { page, id } = route();
   document.querySelector('#main').innerHTML = showSearch(page, id);
   const label = document.querySelector('main h1')?.textContent;
-  document.title = label ? `${label} · Studyflow` : 'Studyflow';
+  document.title = label ? `${label} · Clearcut` : 'Clearcut';
 }
 
 function render() {
@@ -253,8 +253,8 @@ function render() {
   root.dataset.motion = state.settings.motion;
   skip.textContent = t('skip');
   app.innerHTML = `<div class="shell"><aside class="sidebar">
-      <a href="#home" class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><strong>Studyflow</strong></a>
-      <nav aria-label="Studyflow">${Object.entries(nav).map(([id, icon]) => {
+      <a href="#home" class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><strong>Clearcut</strong></a>
+      <nav aria-label="Clearcut">${Object.entries(nav).map(([id, icon]) => {
         const compact = id === 'settings' ? 'compactSettings' : id === 'bookmarks' ? 'compactBookmarks' : id;
         return `<a href="#${id}" aria-label="${t(id)}" ${selected === id ? 'aria-current="page"' : ''}>
           <span class="nav-icon" aria-hidden="true">${icon}</span><span class="nav-label">${t(id)}</span><span class="compact-label">${t(compact)}</span></a>`;

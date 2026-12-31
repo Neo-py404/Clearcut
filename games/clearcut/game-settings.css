@@ -230,7 +230,7 @@
 /* A second toolbar row would cover context actions on short landscape phones. */
 @media(max-height:361px) and (min-width:535px) {
   .game:has(#hud:not([hidden])) #study-return { font-size:0; padding-inline:6px; gap:2px; }
-  .game:has(#hud:not([hidden])) #study-return::after { content:'Studyflow'; font-size:.71rem; }
+  .game:has(#hud:not([hidden])) #study-return::after { content:'Lernen'; font-size:.71rem; }
   .game .game-metrics { display:grid; grid-template-columns:auto auto; gap:5px; align-items:start; }
   .game-metrics > p { grid-column:1/-1; justify-self:end; }
   .game .quick-actions { gap:3px; }
@@ -330,7 +330,7 @@
   }
 }
 @media(min-width:768px) and (min-height:491px) {
-  /* Centre between the StudyFlow return and the complete toolbar. A
+  /* Centre between the Clearcut return and the complete toolbar. A
      connected mouse, tablet rotation or long translation changes the gap. */
   #hud #rear-view, #hud:has(#mouse-view:not([hidden])) #rear-view {
     --right-edge:calc(var(--toolbar-span,508px) + var(--side) + 8px);

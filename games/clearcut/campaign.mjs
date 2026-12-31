@@ -121,9 +121,9 @@ export const inOpening = state => inWard(state) || state.film.scene==='approach'
 export const lockedInScene = inOpening;
 const between = (v, low, high) => Number.isFinite(v) ? Math.max(low, Math.min(high, v)) : low;
 export const scenes = {
-  ward: ['01', 'Sieben Dollar', 'Milo · Marktgasse 17', 'Schon wieder Post.'],
+  ward: ['01', 'Miete fällig', 'Milo · Marktgasse 17', 'Schon wieder Post.'],
   letter: ['01', 'Letzte Mahnung', 'Vera · Hausverwaltung', 'Lies die rote Zeile. Morgen um acht brauche ich die Miete.'],
-  choice: ['01','Sieben Dollar','Milo','Sofia hat noch eine Schicht frei. Oder ich ziehe Kiras Plan durch.'],
+  choice: ['01','Miete fällig','Milo','Sofia hat noch eine Schicht frei. Oder ich ziehe Kiras Plan durch.'],
   approach: ['02','Marktgasse','Milo','Raus aus der Wohnung. Die Bank ist gleich um die Ecke.'],
   promise: ['01', 'Die Entscheidung', 'Milo · Wohnung 101', 'Siebzehn Schichten. Und doch fehlen mir 173 Dollar. Mein Rucksack steht an der Tür.'],
   bag: ['02', 'Die Stadtbank', 'Milo · Hinter der Glastür', 'Los.'],

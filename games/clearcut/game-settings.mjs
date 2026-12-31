@@ -418,7 +418,7 @@ export function createSettings({chapterMenu,prepareChapter,prefs,defaults,apply,
     dialog.lang=t('de-CH','en');
     header.textContent=t('Einstellungen','Settings');
     byId('quick-return').querySelector('.full-label').textContent=t('Zurück zu ','Back to ');
-    byId('quick-return').setAttribute('aria-label',t('Zurück zu Studyflow','Back to Studyflow'));
+    byId('quick-return').setAttribute('aria-label',t('Zum Lernbereich','Back to learning'));
     close.setAttribute('aria-label',t('Schliessen','Close'));
     reset.replaceChildren(icon('reset'),t('Zurücksetzen','Reset tab'));
     done.replaceChildren(t('Fertig','Done'),icon('check'));

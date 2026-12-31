@@ -1,4 +1,4 @@
-# Sieben Dollar – Flucht aus Westkai · Credits
+# Clearcut · Credits
 
 ## Game and sound design
 
@@ -6,9 +6,9 @@ The city, dialogue, original score, pixel lettering and six tracks on the Nachts
 
 ## Engine
 
-[PeerJS 1.5.5](https://github.com/peers/peerjs) © 2015 Michelle Bu and Eric Zhang. [MIT licence](games/dead-end-delivery/vendor/peerjs-1.5.5/LICENSE.txt).
+[PeerJS 1.5.5](https://github.com/peers/peerjs) © 2015 Michelle Bu and Eric Zhang. [MIT licence](games/clearcut/vendor/peerjs-1.5.5/LICENSE.txt).
 
-[PlayCanvas 2.24.3](https://github.com/playcanvas/engine) © 2011–2026 PlayCanvas Ltd. [MIT licence](games/dead-end-delivery/vendor/playcanvas-2.24.3/LICENSE.txt).
+[PlayCanvas 2.24.3](https://github.com/playcanvas/engine) © 2011–2026 PlayCanvas Ltd. [MIT licence](games/clearcut/vendor/playcanvas-2.24.3/LICENSE.txt).
 
 ## In-game cinema
 

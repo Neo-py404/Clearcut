@@ -1507,7 +1507,7 @@ function warmStreetProps(pc, app, camera, material) {
 }
 
 export function createWorld(pc, app) {
-  const root = new pc.Entity('Sieben Dollar – Flucht aus Westkai', app);
+  const root = new pc.Entity('Clearcut', app);
   app.root.addChild(root);
   function child(name) {
     const entity = new pc.Entity(name, app);

@@ -377,7 +377,7 @@ export function createCoop({state,save,say,world}) {
         }
         const intro=add('strong','Wohnung 101 · 2 bis 4 Spieler','crew-intro');
         intro.prepend(icon('contacts'));
-        add('p',mode==='local'?'Öffnet denselben StudyFlow-Server in eurem lokalen Netz.':
+        add('p',mode==='local'?'Öffnet denselben Clearcut-Server in eurem lokalen Netz.':
           mode==='online'?'Beim Verbinden sehen PeerJS Cloud, Google STUN und Mitspieler deine IP-Adresse. Teile den Code privat. Der Gastgeber bleibt im Spiel.':
           'Nutzt denselben vertrauenswürdigen HTTPS-Server. Er erhält eure Spielfiguren und die Einrichtung von Wohnung 101.');
         if(mode==='custom')field('Eigener Server',server,i=>server=i.value.trim(),'url').placeholder='https://…';

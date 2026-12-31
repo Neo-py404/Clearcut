@@ -66,7 +66,7 @@
 }
 #story-film:not([hidden]) ~ .hud {visibility:hidden}
 /* Let the decoder finish before the first line or the dissolve. Keep
-   Pause, recovery controls and the return to StudyFlow available. */
+   Pause, recovery controls and the return to Clearcut available. */
 #story-film.waiting-frame.hold-scene {
   background:linear-gradient(#080a14d9, #080a1459 30% 70%, #080a14d9);
 }

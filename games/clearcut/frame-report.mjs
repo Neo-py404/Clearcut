@@ -110,7 +110,7 @@ export function loadReports(value) {
 }
 
 export function reportText(score) {
-  return ['Sieben Dollar – Flucht aus Westkai', score.title, (score.elapsed / 1000).toFixed(1) + ' s',
+  return ['Clearcut', score.title, (score.elapsed / 1000).toFixed(1) + ' s',
     'Ø ' + score.fps.toFixed(1) + ' FPS', 'P95 ' + score.p95.toFixed(1) + ' ms',
     'Max. ' + score.longest.toFixed(1) + ' ms', score.slow + '/' + score.frames + ' über 50 ms',
     score.minEdge + '–' + score.maxEdge + ' px'].join(' · ');

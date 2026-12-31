@@ -1,8 +1,8 @@
 export const plannedGames = [
   {
-    "id": "dead-end-delivery",
-    "title": "Sieben Dollar – Flucht aus Westkai",
-    "cover": "../games/dead-end-delivery/assets/sieben-dollar.png",
+    "id": "clearcut",
+    "title": "Clearcut",
+    "cover": "../games/clearcut/assets/clearcut.png",
     "description": {
       "de": "Sieben Dollar in der Tasche, 180 Dollar Miete offen. Knack mit Milo den Tresor der Stadtbank, entkomm über die A7 und finde deinen Weg durch zwei Hafenstädte.",
       "en": "Seven dollars in your pocket and $180 in overdue rent. Crack the vault with Milo, escape on the A7 and make your way through two port cities."
@@ -11,7 +11,7 @@ export const plannedGames = [
       "de": "Städtische Open World",
       "en": "Urban open world"
     },
-    "url": "../games/dead-end-delivery/index.html"
+    "url": "../games/clearcut/index.html"
   },
   {
     "id": "the-iron-wilds",

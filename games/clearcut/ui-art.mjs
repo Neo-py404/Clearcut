@@ -62,7 +62,7 @@ export function icon(name) {
   return svg;
 }
 
-// Draw the two rows as paths, keeping the same chunky lettering on iOS and desktop.
+// Draw the title as paths, keeping the same chunky lettering on iOS and desktop.
 const letters = {
   A: '011110/111111/110011/110011/111111/111111/110011/110011/110011',
   B: '111110/111111/110011/110011/111110/110011/110011/111111/111110',
@@ -107,8 +107,8 @@ function lettering(text, y, height, spacing, color, shade) {
 export function decorate() {
   for (const element of document.querySelectorAll('[data-icon]')) element.prepend(icon(element.dataset.icon));
   const logo = svgNode('svg', { viewBox: '0 0 372 118', class: 'logo', 'aria-hidden': true });
-  logo.append(lettering('SIEBEN DOLLAR', 7, 64, 1, '#fff0ce', '#d24b40'),
-    lettering('FLUCHT AUS WESTKAI', 84, 25, 2, '#ffbf42', '#c86336'));
-  document.getElementById('title').replaceChildren(logo);
+  const title = document.getElementById('title');
+  logo.append(lettering(title.getAttribute('aria-label').toUpperCase(), 9, 92, 1, '#fff0ce', '#d24b40'));
+  title.replaceChildren(logo);
   document.getElementById('film-title')?.replaceChildren(logo.cloneNode(true));
 }

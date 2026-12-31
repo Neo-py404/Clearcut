@@ -1,4 +1,4 @@
-// Original low-poly character designs for Sieben Dollar. All measurements
+// Original low-poly character designs for Clearcut. All measurements
 // in metres. Each actor is one indexed mesh with rigid, joint-local segments.
 import { perform, handheld } from './moment-art.mjs';
 import { advanceFootPhase, wrapView } from './on-foot.mjs';

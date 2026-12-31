@@ -2,13 +2,13 @@ import { plannedGames, playtest } from './registry.js';
 
 const translations = {
   de: {
-    library: 'Spielebibliothek', tests: 'Playtest', study: 'Zurück zu Studyflow', back: 'Zurück zur Bibliothek',
+    library: 'Spielebibliothek', tests: 'Playtest', study: 'Zurück zu Clearcut', back: 'Zurück zur Bibliothek',
     planned: 'Geplant', available: 'Spielbarer Test', solo: 'Einzelspieler', multi: 'Mehrspieler', play: 'Playtest starten',
     ready: 'Jetzt spielbar', start: 'Spiel starten',
     missing: 'Spiel nicht gefunden', settings: 'Lerneinstellungen'
   },
   en: {
-    library: 'Game library', tests: 'Playtest', study: 'Back to Studyflow', back: 'Back to the library',
+    library: 'Game library', tests: 'Playtest', study: 'Back to Clearcut', back: 'Back to the library',
     planned: 'Planned', available: 'Playable test', solo: 'Single-player', multi: 'Multiplayer', play: 'Start playtest',
     ready: 'Available now', start: 'Play game',
     missing: 'Game not found', settings: 'Learning settings'
@@ -24,7 +24,7 @@ document.querySelector('#return').textContent = copy.study;
 document.querySelector('#study-settings').textContent = copy.settings;
 
 function cover(game) {
-  return game.cover ? `<img src="${game.cover}" alt="" width="1585" height="992" decoding="async">` : '';
+  return game.cover ? `<img src="${game.cover}" alt="" width="1586" height="992" decoding="async">` : '';
 }
 
 function card(game) {
@@ -52,9 +52,9 @@ function detail(game) {
 
 function render(moveFocus = false) {
   const id = location.hash.startsWith('#game/') ? location.hash.slice(6) : null;
-  const game = games.get(id);
+  const game = games.get(id === 'dead-end-delivery' ? 'clearcut' : id);
   main.innerHTML = id === null ? library() : detail(game);
-  document.title = (id === null ? copy.library : game?.title || copy.missing) + ' · Afterhours';
+  document.title = (id === null ? copy.library : game?.title || copy.missing) + ' · Clearcut Arcade';
   if (moveFocus) {
     window.scrollTo(0, 0);
     main.querySelector('h1').focus({ preventScroll: true });

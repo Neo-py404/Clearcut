@@ -17,7 +17,7 @@ export const messages = {
     theme: 'Darstellung', system: 'System', light: 'Hell', dark: 'Dunkel', language: 'Sprache', accent: 'Akzentfarbe',
     violet: 'Violett', blue: 'Blau', teal: 'Petrol', motion: 'Bewegung reduzieren', on: 'Ein', off: 'Aus',
     reset: 'Einstellungen zurücksetzen', local: 'Dein Lernstand und deine Einstellungen werden auf diesem Gerät gespeichert.',
-    install: 'Studyflow installieren', installHelp: 'Öffne in Safari das Menü Teilen und wähle «Zum Home-Bildschirm». In unterstützten Browsern findest du die Installation im Browsermenü.',
+    install: 'Clearcut installieren', installHelp: 'Öffne in Safari das Menü Teilen und wähle «Zum Home-Bildschirm». In unterstützten Browsern findest du die Installation im Browsermenü.',
     storageError: 'Dieser Browser konnte die Änderungen nicht speichern. Sie sind bis zum Schliessen der Seite verfügbar.',
     update: 'Eine neue Version ist verfügbar.', reload: 'Aktualisieren', offline: 'Du bist offline. Bereits gespeicherte Lerninhalte bleiben verfügbar.', missing: 'Dieses Thema wurde nicht gefunden.',
     previousTopic: 'Zur Fächerübersicht', vocabulary: 'Wortschatz', learn: 'Lernen'
@@ -40,7 +40,7 @@ export const messages = {
     theme: 'Appearance', system: 'System', light: 'Light', dark: 'Dark', language: 'Language', accent: 'Accent colour',
     violet: 'Violet', blue: 'Blue', teal: 'Teal', motion: 'Reduce motion', on: 'On', off: 'Off',
     reset: 'Reset settings', local: 'Your progress and settings are saved on this device.',
-    install: 'Install Studyflow', installHelp: 'In Safari, open the Share menu and choose Add to Home Screen. In supported browsers, look for the install option in the browser menu.',
+    install: 'Install Clearcut', installHelp: 'In Safari, open the Share menu and choose Add to Home Screen. In supported browsers, look for the install option in the browser menu.',
     storageError: 'This browser could not save your changes. They are available until you close the page.',
     update: 'A new version is available.', reload: 'Update', offline: 'You are offline. Saved learning content is still available.', missing: 'This topic was not found.',
     previousTopic: 'Back to subjects', vocabulary: 'Vocabulary', learn: 'Learn'

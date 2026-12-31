@@ -7,7 +7,7 @@ import {newCampaign} from './campaign.mjs';
 import {refuge} from './warehouse.mjs';
 import {checkpoint} from './inver.mjs';
 
-const start=['flat','01','house','Sieben Dollar','Seven Dollars'];
+const start=['flat','01','house','Miete fällig','Rent Due'];
 const shift=['shift','01','food','Sofias Schicht','Sofia’s shift'];
 const robbery=[
   start,
