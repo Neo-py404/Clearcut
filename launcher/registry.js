@@ -95,6 +95,5 @@ export const playtest = {
   "genre": {
     "de": "3D-Spurwechsel",
     "en": "3D lane dodging"
-  },
-  "url": "https://jeremyleungfotos-commits.github.io/neonspur-playtest/3d/"
+  }
 };

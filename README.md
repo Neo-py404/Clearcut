@@ -1,10 +1,12 @@
 # StudyFlow
 
-[**StudyFlow öffnen**](https://jeremyleungfotos-commits.github.io/StudyFlow/)
+[**StudyFlow öffnen**](https://neo-py404.github.io/StudyFlow/)
 
 Lerne auf Deutsch oder Englisch. Wähle aus 8 Fächern und 21 Themen. Übe mit Beispielen, lass dir einen Hinweis geben und vergleiche deinen Rechenweg mit der Lösung. Fehlerhafte Aufgaben kannst du gezielt wiederholen.
 
 Lernfortschritt, Merkliste und Spielstände bleiben im aktuellen Browser. Nach dem ersten vollständigen Laden kannst du die Übungen auch offline öffnen.
+
+Die neue Webadresse hat einen eigenen Browserspeicher. Falls du deine bisherige Westkai-Welt noch öffnen kannst, exportiere sie über **Handy → Ich → Speichern** und importiere die Datei hier. Lernfortschritt wird beim Wechsel der Webadresse nicht automatisch übertragen.
 
 ## Afterhours
 
