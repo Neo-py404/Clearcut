@@ -1,5 +1,6 @@
 import { visitLesson } from './first-steps.mjs';
 import { parkingSpaces, vehicleTitle } from './parking.mjs';
+import {carDealer,renderDealer,canQuote} from './car-dealer.mjs';
 import { buildingFor, places, buildingDirectory, entranceAt, entranceFor, busStops, busTrip, nearestStop, civicSites } from './map.mjs';
 import { technician } from './voice-cast.mjs';
 import {mountDesktop} from './desk-ui.mjs';
@@ -74,7 +75,7 @@ import { gardens, kitchens, gardenPhase, crops } from './gardens.mjs';
 import { downhillPanel, descentPins } from './downhill.mjs';
 import { renderCoast, coastList } from './island-jobs.mjs';
 import { renderRadio } from './radio.mjs';
-import { towerFloors, rideLift, streetExit } from './premises.mjs';
+import { towerFloors, beginLift, roofLanding, streetExit } from './premises.mjs';
 import { myRoom } from './premises.mjs';
 import { eat } from './living.mjs';
 import { legInjury } from './injuries.mjs';
@@ -279,7 +280,7 @@ export const phonePages=[
   ['Freizeit',['coop','arcade','sidegames','friends','contacts','photos','passport']],
   ['Ich',['home','garage','wardrobe','guide','settings','save']]
 ];
-const titles = { phone: 'Handy', metro:'Fahrziel wählen', railway:'Hochbahn L', profession:'Beruf', trip:'Anfahrt', hoops:'Basketball', food: 'Speisekarte', 'high-street':'Laden', venue: 'Freizeit', passport: 'Stadtpass', photos: 'Fotoalbum', bus: 'Stadtbus',
+const titles = { 'car-dealer':'Autohändler', phone: 'Handy', metro:'Fahrziel wählen', railway:'Hochbahn L', profession:'Beruf', trip:'Anfahrt', hoops:'Basketball', food: 'Speisekarte', 'high-street':'Laden', venue: 'Freizeit', passport: 'Stadtpass', photos: 'Fotoalbum', bus: 'Stadtbus',
   signal:'Kassenpult',gardens:'Gartenbuch', standing:'Dein Ruf',market: 'Markt', stash:'Versteck',sideplay:'Inselspiele',lift:'Aufzug', kitchen:'Meine Küche',books:'Buchladen Fina',
   ...Object.fromEntries(apps.map(([id, title]) => [id, title])) };
 
@@ -303,7 +304,7 @@ export function createPhone(ctx) {
     if(!menu.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     // Transforms make fixed descendants move with the phone. Keep the study
     // link in the top layer for the lift, or only move the contents.
-    const overlay=typeof returnLink.showPopover==='function';
+    const overlay=getComputedStyle(returnLink).position==='fixed'&&typeof returnLink.showPopover==='function';
     if(overlay){
       returnLink.setAttribute('popover','manual');
       returnLink.showPopover();
@@ -410,13 +411,19 @@ export function createPhone(ctx) {
     add(gearArt('heart'),'Freunde','Besuche und Gefallen',button('Öffnen',()=>panel('friends'),'phone'));
   }
   function lift() {
-    const b=buildingFor(state.interior),floors=towerFloors(b);
-    const level=Number(state.unit.split(':')[1])||0;
+    const b=buildingFor(state.interior||state.onRoof),floors=towerFloors(b);
+    const level=state.onRoof?-1:Number(state.unit.split(':')[1])||0;
     const grid=node('div',null,'lift-grid');
-    body.append(section(b.name),caption(level ? 'Etage '+level+' · '+(b.kind==='office'?'Büros':'Wohnungen')+' '+level+'01–'+level+'03' : 'Erdgeschoss · Empfang'),grid);
+    body.append(section(b.name),caption(state.onRoof?'Dachterrasse':level ? 'Etage '+level+' · '+(b.kind==='office'?'Büros':'Wohnungen')+' '+level+'01–'+level+'03' : 'Erdgeschoss · Empfang'));
+    if(!state.onRoof&&roofLanding(b)){
+      body.append(button('Dach · Fallschirm · '+Math.round(b.h)+' m',()=>{
+        if(beginLift(state,'roof')){close();done();}
+      },'up','primary'));
+    }
+    body.append(grid);
     for(let n=0;n<=floors;n++) {
       const pick=button(n?String(n):'EG',()=>{
-        if(!rideLift(state,n)) { message('Geh zum Aufzug, um die Etage zu wechseln.');return; }
+        if(!beginLift(state,n)) { message('Geh zum Aufzug, um die Etage zu wechseln.');return; }
         close();
         done();
       });
@@ -585,7 +592,7 @@ export function createPhone(ctx) {
     const plots=gardens.map(p=>({...p,name:crops[gardenPhase(state,p).crop].name+' · '+p.name}));
     const market=[...plots,...kitchens];
     const otherShore=[westMapLabels[0],...pilotPins,...travelPins,...parkSites,...market,...descentPins,...buildingDirectory('licht')];
-    const nearbyPins=()=>layer==='metro'?metroStops:layer==='scenes'?scenes:layer==='operations'?dispatch:layer==='gardens'?market:layer==='parks'?parkSites:layer==='licht'?otherShore:layer==='workshops'?workshops:layer==='roadwork'?roadwork:layer==='pump'?pumps:layer==='walks'?leisure:null;
+    const nearbyPins=()=>layer==='metro'?metroStops:layer==='scenes'?scenes:layer==='operations'?dispatch:layer==='gardens'?market:layer==='parks'?parkSites:layer==='licht'?otherShore:layer==='workshops'?[carDealer,...workshops]:layer==='roadwork'?roadwork:layer==='pump'?pumps:layer==='walks'?leisure:null;
     const coastPins=coastList(state).map(p=>({...p,id:'coast-'+p.id})).concat(strandGate,surfGates,divePins(state));
     let layer='';
     const wrapper = node('div', null, 'atlas'), tools = node('div', null, 'map-tools');
@@ -654,7 +661,7 @@ export function createPhone(ctx) {
     const sights = places.filter(p => !p.id.startsWith('trial-')).map(p=>
       p.id==='cinema'?entranceFor(buildingFor('b:-1:6:landmark')):
       p.id==='home'?{...entranceFor(home),name:'Zuhause · '+home.name}:p).concat(jumpApproaches);
-    const all = [...dispatch,goal,state.journal.waypoint,...rides,homeGarage,technician,court,...metroStops,...sights,...busStops,...state.journal.saved,...islandSites,...coastPins,...quarterPins,...workshops,...roadwork,...pumps,...leisure,westMapLabels[0],...pilotPins,...travelPins,...parkSites,...market,...descentPins].filter(Boolean);
+    const all = [...dispatch,goal,state.journal.waypoint,...rides,carDealer,homeGarage,technician,court,...metroStops,...sights,...streetGames.filter(g=>g.reward).map(g=>({...g,name:g.title})),...busStops,...state.journal.saved,...islandSites,...coastPins,...quarterPins,...workshops,...roadwork,...pumps,...leisure,westMapLabels[0],...pilotPins,...travelPins,...parkSites,...market,...descentPins].filter(Boolean);
     function select(point) {
       const scene=layer==='scenes'&&scenes.find(s=>s.id===point.id);
       if(scene)point=scene;
@@ -804,7 +811,7 @@ export function createPhone(ctx) {
       const terms = query.split(/\s+/).filter(Boolean);
       const filtered=layer==='quarter' ? quarterPins : layer==='coast' ? coastPins : layer && islandSites.filter(p=>layer==='nature' ? ['peak','forest'].includes(p.kind) :
         layer==='civic' ? ['hospital','bank','nightMarket','museum','justice','customs','clinic','fair','airport','home'].includes(p.kind) : layer===p.kind);
-      const source = nearbyPins() || filtered || (category.value === 'Gebäude' ? buildingDirectory('all') : category.value === 'Fahrzeuge' ? rides :
+      const source = nearbyPins() || filtered || (category.value === 'Gebäude' ? buildingDirectory('all') : category.value === 'Fahrzeuge' ? [carDealer,...rides] :
         category.value === 'Fototour' ? photoSpots.map(p => ({ ...p, name: p.title + ' · ' + p.name })) :
         busLayer ? busStops : category.value === 'Gemerkt' ? state.journal.saved : terms.length ? [...all, ...parkingSpaces(), ...buildingDirectory('all'), ...scenes] : all);
       const seen=new Set();
@@ -1105,16 +1112,17 @@ export function createPhone(ctx) {
     body.append(loading);
     let mountCleanup, active = true;
     dispose = () => { active = false; mountCleanup?.(); };
-    const module = actor.id === 'toni' ? import('./chess.mjs').then(m => m.mountChess) :
+    const module = game.reward ? import('./park-chess.mjs').then(m=>m.mountParkChess) :
+      actor.id === 'toni' ? import('./chess.mjs').then(m => m.mountChess) :
       import('./stitch.mjs').then(m => m.mountStitch);
     module.then(mount => {
       if (!active) return;
       loading.remove();
-      mountCleanup = mount(body, { wins, complete({ moves, text }) {
+      mountCleanup = mount(body, { game, wins, complete({ moves, text }) {
         if (!active) return;
         const result = finishChallenge(state, actor, wins, moves);
         if (!result) { close(); return; }
-        const prize = result.first ? ' · ' + OUTFIT_OPTIONS.accessory[game.bag] + ' ist jetzt unter Kleidung verfügbar.' :
+        const prize = game.reward ? '' : result.first ? ' · ' + OUTFIT_OPTIONS.accessory[game.bag] + ' ist jetzt unter Kleidung verfügbar.' :
           ' · Bestleistung ' + result.best + (result.best === 1 ? ' Zug' : ' Züge');
         close();
         say({ type: 'subtitle', speaker: game.name, person: actor.id, text: text + prize });
@@ -1551,6 +1559,8 @@ export function createPhone(ctx) {
     const workshop = placeById('garage');
     const active = !state.interior && atGarage(state) && Math.abs(state.speed) <= 1;
     body.append(line(point.name, 'Schaden ' + Math.round(v.damage) + ' % · ' + formatDistance(position(state), point), routeButton(point)));
+    body.append(line(carDealer.name,'Gebrauchtwagen und Motorräder · Keine Start- oder Einsatzfahrzeuge',
+      !state.inCar&&canQuote(state)?button('Verhandeln',()=>panel('car-dealer'),'car'):routeButton(carDealer)));
     if(usesFuel(v.rideType)){
       const fuel=v.fuel??100;
       const station=openPump(v,state);
@@ -1606,7 +1616,9 @@ export function createPhone(ctx) {
     state.garage.forEach((car, i) => body.append(line(types[car.rideType].name, 'Schaden ' + car.damage + ' %',
       active ? button('Tauschen', () => execute('get:' + i)) : null)));
     if (!state.garage.length) body.append(caption('In der Werkstatt kannst du Fahrzeuge einlagern, tauschen, reparieren und lackieren.'));
-    body.append(line('Bergungsdienst', 'Setzt das Fahrzeug an seinen ursprünglichen Platz. Nur im Freien und im Stillstand.',
+    if(state.parked.impounded)body.append(line('Abschlepphof', 'Direkt am Wagen auslösen · $'+state.parked.impounded,
+      routeButton({...state.parked,id:'my-ride',name:vehicleTitle(state,state.parked,types[state.rideType].name)})));
+    else body.append(line('Bergungsdienst', 'Setzt das Fahrzeug an seinen ursprünglichen Platz. Nur im Freien und im Stillstand.',
       button('Bergen', () => {
         if (!recoverVehicle(state, world.ambient)) { message('Halte im Freien an und lande zuerst.'); return; }
         if (!state.inCar) state.journal.waypoint = destination({ ...state.parked, id: 'my-ride' }, types[state.rideType].name);
@@ -1621,7 +1633,7 @@ export function createPhone(ctx) {
       for (const car of returned) {
         const name = types[car.rideType].name + ' · ' + car.vehicleId.slice(4).padStart(2, '0');
         const controls = node('div', null, 'map-tools');
-        const locked=car.burnUntil!=null?'Brennt':car.underTow||car.vehicleId===state.towId?'Wird abgeschleppt':'';
+        const locked=car.burnUntil!=null?'Brennt':car.impounded?'Auslösen · $'+car.impounded:car.underTow||car.vehicleId===state.towId?'Wird abgeschleppt':'';
         controls.append(routeButton({ ...car, id: car.vehicleId, name }));
         if(!locked)controls.append(button('Zurückgeben', () => {
           if (!confirm(name + ' an den Besitzer zurückgeben? Die Lackierung geht dabei verloren.')) return;
@@ -1724,6 +1736,15 @@ export function createPhone(ctx) {
       device.setAttribute('aria-controls','quick-settings');
       body.append(device);
     }
+    if(state.rating==='brutal'){
+      const gore=toggle('Gore · Blut und Körperteile','graphicHits');
+      gore.id='phone-gore';
+      gore.setAttribute('role','switch');
+      const hint=caption('Erlaubt auch Treffer an Toten.');
+      hint.id='phone-gore-note';
+      gore.setAttribute('aria-describedby',hint.id);
+      body.append(hint);
+    }
     body.append(section('Steuerung'));
     select('Schwierigkeit','difficulty',[['easy','Leicht'],['normal','Normal'],['hard','Schwer']]);
     const hints = node('label', 'Spieltipps einblenden', 'preference'), help = node('input');
@@ -1817,8 +1838,7 @@ export function createPhone(ctx) {
     toggle('FPS und Bildzeiten einblenden', 'telemetry');
     if(state.rating==='brutal'){
       toggle('Zeitsprung mit gezogener Waffe', 'autoFocus');
-      toggle('Abgetrennte Körperteile im Kampf', 'graphicHits');
-      body.append(caption('Beim Sprung kannst du in Zeitlupe weiter zielen und schiessen. In Sperrfeuer kannst du diese Einstellungen für den Einsatz anpassen.'));
+      body.append(caption('Beim Sprung kannst du in Zeitlupe weiter zielen und schiessen.'));
     }
     const replay=node('label','Nordring · Geisterfahrt anzeigen','preference'), ghost=node('input');
     ghost.type='checkbox';
@@ -1872,7 +1892,7 @@ export function createPhone(ctx) {
       for (const test of [...ctx.reports].reverse()) history.append(caption(reportText(test)));
       body.append(history);
     }
-    body.append(line('Gewaltdarstellung', state.rating === 'brutal' ? 'Brutal · mit Blut' : 'Kinderfreundlich · Schüsse ohne Blut',
+    body.append(line('Spielmodus', state.rating === 'brutal' ? 'Brutal · Banküberfall' : 'Kinderfreundlich · Schüsse ohne Blut',
       button('Zum Start', () => { if (save()) location.reload(); else message('Speichern fehlgeschlagen. Spiel bleibt offen.'); })));
   }
   function guide() {
@@ -1882,7 +1902,9 @@ export function createPhone(ctx) {
       ['Maus', 'Linksklick auf den Boden zum Gehen, auf eine Person zum Reden. Zum Umsehen ziehen. Rechtsklick zielt, Linksklick löst aus. V zoomt in beiden Ansichten. Das Mausrad ändert den Abstand. Die linke Alt-Taste fixiert die Maus, Esc gibt sie frei.'],
       ['Rucksack', 'Tippe auf den Rucksack oder drücke B. Wähle ein Bild, dann einen Schnellplatz von 1 bis 4. Mit derselben Zahl holst du den Gegenstand im Spiel hervor.'],
       ['Filme', 'K pausiert. Überspringen geht nur bei eingeblendeter Taste. Unter Missionen → Filmarchiv kannst du erreichte Szenen nochmals ansehen. «Stadtklänge» schaltet den Filmton ein.'],
-      ['Zebrastreifen', 'Warte bei Rot auf Grün. Manche Fahrer bremsen zu spät. Nach einem Sturz stehst du mit E oder «Aufstehen» wieder auf.'],
+      ['Zebrastreifen', 'Rotlicht bei Sichtkontakt zur Polizei kostet $50. Nach einem Sturz stehst du mit E oder «Aufstehen» wieder auf.'],
+      ['Fahrzeug verlassen', 'E oder «Abspringen» rollt dich aus dem fahrenden Auto. Tempo kostet Leben. Leertaste bremst.'],
+      ['Abschlepphof', 'Suche auf der Karte „Abgeschleppt“. Am Wagen bezahlst du $25. Blaue Parkplätze sind gratis.'],
       ['Haft', 'Je nach Tat sitzt du 6, 8 oder 11 Minuten in Trakt B. Am Tisch kannst du die Haft verkürzen. Frag Rosi nach der Feile. Die Wache kommt alle fünf Minuten. Versteck die Feile vorher oder warte 2:30 auf Ersatz. Der Gang hinter dem Gitter führt zum Markt.'],
       ['Zuhause', 'Marktgasse 17, Wohnung 101. Am Empfang «Zu mir» wählen. Die erste Dusche am Tag gibt bis zu 6 Leben. Trainiere an Hantel und Matte, koche in der Küche oder verwahre Geld im Schrank.'],
       ['Training', 'Im Dockside Gym zählt jeder Treffer im goldenen Feld. Fünf Wiederholungen ergeben einen Satz. Hanteln schützen bei Unfällen, die Schrittkombi verbessert deine Sprünge.'],
@@ -2111,7 +2133,7 @@ export function createPhone(ctx) {
         changed();
       } });
     } else {
-      const render = { phone, map: cityMap, missions, contacts, messages, inventory, locations, photos, passport, bus, taxi, challenge,
+      const render = { phone, map: cityMap, 'car-dealer':()=>renderDealer(tools), missions, contacts, messages, inventory, locations, photos, passport, bus, taxi, challenge,
         books, wardrobe, home, kitchen, lift, garage, settings, guide, food, 'high-street':highStreetShop, careers, friends, journeys, coast, radio, save: savePanel, ...extras }[kind];
       render?.(payload);
     }

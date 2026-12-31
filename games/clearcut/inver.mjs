@@ -37,7 +37,7 @@ export function canCatchUp(s){
   return missedInver(s)&&!s.stars&&onGround(s)&&distance(s,homeGarage)<2.65;
 }
 export function isRoadCar(s){
-  return s.inCar&&['car','van','taxi','truck','police'].includes(s.rideType)&&!s.towId;
+  return s.inCar&&['car','coupe','supercar','van','taxi','truck','police'].includes(s.rideType)&&!s.towId;
 }
 // Cross the painted approach bands to enter. Old saves can already be
 // stopped up against the arm. Never take a detour on a bike or on foot.

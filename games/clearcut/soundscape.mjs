@@ -269,7 +269,7 @@ export function createSoundscape(stage,records){
     const volume=(npc?.43:.58)/(1+.056*reach),delay=.046+Math.min(.24,reach*.003);
     if(hit){
       at('body'+i,volume,p,flip(),delay);
-      if(e.blood&&s.rating==='brutal')at('splat'+i,volume*.78,p,flip(),delay+.027);
+      if(e.blood&&s.rating==='brutal'&&s.graphicHits!==false)at('splat'+i,volume*.78,p,flip(),delay+.027);
       if(!npc&&e.reaction!=null&&s.rating==='brutal')at('wince'+e.reaction,Math.min(.52,.14+volume*.75),p,flip(.96),delay+.095);
       else if(!npc&&e.blood&&s.rating==='brutal')at('wince'+i,volume*.49,p,flip(),delay+.054);
     }else if(surface?.metal){

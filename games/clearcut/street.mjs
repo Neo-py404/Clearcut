@@ -8,7 +8,9 @@ import { hostAction, playStreetAction, shiftLines } from './licht-people.mjs';
 import { canalQuestion, crewWary, eligibleVictim, hasMet, keepsDistance, officer, occupationQuestion, personalityOf, remembersRobbery, resolveRobbery, sameSpace, startTalking, witnessReply } from './neighbours.mjs';
 export { bumpPerson, loadNeighbours, roleAction, saveNeighbours } from './neighbours.mjs';
 
+import { tables } from './park-tables.mjs';
 export const streetGames = [
+  ...tables,
   { id: 'toni', title: 'Deckelschach', name: 'Toni', x: 7.95, z: -35, bag: 5,
     invitation: 'Ari behauptet, sein König sei sicher. Setzt du ihn in einem Zug matt?' },
   { id: 'rosa', title: 'Rosas Nähatelier', name: 'Rosa', x: 76, z: 404, bag: 6,
@@ -29,7 +31,10 @@ export function finishChallenge(state, actor, edition, moves) {
   record.wins++;
   record.best = record.best ? Math.min(record.best, moves) : moves;
   const first = record.wins === 1;
-  if (!state.clothes.accessory.includes(game.bag)) state.clothes.accessory.push(game.bag);
+  if (game.reward) {
+    state.money += game.reward;
+    state.saveDue=true;
+  } else if (!state.clothes.accessory.includes(game.bag)) state.clothes.accessory.push(game.bag);
   state.emotion = { name: 'happy', since: state.time };
   actor.emotion = 'happy';
   actor.reactionUntil = state.time + 2.2;
@@ -193,6 +198,14 @@ export function conversationFor(actor, state = {}) {
     { choice: 'Abstand halten', text: animal ? 'Das Tier sucht einen ruhigen Platz.' : actor.family ? 'Wir bleiben zusammen!' : 'Ich möchte erst einmal hier weg.', emotion: 'afraid' },
     { choice: 'Platz machen', text: animal ? 'Der Weg ist frei.' : 'Danke. Pass auf dich auf!', emotion: 'surprised' },
   ] };
+  const matchTable=tables.find(t=>t.id===actor.id);
+  if (matchTable) return {name,replies:actor.id==='park-mira'?[
+    {choice:'Mit wem übst du?',text:'Luz und ich spielen zusammen. Ich liege schon wieder hinten.',emotion:'happy'},
+    {choice:'Nach der Partie?',text:'Die Rosen am Teich brauchen heute noch Wasser.',emotion:'neutral'}
+  ]:[
+    {choice:'Wo spielt ihr im Winter?',text:'Schach im Lesesaal. Das Brett ist aus Stoff, die Figuren passen in eine Jackentasche.',emotion:'happy'},
+    {choice:'Wie schaffst du das?',text:'Mit einer ruhigen Hand und dem Glück, dass niemand in dem Moment eine Frage stellt.',emotion:'neutral'}
+  ]};
   if(actor.id==='k7')return {name:'K-7',replies:unitLines.map(([choice,text],i)=>({
     choice,text,emotion:['happy','neutral','confused','love','happy'][i]
   }))};

@@ -371,7 +371,7 @@ export function deployUnits(s,dt,traffic,behaviour){
         armor:unit.id==='armour'?7:3,paint:unit.paint};
       if(!depart(s,v,localDepot(s,policeBay),traffic,unit.delay))continue;
       p[unit.id]=v;
-      tell(s,v.armoured?'Panzer rückt aus · Geh ausser Sicht!':'Agentin Mira rückt von der Wache aus.');
+      tell(s,v.armoured?'★★★★★ · Kettenpanzer unterwegs! Versteck dich vor dem Scan.':'Agentin Mira rückt von der Wache aus.');
     }
     v.door=Math.max(0,v.door-dt);
     if(needed){

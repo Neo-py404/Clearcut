@@ -17,6 +17,8 @@ function vehicle(name, max, accel, brake, radius, axle, steering, cost = 0) {
 export const types = {
   van: vehicle('Lieferwagen', 24, 10, 38, 1.11, 1.23, 1.95),
   car: vehicle('Coupé', 31, 13, 41, 1, 1.14, 2.1),
+  coupe: vehicle('Solis GT · Sportcoupé', 38, 16, 46, 1, 1.16, 2.38),
+  supercar: vehicle('Veloce R · Supersportwagen', 46, 20, 53, 1.04, 1.21, 2.23),
   taxi: vehicle('Taxi', 27, 12, 39, 1, 1.16, 2),
   truck: vehicle('Abschleppwagen', 18, 7, 27, 1.14, 1.82, 1.55),
   bus: vehicle('Linienbus', 16, 6.5, 25, 1.14, 2.65, 1.45),
@@ -32,6 +34,11 @@ export const types = {
   plane: vehicle('Sportflugzeug', 39, 8.8, 19, 1.33, 2.73, 1.05)
 };
 
+const marketValues={van:220,taxi:260,car:320,truck:390,coupe:760,supercar:1480,motorcycle:180};
+export function carValue(rideType){
+  return Object.hasOwn(marketValues,rideType)?marketValues[rideType]:0;
+}
+
 export const paints = [
   ['Koralle', 0xe35549], ['Mint', 0x4ec7a9], ['Zitrone', 0xf9c054],
   ['Mitternacht', 0x3e5288], ['Flieder', 0xb68ddb], ['Kreide', 0xffecbd]
@@ -41,6 +48,8 @@ export const isRider = type => ['bike', 'skate', 'motorcycle','jetski'].includes
 export const isVessel = type => type==='boat'||type==='jetski';
 export const usesFuel = type => !['bike','skate','plane','helicopter','boat','jetski'].includes(type);
 export const hasCabin = type => usesFuel(type) && type !== 'motorcycle' && validRide(type);
+export const canBailOut = s => s.inCar && !s.downhill && !s.towId && !(s.rideLift>.45) &&
+  (s.rideType==='bike'||s.rideType==='motorcycle'||hasCabin(s.rideType)&&Math.abs(s.speed)>2.6);
 export const isEmergency = type => ['police', 'fire', 'ambulance'].includes(type);
 export const validRide = type => Object.hasOwn(types, type);
 const trafficIds = 100;
@@ -81,7 +90,8 @@ const lots = [
   ...[...surfBays,...islandSkis].map(b=>['jetski',b.x,b.z,b.heading]),
   ['bike',-150,68.5,Math.PI/2], ['motorcycle',-160,66.5,-Math.PI/2],
   ['bike',-28,51.5,Math.PI/2], ['motorcycle',-38,53.5,-Math.PI/2],
-  ['bike',-8.5,217], ['motorcycle',-6.5,207,Math.PI]
+  ['bike',-8.5,217], ['motorcycle',-6.5,207,Math.PI],
+  ['coupe',-77,5.2,Math.PI/2], ['supercar',-5.2,-77]
 ];
 
 // The small mint coupé is a real parked vehicle, including before the first
@@ -145,6 +155,7 @@ function readVehicle(raw, state, altitude = 0) {
     paint: paints.some(([, hex]) => hex === raw.paint) ? raw.paint :
       raw.vehicleId===homeCar.vehicleId ? homeCar.paint : null,
     damage: clamp(Number.isFinite(raw.damage) ? raw.damage : 0, 0, 100),
+    ...(raw.unlocked===true ? {unlocked:true} : {}),
     ...(usesFuel(rideType) && Number.isFinite(raw.fuel) ? {fuel:clamp(raw.fuel,0,100)} : {}),
     ...readTuning(raw),
     ...(Number.isInteger(raw.crush) && [1, -1, 2, -2].includes(raw.crush) ? { crush: raw.crush } : {}) };
@@ -155,6 +166,8 @@ export function restoreFleet(saved, world) {
   const parked = readVehicle(saved.parked, world, altitude) || starter();
   const garage = [];
   const pool = new Map(depots.map(car => [car.vehicleId, { ...car }]));
+  const soldLots=Array.isArray(saved.soldLots)?[...new Set(saved.soldLots.slice(0,depots.length)
+    .filter(id=>depotIds.has(id)&&id.startsWith('lot-')&&id!==parked.vehicleId))]:[];
   if (Array.isArray(saved.fleet)) for (const raw of saved.fleet.slice(-(trafficIds + depots.length + 2))) {
     const car = readVehicle(raw, world);
     if (car && validId(car.vehicleId)) {
@@ -169,11 +182,12 @@ export function restoreFleet(saved, world) {
   }
   if (Array.isArray(saved.garage)) for (const raw of saved.garage.slice(0, 6)) {
     const car = readVehicle(raw, world);
-    if (!car || !car.vehicleId || car.vehicleId === (parked.vehicleId ?? 'starter') || garage.some(v => v.vehicleId === car.vehicleId)) continue;
+    if (!car || !car.vehicleId || soldLots.includes(car.vehicleId) || car.vehicleId === (parked.vehicleId ?? 'starter') || garage.some(v => v.vehicleId === car.vehicleId)) continue;
     garage.push(car);
     pool.delete(car.vehicleId);
   }
   pool.delete(parked.vehicleId ?? 'starter');
+  for(const id of soldLots)pool.delete(id);
   // Keep the original van even in an old save with only the chosen traffic car.
   if (parked.vehicleId && parked.vehicleId !== 'starter' && !pool.has('starter') && !garage.some(v => v.vehicleId === 'starter')) {
     pool.set('starter', { ...starter(), vehicleId: 'starter' });
@@ -191,7 +205,7 @@ export function restoreFleet(saved, world) {
   const trailer = parked.rideType === 'truck' && validId(saved.towId) &&
     fleet.find(v => v.vehicleId === saved.towId && towable(v) && distance(parked, v) < 8);
   const boardingQuay = saved.inCar ? nearbyQuay(saved.boardingQuay, parked) : null;
-  return { parked, fleet, garage, boardingQuay, vehicleId: parked.vehicleId, rideType: parked.rideType,
+  return { parked, fleet, garage, soldLots, boardingQuay, vehicleId: parked.vehicleId, rideType: parked.rideType,
     mirror: saved.inCar === true && hasCabin(parked.rideType) && saved.mirror !== false,
     westMerge: saved.westMerge === true && saved.inCar === true && parked.vehicleId === homeCar.vehicleId,
     towId: trailer?.vehicleId || null, steering: 0, braking: false, slip: 0, rideBounce: 0,
@@ -201,6 +215,7 @@ export function restoreFleet(saved, world) {
 export function saveFleet(state) {
   const boardingQuay = state.inCar && nearbyQuay(state.boardingQuay, state.parked);
   return { fleet: state.fleet.map(v => ({ ...v })), garage: state.garage.map(v => ({ ...v })),
+    ...(state.soldLots?.length ? {soldLots:[...state.soldLots]} : {}),
     ...(state.inCar && hasCabin(state.rideType) && state.mirror === false ? { mirror:false } : {}),
     ...(state.inCar && state.westMerge ? { westMerge:true } : {}),
     ...(boardingQuay ? { boardingQuay } : {}),
@@ -213,7 +228,7 @@ export function returnTrafficCar(state, id) {
   if (!validId(id) || !id.startsWith('car-') || state.parked.vehicleId === id || state.towId === id ||
       state.garage.some(v => v.vehicleId === id)) return false;
   const i = state.fleet.findIndex(v => v.vehicleId === id);
-  if (i < 0 || state.fleet[i].underTow || state.fleet[i].burnUntil!=null) return false;
+  if (i < 0 || state.fleet[i].underTow || state.fleet[i].impounded || state.fleet[i].burnUntil!=null) return false;
   state.fleet.splice(i, 1);
   if (state.journal.waypoint?.id === id) state.journal.waypoint = null;
   return true;
@@ -298,6 +313,12 @@ export function parkAction(state, vehicleVisible = () => true) {
     } else if (d > (v.rideType === 'boat' ? 5.9 : v.rideType==='jetski'?4.7: v.rideType === 'plane' ? 6.5 : v === state.parked ? 4.8 : 3.45)) continue;
     const action = { id: v === state.parked ? 'enter-car' : 'board:' + v.vehicleId, label: channel ? 'Boot besteigen' : isRider(v.rideType) ? 'Aufsteigen' : 'Einsteigen',
       detail: types[v.rideType].name, car: v, distance: d };
+    if(v!==state.parked&&!v.unlocked&&v.vehicleId?.startsWith('lot-')&&carValue(v.rideType)>=600){
+      action.locked=true;
+      action.label='Auto knacken';
+    }
+    if(v.impounded)Object.assign(action,{label:'Auslösen · $'+v.impounded,
+      locked:false,detail:state.money>=v.impounded?'Abschlepphof · Bezahlen und einsteigen':'Es fehlen $'+(v.impounded-state.money)});
     if (channel && (!quay || d < quay.distance)) quay = action;
     if (d < best) { best = d; result = action; }
   }
@@ -309,6 +330,7 @@ export function parkAction(state, vehicleVisible = () => true) {
 
 export function board(state, vehicle, fromTraffic = false) {
   const oldId = state.parked?.vehicleId;
+  if(oldId?.startsWith('lot-')&&carValue(state.parked.rideType)>=600)state.parked.unlocked=true;
   const approach=fromTraffic?null:{x:state.x,z:state.z,heading:state.heading};
   if (vehicle !== state.parked) {
     state.fleet = state.fleet.filter(v => v.vehicleId !== vehicle.vehicleId);
@@ -393,6 +415,11 @@ function aroundCabin(state, car, traffic, seat, side) {
 
 const exitDuration = .39;
 
+export function vehicleKey(state,id,rideType){
+  if(state.vehicleClaim?.id!==id)state.vehicleClaim=startGrip(id,state.time,carValue(rideType));
+  return gripComplete(state.vehicleClaim);
+}
+
 export function claimDriver(state, car, traffic = []) {
   if (state.inCar || !car?.visible || !validId(car.id) || distance(car, state) > 4.25) return false;
   if (car.burnUntil!=null) return false;
@@ -402,8 +429,7 @@ export function claimDriver(state, car, traffic = []) {
     return true;
   }
   car.speed = 0;
-  if (state.vehicleClaim?.id !== car.id) state.vehicleClaim = startGrip(car.id, state.time);
-  if (!gripComplete(state.vehicleClaim)) return false;
+  if (!vehicleKey(state,car.id,car.rideType)) return false;
   const rider = isRider(car.rideType);
   const seat = driverSeat(car);
   const playerSide = Math.sign((state.x - car.x) * Math.cos(car.heading) - (state.z - car.z) * Math.sin(car.heading)) || 1;
@@ -481,7 +507,7 @@ export function garageAction(state, action) {
     state.interior || state.altitude || state.onRoof || state.climb || state.swimming || Math.abs(state.speed) > 1 ||
     !atGarage(state)) return false;
   const v = state.parked;
-  if (v.underTow || v.burnUntil!=null) return false;
+  if (v.underTow || v.impounded || v.burnUntil!=null) return false;
   if (action === 'repair') {
     const cost = Math.ceil(v.damage / 4);
     if (!cost || state.money < cost) return false;
@@ -537,7 +563,7 @@ export function findParkingSpace(state, v, traffic, home) {
 }
 
 export function recoverVehicle(state, traffic = []) {
-  if (state.parked?.underTow || state.parked?.burnUntil!=null || state.interior || state.onRoof || state.climb || state.jumpAge || state.seat ||
+  if (state.parked?.underTow || state.parked?.impounded || state.parked?.burnUntil!=null || state.interior || state.onRoof || state.climb || state.jumpAge || state.seat ||
       (state.inCar && Math.abs(state.speed) > 1)) return false;
   const v = state.parked;
   // A grounded stop is required unless the aircraft is pinned against an obstacle.
@@ -561,7 +587,7 @@ export function horn(state) {
 }
 
 function towable(v) {
-  return v && ['car', 'taxi', 'police', 'van', 'ambulance'].includes(v.rideType);
+  return v && ['car', 'coupe', 'supercar', 'taxi', 'police', 'van', 'ambulance'].includes(v.rideType);
 }
 
 function towMessage(state, text) {
@@ -610,7 +636,7 @@ export function towAction(state, traffic = []) {
   const hook = worldPoint(state, 0, -2.68);
   let best = null, range = 6;
   for (const v of [...state.fleet, ...traffic]) {
-    if (v.underTow || v.burnUntil!=null || !towable(v) || v === state.parked ||
+    if (v.underTow || v.impounded || v.burnUntil!=null || !towable(v) || v === state.parked ||
       (v.kind === 'car' && (!v.visible || !(v.damage >= 100) || !validId(v.id)))) continue;
     const ahead = (v.x - state.x) * Math.sin(state.heading) + (v.z - state.z) * Math.cos(state.heading);
     if (ahead > -2.8) continue;
@@ -772,32 +798,43 @@ export function strikeTraffic(state, hit, speed = Math.max(7, Math.abs(hit.speed
 
 const moveToward = (a, b, n) => a + clamp(b - a, -n, n);
 
-// The player chooses the side with the handlebars. Check the whole path
-// before releasing the bike, including the landing across the kerb.
-function bailOut(s,traffic,turn) {
-  if (s.downhill || !['bike','motorcycle'].includes(s.rideType) || s.health<=0 ||
+// Check the door, the whole roll and the landing before letting go.
+export function bailOut(s,traffic,turn=0) {
+  if (!canBailOut(s) || s.health<=0 ||
       s.arrest || s.emergency || s.defeat || s.rideLift>.45 || s.towId) return false;
   const speed=Math.abs(s.speed);
   if(speed<1.3) return false;
   const ahead=Math.sign(s.speed)*clamp(speed*.46,2.1,6.4);
+  const cabin=hasCabin(s.rideType);
+  const reach=cabin?types[s.rideType].radius+1.56:1.52;
   const preferred=turn>0?-1:1;
   for(const length of [ahead,ahead*.6]) for(const side of [preferred,-preferred]){
-    const end=worldPoint(s,side*1.52,length);
+    const end=worldPoint(s,side*reach,length);
+    const start=cabin?worldPoint(s,side*types[s.rideType].radius,.32):s;
     let clear=true;
-    const steps=Math.ceil(Math.hypot(length,1.52)/.29);
-    for(let i=1;i<=steps;i++){
-      const x=s.x+(end.x-s.x)*i/steps,z=s.z+(end.z-s.z)*i/steps;
+    const steps=Math.ceil(Math.hypot(length,reach)/.29);
+    for(let i=0;i<=steps;i++){
+      const x=start.x+(end.x-start.x)*i/steps,z=start.z+(end.z-start.z)*i/steps;
       if(!groundFits(s,x,z,.46)||isWater(x,z)||!vacantAt(s,x,z,.46,traffic)){
         clear=false;
         break;
       }
     }
     if(!clear)continue;
-    const riderSpill={bail:true,end,x:s.x,z:s.z,side,at:s.time,lift:s.rideLift||0,
-      vehicle:s.parked,heading:Math.atan2(end.x-s.x,end.z-s.z)};
+    const riderSpill={bail:true,end,x:start.x,z:start.z,side,at:s.time,lift:(s.rideLift||0)+(cabin?.28:0),
+      vehicle:s.parked,heading:Math.atan2(end.x-start.x,end.z-start.z)};
+    if(cabin){
+      s.vehicleDoorAt=s.time;
+      s.leaning=false;
+      s.windowYaw=0;
+      const lost=Math.min(Math.max(0,s.health-1),Math.ceil(Math.max(0,speed-7)*.95));
+      s.health-=lost;
+      s.events.push({type:'notification',text:'Abgerollt'+(lost?' · −'+lost+' LP':'')});
+    }
     Object.assign(s,{riderSpill,inCar:false,speed:0,riseAt:s.time+.35,lastTrafficHit:s.time,
       aiming:false,scoped:false,mirror:false,braking:false,steering:0,tilt:0,bank:0,slip:0,drift:0,
       jumpY:0,jumpAge:0,rideLift:0,rideBounce:0,rideImpact:null,saveDue:true});
+    advanceBail(s);
     return true;
   }
   return false;
@@ -825,10 +862,11 @@ export function riderBailPose(s,figure) {
   const spin=s.stillCuts?0:Math.PI*2*roll*roll*(3-2*roll);
   const jumpY=(1-arc)*(p.lift+.23)+.6*Math.sin(arc*Math.PI);
   // The rig pivots at its feet. Rotate around the tucked hips instead.
-  const offset=.69*Math.sin(spin);
+  const pivot=.87;
+  const offset=pivot*Math.sin(spin);
   figure.x-=offset*Math.sin(p.heading);
   figure.z-=offset*Math.cos(p.heading);
-  const lift=jumpY+.69*(1-Math.cos(spin));
+  const lift=jumpY+pivot*(1-Math.cos(spin));
   figure.y+=lift;
   figure.contactShadow={lift,offset};
   Object.assign(figure,{pose:'jump',jumpY,jumpAge:.4*Math.min(1,.5+t*3,(1-t)*7),
@@ -1142,7 +1180,7 @@ function reachDoor(s,v,traffic){
   if(!s.inCar||s.rating!=='brutal'||s.film?.scene!=='free'||s.customCast||s.doorThreat||
     s.stars||s.towId||Math.abs(s.speed)>.5||s.time-(s.lastEjected??-100)<60||
     v.temper!=='angry'||crash?.otherId!==v.id||crash.speed<7||s.time-crash.at>3||
-    !['car','taxi','van','truck'].includes(s.rideType))return;
+    !['car','coupe','supercar','taxi','van','truck'].includes(s.rideType))return;
   const r=types[s.rideType].radius;
   const seat=driverSeat(s.parked);
   const free=(p,margin)=>!isWater(p.x,p.z)&&groundFits(s,p.x,p.z,margin)&&vacantAt(s,p.x,p.z,margin,traffic,a);
@@ -1276,7 +1314,7 @@ export function createTraffic() {
   const range = BLOCK * 1.75;
   for (const horizontal of [false, true]) for (const lane of [0, -1, 1]) for (const sign of [-1, 1]) {
     const n = traffic.length;
-    const rideType = ['car', 'taxi', 'van', 'car', 'bus', 'motorcycle', 'car', 'van', 'ambulance', 'truck', 'fire', 'car'][n];
+    const rideType = ['car', 'taxi', 'van', 'coupe', 'bus', 'motorcycle', 'car', 'van', 'ambulance', 'truck', 'fire', 'supercar'][n];
     const heading = headingOf(horizontal, sign);
     const personal = rideType === 'car' || rideType === 'motorcycle';
     traffic.push({ id: 'car-' + n, kind: 'car', rideType, horizontal, lane, sign, heading, x: 0, z: 0, speed: 0,

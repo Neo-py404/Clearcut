@@ -6,7 +6,7 @@ import { clearPark } from './park-rides.mjs';
 import {metroFloor,metroFits} from './metro.mjs';
 import { branchVariant } from './bank-branches.mjs';
 import { BLOCK, APARTMENT_IDS, HOME_ID, buildingFor, buildingsFor, interiorFor, propsFor, isLand, isWater, TILE, skywalks } from './map.mjs';
-import { roomLayout, myRoom } from './premises.mjs';
+import { roomLayout, myRoom, roofLanding } from './premises.mjs';
 import { cut } from './moments.mjs';
 import { WORLD_LIMIT, terrainHeight } from './island.mjs';
 import { SEA_LIMIT, surfaceSwell } from './strand.mjs';
@@ -299,12 +299,15 @@ import {outerFits} from './outer-islands.mjs';
 
 const fallenSeal={x:-702.33,z:-105.78,w:5.3,d:2.82};
 // Some houses, fences and props extend beyond the tile storing their centre.
+import { tableBounds } from './park-tables.mjs';
+
 // Keep the collision query and the subsequent contact response in sync.
 export function groundReach(x,z,radius) {
   return radius + (x > 475 || x < -265 || z > 475 || z < -415 ? 11 : 6);
 }
 
 export function groundFits(state, x, z, radius, clearance = 0, swim = false, ignoreId = null, walkBlocks = null) {
+  if(clearance<.96&&x>252&&x<265&&z>372&&z<382&&tableBounds.some(t=>boxHit(x,z,radius,t)))return false;
   if(x>170&&x<365&&z>295&&z<420&&!clearPark(x,z,radius,clearance,boxHit,state))return false;
   if(!swim&&hitsGuardrail(x,z,radius,clearance))return false;
   if(!outerFits(state,x,z,radius,clearance))return false;
@@ -388,10 +391,10 @@ export function nearbyProps(state, range = 2.25) {
   return objects;
 }
 
-export function rooftopFits(building, x, z) {
+export function rooftopFits(building, x, z, allowLift=true) {
   if (!building || building.roof === 'gable' || !Number.isFinite(x) || !Number.isFinite(z)) return false;
   // An old map or a damaged save may name a roof that has no way down.
-  if (!propsFor(Math.floor(building.x / BLOCK), Math.floor(building.z / BLOCK))
+  if (!(allowLift && roofLanding(building)) && !propsFor(Math.floor(building.x / BLOCK), Math.floor(building.z / BLOCK))
       .some(p => p.kind === 'ladder' && p.buildingId === building.id)) return false;
   const dx = x - building.x, dz = z - building.z;
   if (Math.abs(dx) >= building.w / 2 - 0.58 || Math.abs(dz) >= building.d / 2 - 0.58) return false;
@@ -401,9 +404,11 @@ export function rooftopFits(building, x, z) {
 }
 
 export function worldHeight(state) {
+  if(state.plunge?.open)return state.plunge.y;
   if(state.crossing)return state.crossing.y;
   if(state.swing)return state.swing.y;
   if(state.plunge)return terrainHeight(state.x,state.z)+Math.max(0,state.plunge.height-8.15*(state.time-state.plunge.at)**2);
+  if (state.railDeck) return state.railDeck.y;
   if (state.onTrain) return state.railY || 0;
   if (state.seat) return state.seat.y - 0.43;
   if(state.interior&&state.unit==='metro')return metroFloor(state.z);
@@ -431,6 +436,8 @@ export function objectAction(state) {
   if (state.inCar || state.climb || state.jumpAge) return null;
   if (state.onRoof) {
     const building = buildingFor(state.onRoof);
+    const roof=roofLanding(building);
+    if(roof&&distance(state,roof)<2.7)return {id:'lift',label:'Aufzug',detail:'Mit Fallschirm · Über die Kante springen',...roof};
     const point = { x: building.x, z: building.z + building.d / 2 - 1 };
     return distance(state, point) < 2.65 ? { id: 'down', label: 'Absteigen', detail: building.name, building } : null;
   }

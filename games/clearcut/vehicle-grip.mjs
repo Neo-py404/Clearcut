@@ -1,17 +1,28 @@
 // A temporary, vehicle-specific path. Neither a save nor a repeated action
 // advances it. The final hand-off still goes through normal interaction checks.
-export function startGrip(id, time) {
+export function startGrip(id, time, value=0) {
   const seed = (Number(id.slice(4)) || 0) + Math.floor(time || 0);
-  const y = seed % 2 ? 23 : 121;
-  const mid = 130 + (seed % 3) * 14;
-  const path = [[22,72],[75,72],[75,y],[mid,y],[mid,144-y],[213,144-y],[213,72],[266,72]];
-  return {id, path, turn:0, x:22, y:72};
+  // Keep the corridor finger-sized. Valuable vehicles add a switchback
+  // per grade instead of a countdown or a pixel-perfect pinch point.
+  const grade=value>=1000?4:value>=600?3:value>=300?2:1;
+  const path=[[22,72]], columns=grade+2;
+  let y=72;
+  for(let i=0;i<columns;i++){
+    const offset=grade===4?0:((seed+i)%3-1)*(4-grade);
+    const x=Math.round(22+244*(i+1)/(columns+1))+offset;
+    path.push([x,y]);
+    y=i===columns-1?72:(seed+i)%2?23:121;
+    path.push([x,y]);
+  }
+  path.push([266,72]);
+  return {id, path, grade, turn:0, x:22, y:72};
 }
 
 export const gripComplete = grip => grip.turn === grip.path.length - 1;
 
 // Each leg is a capsule. Check intermediate points as well so a quick swipe
-// cannot skip a bend between pointer events. A missed turn costs one leg.
+// cannot skip a bend between pointer events. Sports locks roll back a
+// checkpoint or two. Releasing a finger never costs progress.
 export function moveGrip(grip, x, y) {
   const dx = x - grip.x, dy = y - grip.y;
   if (!Number.isFinite(dx + dy)) return false;
@@ -22,8 +33,8 @@ export function moveGrip(grip, x, y) {
     grip.x += dx / steps;
     grip.y += dy / steps;
     if (Math.hypot(outside(grip.x,a,u),outside(grip.y,b,v)) > 16) {
-      grip.x = a;
-      grip.y = b;
+      grip.turn=Math.max(0,grip.turn-Math.max(0,grip.grade-2));
+      [grip.x,grip.y]=grip.path[grip.turn];
       return false;
     }
     if (Math.hypot(grip.x-u,grip.y-v) <= 15) grip.turn++;
@@ -44,9 +55,9 @@ function paint(ctx, grip, missed) {
     for(const [x,y] of points)ctx.lineTo(x,y+offset);
     ctx.stroke();
   }
-  route('#070c1c',39,2);
-  route(missed?'#ff6965':'#728ba6',36);
-  route('#233851',33);
+  route('#070c1c',35,2);
+  route(missed?'#ff6965':'#728ba6',33);
+  route('#233851',30);
   ctx.setLineDash([2,5]);
   route('#8bb3c7',1);
   ctx.setLineDash([]);
@@ -104,12 +115,12 @@ export function gripDialog(dialog, sound) {
     const value=Math.round(100*grip.turn/(grip.path.length-1))+' %';
     const [a,b]=grip.path[grip.turn], [u,v]=grip.path[grip.turn+1];
     const next=u>a?'rechts':v>b?'unten':'oben';
-    if(progress.value!==value){
-      progress.value=value;
-      progress.setAttribute('aria-label','Fortschritt '+value+' · Weiter nach '+next);
-    }
-    const message=missed?'Abgerutscht! Setz beim Schlüssel wieder an.':
-      'Zieh den Schlüssel entlang der Spur oder nutze die Pfeiltasten.';
+    if(progress.value!==value)progress.value=value;
+    const label='Fortschritt '+value+' · Weiter nach '+next;
+    if(progress.getAttribute('aria-label')!==label)progress.setAttribute('aria-label',label);
+    const difficulty=['','Leicht','Mittel','Schwer','Profi'][grip.grade];
+    const message=difficulty+' '+grip.grade+'/4 · '+(missed?'Abgerutscht! Beim Schlüssel weiterziehen.':
+      'Schlüssel der Spur entlangziehen oder Pfeiltasten nutzen.');
     if(hint.textContent!==message)hint.textContent=message;
     hint.classList.toggle('missed',missed);
     paint(ctx,grip,missed);

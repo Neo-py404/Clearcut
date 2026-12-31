@@ -1,9 +1,10 @@
 import { looseStones } from './on-foot.mjs';
 import { createLunaPark } from './park-art.mjs';
 import { onRide } from './park-rides.mjs';
-import { countryRoads, groundLevel, basinHeight, bridges, roadSection as section, railOffset, liftFor, onCountryRoute, railLine, SEA_LEVEL, STEP, terrainHeight,
+import { countryRoads, groundLevel, basinHeight, bridges, roadSection as section, railOffset, onCountryRoute, railLine, SEA_LEVEL, STEP, terrainHeight,
   parkways, trails, trainAt, trainStops, waterways, WORLD_LIMIT, sandPatch, growsGrass } from './island.mjs';
 import { createRailEffects, trainCars } from './rail-incident.mjs';
+import { stairMesh } from './rail-station.mjs';
 import { propsFor } from './map.mjs';
 import { countryBlock, outsideGardens } from './outskirts.mjs';
 import { countrysideHouse } from './outskirts-art.mjs';
@@ -449,8 +450,9 @@ function station(g, stop) {
   const edge=east?sx:sz;
   const detail=(along,across,h,w,d,height,color)=>g.box(u+(east?across:along),deck+h,
     v+(east?along:across),east?d:w,height,east?w:d,color);
-  detail(0,-edge*1.48,.005,21.9,.24,.035,gold);
-  detail(0,-edge*1.71,.005,21.9,.09,.04,ink);
+  // Paint safety stripes directly on the platform surface.
+  for(const [offset,width,color] of [[1.48,.24,gold],[1.71,.09,ink]])
+    g.floor(u-(east?edge*offset:0),deck+.012,v-(east?0:edge*offset),east?width:21.9,east?21.9:width,color);
   const label=stop.title.toUpperCase().replaceAll('Ü','UE').replaceAll('Ö','OE');
   const glyphs=east?{quad:(a,b,c,d,color)=>g.quad(...[a,b,c,d].map(([x,y,z])=>[u-z,y,v+x]),color)}:g;
   for (const side of [-1,1]) {
@@ -462,7 +464,7 @@ function station(g, stop) {
     detail(run,edge*1.13,1.7,5.7,.13,.91,ink);
     detail(run,edge*1.13,1.68,5.76,.16,.075,gold);
     const face=east?edge:-edge;
-    sign(glyphs,(east?0:u)+run,deck+1.9,(east?0:v)-face*1.05,label,.103,cream,face);
+    sign(glyphs,(east?0:u)+run,deck+1.9,(east?0:v)-face*1.05,side<0?label:'1',.103,cream,face);
     detail(run,edge*.65,.41,4.1,.63,.15,teal);
     for(const end of [-1,1])detail(run+end*1.41,edge*.65,0,.14,.52,.41,ink);
   }
@@ -471,7 +473,10 @@ function station(g, stop) {
     detail(0,edge*span/2,-.5,2.78,span+1,.5,cream);
     for(const s of [-1,1]){
       detail(s*1.26,edge*(span+1.63)/2,.85,.14,span-1.63,.16,gold);
-      for(let d=1.78;d<span;d+=3)detail(s*1.26,edge*d,0,.12,.12,.88,teal);
+      for(let d=1.78;d<span;d+=3){
+        const post=(o,h)=>[u+(east?edge*d+o:s*1.26),deck+h,v+(east?s*1.26:edge*d+o)];
+        g.quad(post(-.06,0),post(.06,0),post(.06,.88),post(-.06,.88),teal);
+      }
     }
   }
   // The quay entrance turns onto the pavement to clear the bridge lane.
@@ -479,25 +484,7 @@ function station(g, stop) {
     g.box(x,deck-.5,(z+v)*.5,2.78,.5,Math.abs(z-v)+1.05,cream);
     g.box(x+1.3,deck+.79,(z+v)*.5,.12,.16,Math.abs(z-v)+.73,gold);
   }
-  // Glass lift enclosure with an inset, accessible ground-level ticket pad.
-  const lift = liftFor(stop), dx = lift.x-x, dz = lift.z-z;
-  g.box(x+dx,y-.25,z+dz,2.58,deck-y+2.9,2.58,0x387683,.56);
-  for (const s of [-1,1]) g.box(x+dx+s*1.25,y,z+dz, .24,deck-y+2.71,2.76,teal);
-  // Face the actual platform mark, even where the station runs north–south.
-  const door=(along,base,depth,width,height,c)=>{
-    const ix=dx ? lift.x-Math.sign(dx)*depth : x+along;
-    const iz=dz ? lift.z-Math.sign(dz)*depth : z+along;
-    g.box(ix,y+base,iz,dx ? .05 : width,height,dz ? .05 : width,c);
-  };
-  door(0,0,1.391,2.16,3.21,ink);
-  for(const s of [-1,1]){
-    door(s*.48,.115,1.417,.904,2.42,teal);
-    door(s*.48,1.31,1.448,.72,.91,0x83ccca);
-    door(s*.14,2.84,1.431,.14,.1,gold);
-  }
-  door(0,2.96,1.431,.14,.105,gold);
-  door(0,.1,1.466,1.88,.093,gold);
-  g.box(x+dx,deck+2.65,z+dz,2.88,.27,2.88,gold);
+  stairMesh(g,stop);
   g.box(x,y+.09,z,3.1,.09,3.1,teal);
   g.floor(x,y+.2,z,2.6,2.6,gold);
   g.floor(x,y+.22,z,2.28,2.28,ink);
@@ -705,7 +692,14 @@ export function carriage(Geometry, cab, open=false) {
       }
     }
     const front = s === 1 && cab;
-    g.box(0,.54,s*4.21,2.92,.89,.13,teal);
+    if(open&&(cab?s<0:s>0)){
+      for(const side of [-1,1]){
+        g.box(side*.99,.54,s*4.21,.94,.89,.13,teal);
+        g.box(side*.65,.54,s*4.44,.12,1.27,.56,ink);
+        g.box(side*.65,1.81,s*4.44,.14,.07,.56,gold);
+      }
+      g.box(0,.42,s*4.45,1.25,.15,.74,ink);
+    }else g.box(0,.54,s*4.21,2.92,.89,.13,teal);
     if (!front && !open) g.box(0,1.43,s*4.21,2.92,1.59,.13,teal);
     if (front) {
       g.box(0,2.65,4.21,2.92,.41,.13,ink);
@@ -878,7 +872,7 @@ export function createIsland(pc,app,root,material,Geometry,lights=material) {
     }
     for (const { offset,node } of cars) {
       const pose=trainAt(time+(state.railOffset||0),offset);
-      node.enabled=!(state.onTrain && offset===0) && Math.hypot(pose.x-x,pose.z-z)<reach;
+      node.enabled=!(state.onTrain && offset>=-9.1) && Math.hypot(pose.x-x,pose.z-z)<reach;
       if (node.enabled) {
         node.setPosition(pose.x,pose.y,pose.z);
         node.setEulerAngles(-pose.pitch*DEG,pose.heading*DEG,0);

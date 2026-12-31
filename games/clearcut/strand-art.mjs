@@ -331,7 +331,7 @@ export function finDisplay(pc,app,outdoors,Geometry,material){
       if(item)item.enabled=show;
     }
     const pool=s.bloodPool;
-    if(pool&&s.rating==='brutal'&&s.time-pool.at<5.6){
+    if(pool&&s.rating==='brutal'&&s.graphicHits!==false&&s.time-pool.at<5.6){
       const age=s.time-pool.at,below=(s.dive?.depth||0)>=.86;
       const stain=effect(below?'Blutwolke':'Blutspur',cloud,below);
       const k=.72*Math.min(1,age*2+.28,(5.6-age)*.41);
@@ -341,7 +341,7 @@ export function finDisplay(pc,app,outdoors,Geometry,material){
     }
     const splash=s.seaSplash;
     if(splash&&s.time-splash.at<1.35){
-      const a=(s.time-splash.at)/1.35,impact=splash.impact&&s.rating==='brutal';
+      const a=(s.time-splash.at)/1.35,impact=splash.impact&&s.rating==='brutal'&&s.graphicHits!==false;
       const sprayMesh=effect(impact?'Bruchstücke':'Gischt',spray,impact);
       sprayMesh.setPosition(splash.x,-.91+3.7*a-5.62*a*a,splash.z);
       sprayMesh.setLocalScale(.49+a,1,.49+a);

@@ -29,7 +29,7 @@ import {atInver,inverMilestones,motorwayEntry} from './inver.mjs';
 import { distance, timeLabel, clamp, roomFor } from './habitat.mjs';
 import {beachName} from './strand.mjs';
 import {islandPort,south} from './outer-islands.mjs';
-import { isAir, isRider, isVessel, horn, types, usesFuel, touchSteer } from './fleet.mjs';
+import { isAir, isRider, isVessel, horn, types, usesFuel, touchSteer, canBailOut } from './fleet.mjs';
 import { aimTarget, pursuitLabel, duelOfficer, settlePoliceDuel } from './patrol.mjs';
 import { maxStars, wantedStars, wantedNames } from './pursuit.mjs';
 import { mountDuel } from './duel.mjs';
@@ -231,7 +231,7 @@ function returnToScene(id, natural) {
   } else app.renderNextFrame = true;
   return blend;
 }
-const movie=storyPlayer({pause,resume,returnToScene,captionLanguage,speak:filmLine('film'),stopVoice:()=>voice.stop(),warm:voice.warm,holdVoice:voice.hold,
+const movie=storyPlayer({pause:()=>pause('film'),resume,returnToScene,captionLanguage,speak:filmLine('film'),stopVoice:()=>voice.stop(),warm:voice.warm,holdVoice:voice.hold,
   routeFilm:video=>sound.routeFilm(video,voice.available&&prefs.voice&&prefs.voiceVolume>0)});
 const cutaway=dispatchPlayer(sound.routeFilm,filmLine('cutaway'),()=>voice.stop('cutaway'),captionLanguage);
 let speakerActor,callPortrait;
@@ -276,9 +276,22 @@ const openRentChoice=rentChoice(choiceDialog,path=>{
 function running() { return !takeover.open && !choiceDialog.open && !ops && entered && !graphicsLost && !menu.open && !quickDialog.open && !document.hidden && !movie.active(); }
 function showScene() {
   if(!running())return false;
+  const reportCall=state.dispatchPreview;
+  if(reportCall){
+    if(state.time>reportCall.until||!state.stars||state.arrest||state.jail||state.defeat||state.detained)
+      delete state.dispatchPreview;
+    else if(state.time>=reportCall.after&&!state.storyClip&&!state.moment?.held&&!state.streetResistance&&
+      !state.inCar&&!state.scoped&&!state.leap&&!state.police.interview&&!state.talkTarget&&!state.emergency&&
+      !pressed.has('r')&&!hold.has('burst')&&!(state.conflictUntil>state.time)){
+      delete state.dispatchPreview;
+      state.dispatchAgain=state.time+45;
+      movie.start('dispatch',prefs.sound,false,false,true);
+      return true;
+    }
+  }
   if(!state.storyClip){
     if(state.film.scene!=='choice')return false;
-    if(document.pointerLockElement)document.exitPointerLock();
+    lendMouse();
     pause();
     messageEnds=0;
     byId('subtitle').hidden=true;
@@ -314,6 +327,21 @@ function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 function show(id, on) { const element = byId(id); if (element.hidden === !!on) element.hidden = !on; }
+// Menus need a cursor. Only explicit Alt/Escape releases cancel the
+// preference. A movie can hold the lock throughout its whole playback.
+let restoreMouse=false;
+function lendMouse(){
+  if(document.pointerLockElement!==canvas)return;
+  restoreMouse=true;
+  document.exitPointerLock();
+}
+function reclaimMouse(){
+  if(!restoreMouse||!running()||ops||lockedView()||touchMode||document.pointerLockElement||
+     state.film.talking||state.film.keypad||state.talkTarget||state.police.interview||
+     state.doorPuzzle||!document.hasFocus())return;
+  restoreMouse=false;
+  try{canvas.requestPointerLock()?.catch(()=>{restoreMouse=true;});}catch{restoreMouse=true;}
+}
 function clearInput(keepMouse=false) {
   vaultTurn=null;
   pressed.clear();
@@ -322,7 +350,7 @@ function clearInput(keepMouse=false) {
   jumpQueued = false;
   drag = null;
   walkTo = null;
-  if (!keepMouse && document.pointerLockElement===canvas) document.exitPointerLock();
+  if (!keepMouse) lendMouse();
   resetStick();
 }
 
@@ -469,6 +497,7 @@ function applySettings(changed) {
   configureCuts(state,prefs.cuts,matchMedia('(prefers-reduced-motion: reduce)').matches);
   state.autoFocus=prefs.autoFocus;
   state.graphicHits=prefs.graphicHits;
+  if(!entered)updateRatingDetail();
   state.liveNews=prefs.liveNews;
   state.marketSeason=prefs.marketSeason;
   startDifficulty.value=state.difficulty=difficultyOf(prefs.difficulty);
@@ -615,11 +644,16 @@ function listSlots(night) {
     } catch { setText(option, name + ' · Lokal'); }
   }
 }
+function updateRatingDetail(){
+  const night=document.querySelector('[name=rating]:checked').value==='brutal';
+  setText(byId('rating-detail'),night?'Mietschulden & Banküberfall · '+(prefs.graphicHits?'sichtbares Blut':'Gore aus'):
+    'Pizzaschicht bei Sofia · Treffer ohne Blut');
+}
 function selectSlot(force=false) {
   if (entered) return;
   const night = document.querySelector('[name=rating]:checked').value === 'brutal';
   startup.classList.toggle('afterdark', night);
-  setText(byId('rating-detail'), night ? 'Mietschulden & Banküberfall · sichtbares Blut' : 'Pizzaschicht bei Sofia · Treffer ohne Blut');
+  updateRatingDetail();
   listSlots(night);
   if(slotMode!==night){
     slotMode=night;
@@ -855,7 +889,7 @@ function action(requested) {
         /Foto|fotografieren|Auslöser|aufnehmen/.test(selected.label)) takePhoto();
     const transition = wasInside !== state.interior || wasInCar !== state.inCar || state.unit !== oldUnit;
     if(selected.id==='metro:alight'||selected.id==='metro:choose'||selected.id==='metro:board'||
-      ['rail:wait','rail:on','rail:off','bus:ride','bus:off'].includes(selected.id)){
+      ['rail:stairs','rail:street','rail:on','rail:off','bus:ride','bus:off'].includes(selected.id)){
       resetStick();
       walkTo=null;
       lookOffset=state.onTrain||state.busRide?0:-viewOffset();
@@ -907,7 +941,7 @@ function action(requested) {
       lastRadar = -1;
     }
     if (state.money > money) state.emotion = { name: 'happy', since: state.time };
-    if (state.vehicleClaim && (selected.id.startsWith('claim-car-') || selected.id==='bus:cab')) {
+    if (state.vehicleClaim && (selected.id.startsWith('claim-car-') || selected.id==='bus:cab' || selected.id.startsWith('board:'))) {
       const claim = state.vehicleClaim;
       clearInput();
       app.autoRender=false;
@@ -975,14 +1009,14 @@ function updateNavigation(next) {
   const room = roomFor(state), goal = currentObjective();
   const fin=state.fin,alert=state.swimming&&(fin?.phase==='warn'||fin?.phase==='rush');
   const port=islandPort(state.x,state.z);
-  const district = state.metro?.ride ? 'Metro · Unterwegs' : room ? room.name : state.swimming ? (alert?directionArrow(fin)+' '+fin.species.name+' · Ausweichen!':isSubmerged(state)?'Unter Wasser':'Im Wasser') : state.onRoof ? 'Dach · ' + buildingFor(state.onRoof).name
+  const district = state.plunge?.pack ? (state.plunge.open?'Fallschirm · '+Math.ceil(state.plunge.y)+' m':'Freier Fall') : state.metro?.ride ? 'Metro · Unterwegs' : room ? room.name : state.swimming ? (alert?directionArrow(fin)+' '+fin.species.name+' · Ausweichen!':isSubmerged(state)?'Unter Wasser':'Im Wasser') : state.onRoof ? 'Dach · ' + buildingFor(state.onRoof).name
     : state.crossing?.mode==='flight'?'Inselflug · '+state.crossing.to.name:port!==south?port.name
     : state.seaJump?.vy!=null?'Sprung · '+state.seaJump.y.toFixed(1).replace('.',',')+' m'
     : state.inCar&&state.rideType==='jetski'?'Jetski · Küste':bridgeDeck(state.x,state.z)?'Inverbrücke':beachName(state.x,state.z) || localDistrict(state.x,state.z) || districtNames[districtFor(Math.floor(state.x / BLOCK), Math.floor(state.z / BLOCK))] || 'Westkai';
   if (lastDistrict !== district) {
     byId('district').classList.toggle('fin-alert',alert);
     lastDistrict = district;
-    setText(byId('district'), district);
+    setText(byId('district'), district.replace(/^(.+) · (Wohnung \d+)$/, '$2 · $1'));
   }
   show('district', true);
   metroHud(byId('metro-route'),state);
@@ -1064,6 +1098,7 @@ function bestContact() {
   return primary;
 }
 function lockedView() {
+  if(state.liftTrip)return 'lift';
   if(state.defeat)return 'defeat';
   if(state.emergency)return state.emergency.phase==='street'?'aid':'care';
   if(state.arrest)return 'arrest';
@@ -1079,11 +1114,14 @@ function cuffHud() {
   button.classList.toggle('missed',cue.failed);
   const reading=state.arrest.age<.62;
   button.classList.toggle('briefing',reading);
+  const onMark=cue.ready&&Math.abs(cue.meter-cue.target)<=cue.tolerance;
+  button.classList.toggle('on-mark',onMark);
+  setText(byId('cuff-key'),onMark?(touchMode?'JETZT!':'E · JETZT'):(touchMode?'Tippen':'E'));
   setText(byId('cuff-time'),reading?'Zeitlupe':cue.left.toFixed(1)+' s');
   setText(byId('cuff-score'),cue.failed?'Verpasst':cue.score+' / 3');
   setText(byId('cuff-guide'),cue.failed?'Die Handschellen sitzen.':reading?
-    (touchMode?'Gleich 3× auf Gold tippen':'Gleich 3× E auf Gold'):
-    touchMode?'Jetzt im Goldfeld tippen':'E drücken, wenn Weiss auf Gold trifft');
+    (touchMode?'3× bei Gold tippen':'3× E bei Gold'):
+    touchMode?'Bei Gold hier tippen':'Bei Gold E drücken');
   setTimingBar(button.querySelector('.cuff-rail'),cue);
 }
 function attemptEscape() {
@@ -1295,7 +1333,7 @@ function refreshHud() {
   setText(clock.lastElementChild, timeLabel(state));
   streetHud(locked);
   if(document.pointerLockElement===canvas && (state.film.talking || state.film.keypad || state.police.interview ||
-    state.talkTarget || state.doorPuzzle)) document.exitPointerLock();
+    state.talkTarget || state.doorPuzzle)) lendMouse();
   const stop=localStop(state);
   const offer=state.police.interview || state.film.talking || state.film.keypad || state.wheelUntil>state.time ? null : currentInteraction();
   if(firstStop && (stop?.id!=='bus-mitte'||state.film.scene!=='shift'||state.talkTarget||state.journal.waypoint))firstStop=false;
@@ -1364,7 +1402,7 @@ function refreshHud() {
   show('up', seaControls || !!rig || driving && isAir(state.rideType));
   show('down', seaControls || !!rig || driving && isAir(state.rideType));
   show('brake', driving||!!state.swing?.free||!!state.downhill);
-  show('jump', canBail()||state.unit!=='metro' && !riding && !driving && !rig && !state.busRide && !state.onTrain && !state.climb && !state.swimming && !state.seat);
+  show('jump', canBail()||!riding && !driving && !rig && !state.busRide && !state.cab && !state.climb && !state.swimming && !state.seat);
   const loaded=focusReady(state);
   byId('jump').classList.toggle('focus-ready',!!loaded);
   byId('jump').setAttribute('aria-label',canBail()?'Abspringen und abrollen':loaded?'Zeitlupensprung':'Springen');
@@ -1528,7 +1566,7 @@ function holdControl(id) {
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, () => hold.delete(id));
 }
-function canBail(){return state.inCar&&!state.downhill&&(state.rideType==='bike'||state.rideType==='motorcycle');}
+function canBail(){return canBailOut(state);}
 function jump() {
   if(state.skateSession && state.jumpAge){
     if(boardTrick(state))sound.play('jump');
@@ -1944,6 +1982,11 @@ function mouseHint(){
 }
 mouseButton.addEventListener('click',lockMouse);
 document.addEventListener('pointerlockchange',()=>{drag=null;mouseHint();});
+window.addEventListener('keydown',e=>{
+  if(e.key==='Escape')restoreMouse=false;
+  else if(!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&/^(Key[WASD]|Arrow|Space)/.test(e.code))reclaimMouse();
+},true);
+canvas.addEventListener('click',reclaimMouse);
 mouseHint();
 document.addEventListener('pointerdown', event => {
   touchMode=event.pointerType==='touch' || event.pointerType==='pen';
@@ -1979,6 +2022,7 @@ function selectInWorld(x,y) {
 }
 function lockMouse() {
   if (!running() || !hasMouse || !canvas.requestPointerLock || state.film.talking || state.film.keypad || state.talkTarget) return;
+  restoreMouse=false;
   if (document.pointerLockElement===canvas) {document.exitPointerLock();return;}
   const failed=()=>say({type:'notification',text:'Maus nicht verfügbar · Ziehen zum Umsehen.'});
   canvas.focus({preventScroll:true});
@@ -2113,7 +2157,9 @@ window.addEventListener('keydown', event => {
     event.preventDefault();
     if(event.repeat&&!pressed.has(k))return;
     pressed.add(k);
-    if (k === ' ' && !event.repeat && (!state.inCar||canBail())) jump();
+    // Space is the handbrake in a car. Use the door action (E) or touch
+    // roll button to bail without accidentally ejecting while drifting.
+    if (k === ' ' && !event.repeat && (!state.inCar||canBail()&&isRider(state.rideType))) jump();
     return;
   }
   if (event.repeat) return;
@@ -2154,7 +2200,7 @@ function pause(source) {
   cutaway.stop();
   broadcast.pause();
   sound.pause?.(source==='handset');
-  clearInput(source==='motorway');
+  clearInput(source==='motorway'||source==='film');
   meter.reset();
   report.pause();
   if (app) app.autoRender = false;
@@ -2220,7 +2266,7 @@ function handset(kind) {
 }
 function resume() {
   voice.wake();
-  clearInput();
+  clearInput(true);
   sound.previewEnd();
   sound.wake();
   meter.reset();
@@ -2237,6 +2283,7 @@ function resume() {
     world.setWaypoint(drivingWaypoint(state));
     world.update(state, 0);
     refreshHud();
+    reclaimMouse();
   }
 }
 window.addEventListener('storage',event=>{
@@ -2327,13 +2374,14 @@ function readControls(dt) {
     dialogue.clear();
     lookOffset=0;
   }
+  if(state.railDeck)return controls;
   if(state.onTrain&&!state.cab){
     lookOffset=wrapView(lookOffset+dt*2*(Number(pressed.has('arrowleft'))-Number(pressed.has('arrowright'))));
     controls.left=pressed.has('a');
     controls.right=pressed.has('d');
     controls.trainView=lookOffset;
   }
-  if (state.construction?.operating || state.onTrain || state.busRide || state.ferry || state.crossing || state.swing || state.downhill) return controls;
+  if (state.plunge || state.liftTrip || state.construction?.operating || state.onTrain || state.busRide || state.ferry || state.crossing || state.swing || state.downhill) return controls;
   if (walkTo && !state.inCar && !state.aiming && !state.seat && !state.climb && !state.onTrain && !state.busRide) {
     const remaining=distance(state,walkTo);
     walkTo.blocked=remaining>=walkTo.remaining-.002 ? walkTo.blocked+dt : 0;
@@ -2771,14 +2819,20 @@ async function initialise() {
   // The toolbar changes width with input type, font, locale and HUD scale.
   // Keep the lesson in its own column, outside the frame-by-frame loop.
   const instructions=byId('lesson');
-  const toolbarSize=new ResizeObserver(([entry])=>{
-    if (entry.contentRect.width>0) {
-      const clearance=Math.ceil(entry.contentRect.width+12)+'px';
+  const metrics=document.querySelector('.game-metrics');
+  const toolbarSize=new ResizeObserver(()=>{
+    const {width,height}=metrics.getBoundingClientRect();
+    if (width>0) {
+      const clearance=Math.ceil(width+12)+'px';
+      // At phone heights the controls can collapse into a single, very wide row.
+      instructions.classList.toggle('below-tools',innerWidth-width<450);
+      instructions.style.setProperty('--tools-height',Math.ceil(height)+'px');
       instructions.style.setProperty('--lesson-clearance',clearance);
       byId('hud').style.setProperty('--toolbar-span',clearance);
     }
   });
-  toolbarSize.observe(document.querySelector('.game-metrics'));
+  toolbarSize.observe(metrics);
+  toolbarSize.observe(byId('hud'));
   applySettings();
   // Compile both sides of the first door behind the title. WebGL can otherwise
   // wait for the whole street program when the player steps outside. The

@@ -2,6 +2,8 @@ import {BLOCK,propsFor,cityRoadWidth,isCityFringe} from './map.mjs';
 import {redLight,vacantAt,inverPriority} from './fleet.mjs';
 import {distance,groundFits} from './habitat.mjs';
 import {onFoot} from './dispatch.mjs';
+import {detect} from './patrol.mjs';
+import {officer} from './neighbours.mjs';
 
 // Geometry and the walking phase follow the same junctions as the painted
 // zebra stripes and the two perpendicular light heads on each lamp post.
@@ -48,19 +50,56 @@ function approach(s,c,traffic) {
   return null;
 }
 
-export function stepCrosswalk(s,x,z,dt,traffic=[]) {
+// On rotating shifts, a traffic officer is already in sight before the
+// player steps off the kerb. An officer arriving afterwards can only warn.
+function posts(s,traffic){
+  const i=Math.round(s.x/BLOCK),j=Math.round(s.z/BLOCK);
+  if(Math.abs(s.x-i*BLOCK)>23||Math.abs(s.z-j*BLOCK)>23||s.film?.scene!=='free'||
+     (i+2*j+Math.floor(s.time/90))%3!==0 || !regulated(i,j))return;
+  for(const side of [1,-1]){
+    const a={x:i*BLOCK+side*10.2,z:j*BLOCK+7.84};
+    if(distance(s,a)<3||!groundFits(s,a.x,a.z,.4)||!vacantAt(s,a.x,a.z,.4,traffic)) continue;
+    return {...a,id:'traffic-watch',kind:'police',role:'Verkehrspolizei',name:'Livio',variant:4,
+      adult:true,visible:true,pose:'stand',responder:true};
+  }
+}
+export function stepCrosswalk(s,x,z,dt,traffic=[],people=[]) {
   s.signal=null;
   if(s.inCar||s.busRide||s.onTrain||s.interior||s.onRoof||s.swimming||s.climb||s.jail||s.arrest||
     s.knockedAt!=null||s.stars||s.defeat||s.altitude>0) {
-    s.trafficOfficer=null;
+    s.trafficOfficer=s.trafficWatch=null;
     return;
   }
   const c=s.signal=crossingAt(s.x,s.z,s.time,inverPriority(s));
+  const previous=s.trafficWatch;
+  if(previous&&distance(previous,s)>32)s.trafficWatch=null;
+  if(!s.trafficWatch && !(s.postCheck>s.time)) {
+    s.postCheck=s.time+1;
+    s.trafficWatch=posts(s,traffic);
+  }
+  if(s.trafficWatch) {
+    const a=s.trafficWatch;
+    a.heading=Math.atan2(s.x-a.x,s.z-a.z);
+    s.responders.push(a);
+  }
   if(c?.red&&!s.trafficOfficer&&!(s.nextWarning>s.time)&&Math.hypot(s.x-x,s.z-z)<2) {
     // Only the first step from the kerb counts. A phase change, a spawn in
     // the road or walking parallel to the stripes never creates an offence.
     const before=(c.roadX?z:x)-c.center;
     if(Math.abs(before)>=c.lane && Math.abs(c.across)<c.lane) {
+      const sees=a=>a&&officer(a)&&a.visible&&!a.interior&&!s.down?.[a.id]&&
+        (a.id!=='traffic-watch'||a===previous)&&detect(s,a);
+      const witness=s.responders.find(sees)||people.find(sees);
+      if(witness){
+        s.nextWarning=s.time+35;
+        const fine=Math.min(s.money,50);
+        s.money-=fine;
+        s.saveDue=true;
+        s.events.push({type:'subtitle',speaker:witness.name,person:witness.id,
+          text:'Bei Rot über die Strasse! Das kostet $50.'},
+          {type:'notification',text:'Rotlichtbusse · −$'+fine});
+        return;
+      }
       s.trafficOfficer=approach(s,c,traffic);
       if(s.trafficOfficer)s.nextWarning=s.time+35;
     }

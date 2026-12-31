@@ -12,6 +12,7 @@ import { reportIncident } from './living.mjs';
 import { raiseAlarm } from './patrol.mjs';
 import { countryHomes, hamlets } from './outskirts.mjs';
 import {busConnection} from './metro.mjs';
+import {stationStep,stairPlan,headway} from './rail-station.mjs';
 
 export function busRestriction(state) {
   if (state.crossing || state.swing) return 'Warte auf festen Boden.';
@@ -129,8 +130,14 @@ export function expressStops(from,to) {
 const railPhase = time => (time % trainPeriod + trainPeriod) % trainPeriod;
 const railDwell = trainStops[1].at - trainStops[0].at - trainStops[0].duration;
 
-export function railDepartures(s) {
+export function railDepartures(s,allServices=false) {
   const {clock:time,delay}=railForecast(s);
+  if(allServices&&!s.onTrain)return trainStops.map(stop=>{
+    const since=((time-stop.at)%headway+headway)%headway;
+    const waiting=since<railDwell;
+    const arrival=delay+(waiting?0:headway-since);
+    return {stop,present:waiting&&!delay,arrival,departure:waiting?delay+railDwell-since:arrival+railDwell};
+  }).sort((a,b)=>a.arrival-b.arrival);
   const phase = railPhase(time);
   const train = trainAt(time);
   return trainStops.map(stop => {
@@ -198,6 +205,10 @@ export function travelPlan(origin,goal) {
 
 export function saveTransit(s) {
   const guide={railGuide:!!s.railGuide,railExit:trainStops.some(p=>p.id===s.railExit)?s.railExit:null};
+  if(s.railDeck)guide.railDeck={id:s.railDeck.id,progress:s.railDeck.progress};
+  if(s.railTicket)guide.railTicket=true;
+  if(s.onTrain)Object.assign(guide,{inspection:s.inspection,railThreat:!!s.railThreat,
+    inspectionWait:Math.max(0,(s.inspectAt||s.time)-s.time)});
   if(s.railIncident)guide.railIncident=loadRailIncident(s.railIncident);
   if(s.passengerPass===1||s.passengerPass===2)guide.passengerPass=s.passengerPass;
   if(guide.railExit && s.railAfter)guide.railAfter=railWaypoint(s.railAfter);
@@ -213,6 +224,18 @@ export function saveTransit(s) {
 }
 
 export function restoreTransit(s,saved) {
+  s.railTicket=saved.railTicket===true;
+  const pad=trainStops.find(p=>p.id===saved.railDeck?.id);
+  if(pad&&!s.onTrain&&!s.interior&&!s.inCar&&!s.onRoof&&!s.jail&&!s.stars){
+    s.railDeck={id:pad.id,progress:bounded(saved.railDeck.progress,0,stairPlan(pad).length)};
+    stationStep(s,{},0);
+  }
+  if(s.onTrain&&['valid','fined','alarm'].includes(saved.inspection))s.inspection=saved.inspection;
+  if(s.onTrain){
+    s.inspectAt=s.time+bounded(saved.inspectionWait,0,5.5);
+    s.railThreat=saved.railThreat===true;
+    s.railDetain=s.inspection==='alarm';
+  }
   s.railGuide=saved.railGuide===true;
   // A save's age rating is validated by the slot loader after restore.
   s.railIncident=loadRailIncident(saved.railIncident);
@@ -437,7 +460,7 @@ export function stepBus(s,dt,traffic,people) {
 }
 
 export function cabAction(s,pad) {
-  if(s.stars || s.cab || railDelay(s))return null;
+  if(s.stars || s.cab || s.railDetain || s.railThreat || railDelay(s))return null;
   const count=s.railClaim?.id===pad.id && s.railClaim.until>s.time?s.railClaim.count:0;
   return {id:'rail:cab',label:s.rating==='brutal'?'Zug übernehmen · '+count+'/5':'Zug selbst fahren',pad};
 }
@@ -461,8 +484,8 @@ export function enterCab(s,pad) {
 // The simulation and the map stay on the shared rail spline. Only the
 // passenger moves in this local frame, bounded by benches and the console.
 function aislePosition(x,z,heading){
-  z=clamp(z,-3.56,2.17);
-  const half=Math.abs(z)<.89?1.08:.37;
+  z=clamp(z,-12.66,2.17);
+  const half=Math.min(Math.abs(z),Math.abs(z+9.1))<.89?1.08:.37;
   return {x:clamp(x,-half,half),z,heading,speed:0};
 }
 export function walkAisle(s,input,dt){
@@ -481,8 +504,9 @@ export function walkAisle(s,input,dt){
   const a=s.aisle||{x:s.time-s.transitAt>=2.1 ? .34 : 0,z:-1.91*boarding};
   const next=aislePosition(a.x+dx*scale,a.z+dz*scale,Math.atan2(dx,dz));
   // Slide along the end of a bench instead of snapping sideways past it.
-  if(Math.abs(a.x)>.37&&Math.abs(next.z)>=.89){
-    next.z=Math.sign(next.z)*.88;
+  const centre=a.z< -4.55?-9.1:0;
+  if(Math.abs(a.x)>.37&&Math.abs(next.z-centre)>=.89){
+    next.z=centre+Math.sign(next.z-centre)*.88;
     next.x=clamp(a.x+dx*scale,-1.08,1.08);
   }
   next.speed=Math.hypot(next.x-a.x,next.z-a.z)/dt;
@@ -510,6 +534,15 @@ export function driveTrain(s,input,dt) {
 }
 
 export function leaveTrain(s) {
+  if(s.railThreat&&!s.railDetain){
+    raiseAlarm(s,1);
+    reportIncident(s,'Bahnpolizei','Fahrgäste bedroht');
+  }
+  s.jumpAge=s.jumpY=0;
+  delete s.inspection;
+  delete s.inspectAt;
+  delete s.railThreat;
+  delete s.railDetain;
   if(s.cab && s.rating==='brutal'){
     raiseAlarm(s,2,36);
     reportIncident(s,'Bahnleitstelle','Zug übernommen');

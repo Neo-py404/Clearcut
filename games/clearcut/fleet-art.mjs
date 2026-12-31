@@ -10,6 +10,8 @@ const glass = 0x36526d, sky = 0x80b8c9, darkGlass = 0x233048, black = 0x151728;
 const sides = [-1, 1], { PI, sin, cos } = Math;
 const paints = {
   car: 0xcf4442,
+  coupe: 0x239fec,
+  supercar: 0xf32631,
   taxi: gold,
   van: 0xe6573e,
   bus: 0x199690,
@@ -186,10 +188,12 @@ export function buildDashboard(g, type, paint, stage=0, crush=1, spokes=null) {
   }
 }
 
-const cars = new Set(['car', 'taxi', 'police']);
+const cars = new Set(['car', 'coupe', 'supercar', 'taxi', 'police']);
 const openTypes = new Set([...cars, 'bus', 'truck', 'van', 'fire', 'ambulance']);
 const hubHeight = {
   car: 1.55,
+  coupe: 1.467,
+  supercar: 1.397,
   taxi: 1.55,
   police: 1.55,
   van: 2.25,
@@ -199,6 +203,8 @@ const hubHeight = {
   bus: 2.89,
 };
 const cabin = {
+  coupe: [.88, -1.06, .818, 1.41, .556],
+  supercar: [.911, -.94, .818, 1.347, .556],
   car: [.88, -.96, .818, 1.482, .556], // half width, back, front, window top, hinge
   van: [.981, -.59, 1.65, 2.12, 1.06],
   truck: [1.04, .45, 2.44, 2.12, 1.91],
@@ -316,7 +322,7 @@ function tyre(r, x, y, z, w, style, center = y, s = Math.sign(x)) {
 function doors(r, type, c, s, relative, viewInside = false) {
   const { box, panel } = r;
   const compact = cars.has(type), bus = type === 'bus';
-  const [a, , , top, hinge] = cabin[compact ? 'car' : type];
+  const [a, , , top, hinge] = cabin[type] ?? cabin.car;
   const h = compact ? .94 : bus ? 1.04 : 1.239, base = bus ? .384 : compact ? .332 : .541;
   const len = compact ? 1.106 : bus ? 1.086 : 1.172;
   const x = relative ? 0 : s * a, z = relative ? 0 : hinge;
@@ -390,7 +396,7 @@ function seatedDriver(r, x, y, z, variant, outfit) {
 
 function windscreen(r, type, opening) {
   const compact = cars.has(type), bus = type === 'bus';
-  const [a, back, front, top, hinge] = cabin[compact ? 'car' : type];
+  const [a, back, front, top, hinge] = cabin[type] ?? cabin.car;
   const h = compact ? .94 : bus ? 1.04 : 1.239;
   const lean = compact ? .323 : bus ? .083 : .326;
   const frontZ = y => front - (y - h + .046) / (top - h + .046) * lean + .018;
@@ -407,7 +413,7 @@ function cockpit(r, v, c, opening) {
   const { rideType: type, driver } = v;
   const { box, hull, panel } = r;
   const compact = cars.has(type), bus = type === 'bus';
-  const [a, back, front, top, hinge] = cabin[compact ? 'car' : type];
+  const [a, back, front, top, hinge] = cabin[type] ?? cabin.car;
   const h = compact ? .94 : bus ? 1.04 : 1.239;
   const roof = hubHeight[type], width = compact ? 1.548 : a * 2 + .014;
   const lean = compact ? .323 : bus ? .083 : .326;
@@ -438,7 +444,8 @@ function cockpit(r, v, c, opening) {
     if(!driver||bus)panel(rear(L, h + .04), rear(R, h + .04), rear(R, top - .021), rear(L, top - .021), darkGlass);
     else {
       for(const side of sides){
-        box(side*.747,h+.267,back+.076,.117,.534,.238,c);
+        const pillar=Math.min(.534,top-h);
+        box(side*.747,h+pillar/2,back+.076,.117,pillar,.238,c);
         box(side*.382,h+.061,back+.174,.462,.186,.117,darkGlass);
         box(side*.382,h+.171,back+.174,.26,.081,.095,ink);
       }
@@ -590,6 +597,8 @@ function aircraftShadow(g, plane) {
 }
 
 function dimensions(type) {
+  if(type==='supercar')return {len:4.39,w:2.01,h:.94};
+  if(type==='coupe')return {len:4.21,w:1.9,h:.94};
   const compact = cars.has(type), bus = type === 'bus', van = type === 'van';
   return { len: compact ? 4.1 : bus ? 7.4 : van ? 4.56 : type === 'fire' ? 6.42 : type === 'truck' ? 5.27 : 4.87,
     w: compact ? 1.9 : bus ? 2.2 : van ? 2.04 : 2.16, h: compact ? .94 : bus ? 1.04 : 1.239 };
@@ -634,6 +643,79 @@ function deform(g, stage, crush, w, len) {
   }
 }
 
+// The GT carries a sloping glass hatch. The mid-engine R has a vented
+// engine cover, a raised carbon wing and a wide rear diffuser. Both share
+// the door, window and wheel rig but stay in the same opaque mesh.
+function sportsBody({box,hull,panel},v,c,w,len){
+  const exotic=v.rideType==='supercar',end=len*.5;
+  const lip=exotic?black:tint(c,.58);
+  const light=v.lights?0xffffda:0xc4edff;
+  const tail=v.lights?0xff5742:0xbb223e;
+  hull(0,.176,end-.175,w-.018,.073,.44,lip,.094);
+  hull(0,.19,.0,w-.145,.14,len-.34,ink,.158);
+  box(0,.48,end-.016,1.67,.384,.089,black);
+  box(0,.518,-end+.024,w-.16,.493,.122,ink);
+  box(0,.52,-end-.043,.389,.11,.017,cream);
+  box(0,.742,-end-.044,1.598,.046,.018,tail);
+  for(const side of sides){
+    const x=side*(w*.5-.038);
+    box(x,.298,0,.14,.106,2.19,lip);
+    box(x,.352,0,.148,.034,2.16,c);
+    // Swept projector housings and slatted side intakes.
+    hull(side*.662,.655,end-.116,.46,.149,.312,ink,.055,.346,.018,.131);
+    box(side*.669,.726,end+.046,.333,.054,.025,v.stage>=3?ink:light);
+    box(side*.426,.454,end+.032,.098,.285,.051,c);
+    box(x,.687,-.716,.11,.292,.309,black);
+    for(let i=0;i<3;i++)box(x,.573+i*.098,-.722,.119,.026,.225,tint(c,.56));
+    for(const dx of [.5,.745]){
+      box(side*dx,.652,-end-.052,.172,.096,.024,tail);
+      box(side*dx,.369,-end-.047,.146,.091,.025,steel);
+      box(side*dx,.367,-end-.061,.109,.063,.014,black);
+    }
+    if(exotic){
+      hull(side*.772,.942,-1.388,.262,.375,1.218,c,.048,.141,.923,.082);
+      box(side*.46,1.097,-1.941,.063,.302,.113,ink);
+      box(side*.924,1.247,-1.944,.049,.172,.31,c);
+      hull(side*.653,.94,1.363,.398,.083,1.3,c,.124,.267,.012,.412);
+      box(side*.294,.997,1.24,.247,.017,.501,black);
+    }else{
+      hull(side*.611,.941,-1.408,.211,.495,.987,c,.047,.167,.917,.018);
+      box(side*.425,1.004,1.395,.048,.023,1.081,cream);
+    }
+  }
+  if(exotic){
+    // Raised central intake with painted shoulders, above the mid-engine bay.
+    hull(0,1.399,-.347,1.32,.026,1.003,darkGlass,.124,1.243);
+    hull(0,1.429,-.485,.498,.074,.786,c,.069,.385,.372,.032);
+    box(0,1.461,-.095,.344,.048,.028,black);
+    hull(0,.95,-1.469,1.254,.085,.983,black,.057);
+    for(let j=0;j<5;j++)box(0,1.055,-1.147-.137*j,1.156,.039,.063,steel);
+    hull(0,1.224,-1.936,1.866,.058,.256,black,.046);
+    box(0,1.279,-2.067,1.787,.029,.02,c);
+  }else{
+    hull(0,1.469,-.242,1.177,.02,.843,glass,.096,1.143);
+    box(0,1.49,-.353,1.174,.009,.065,sky);
+    panel([-.58,1.418,-.919],[.58,1.418,-.919],[.58,.999,-1.874],[-.58,.999,-1.874],darkGlass);
+    hull(0,.967,-1.968,1.686,.128,.209,c,.056,1.74);
+    box(0,1.076,-2.076,1.546,.025,.019,black);
+    box(0,1.018,1.174,.545,.054,.407,ink);
+  }
+}
+
+// Taper the nose only above the wheel arches. The shared rims, door hinges,
+// driver and windscreen keep their exact contact points in every damage stage.
+function sportsNose(g,exotic){
+  const p=g.positions;
+  if(!p)return;
+  for(let i=0;i<p.length;i+=3){
+    const z=p[i+2],y=p[i+1];
+    if(z<.87||y<.68)continue;
+    const t=Math.min(1,(z-.87)/1.24),weight=Math.min(1,(y-.68)/.31);
+    p[i+1]-=(exotic?.245:.108)*t*t*weight;
+    p[i]*=1-(exotic?.12:.056)*t*t*weight;
+  }
+}
+
 function road(r, v, c, opening) {
   const { rideType: type } = v;
   const { box, hull, strut } = r;
@@ -661,7 +743,7 @@ function road(r, v, c, opening) {
   const { radius, x: track, width, positions } = axles(type, w, len);
   hull(0, .224, 0, w - .221, h - .224, len - .133, tint(c, .77), .132);
   hull(0, .34, 0, w - .152, h - .341, len - .077, c, .122);
-  const [a, , front, , hinge] = cabin[compact ? 'car' : type];
+  const [a, , front, , hinge] = cabin[type] ?? cabin.car;
   const split = hinge - (compact ? 1.106 : bus ? 1.086 : 1.172);
   for (const [start, end] of [[-len / 2 + .122, split], [hinge, len / 2 - .122]]) {
     if (end <= start) continue;
@@ -676,8 +758,12 @@ function road(r, v, c, opening) {
     hull(0, h - .031, (front + len / 2) / 2 - .081, w - .223, .079, len / 2 - front + .083, c, .074);
   }
   if(!v.passengerView)cockpit(r, v, c, opening);
-  lamps(r, v, w, len, h - .239);
-  if(compact&&v.finish&&v.stage<3)rearTrim(r,v,w,len,h-.239,c);
+  const sport=type==='coupe'||type==='supercar';
+  if(sport)sportsBody(r,v,c,w,len);
+  else {
+    lamps(r, v, w, len, h - .239);
+    if(compact&&v.finish&&v.stage<3)rearTrim(r,v,w,len,h-.239,c);
+  }
   for (const s of sides) {
     for (const z of positions) {
       const x = s * track;
@@ -780,17 +866,18 @@ function road(r, v, c, opening) {
     for (const s of sides) box(s * .362, y + .142, z, .626, .134, .262, s > 0 ? 0x254995 : 0xb12f3b);
   }
   if (v.stripe) {
-    const roof = hubHeight[type], back = cabin[compact ? 'car' : type][1];
+    const roof = hubHeight[type], back = (cabin[type] ?? cabin.car)[1];
     const rear = van || type === 'ambulance' ? -len / 2 + .066 : back;
     const end = front - (bus ? .105 : .335);
-    vinyl(r, v.stripe, 0, roof + .012, (end + rear) / 2, compact ? .857 : 1.231, end - rear);
+    vinyl(r, v.stripe, 0, roof + (sport?.037:.012), (end + rear) / 2, compact ? .857 : 1.231, end - rear);
     if (compact) {
-      vinyl(r, v.stripe, 0, 1.001, -1.443, .857, .941);
+      if(!sport)vinyl(r, v.stripe, 0, 1.001, -1.443, .857, .941);
       vinyl(r, v.stripe, 0, .999, 1.377, .857, 1.16);
     } else if (van || type === 'ambulance') {
       for (const s of sides) box(.218 * s, .984, -len / 2 - .043, .189, .327, .02, stripes[v.stripe]);
     }
   }
+  if(sport)sportsNose(r.g,type==='supercar');
   if (v.stage) {
     const sign = Math.sign(v.crush);
     if (Math.abs(v.crush) === 2) {
@@ -850,6 +937,13 @@ function brakeLamps(r, type, stage, crush) {
     return;
   }
   const { w, h, len } = dimensions(type);
+  if(type==='coupe'||type==='supercar'){
+    r.box(0,.742,-len/2-.066,1.598,.049,.022,0xff7254);
+    for(const sign of sides)for(const x of [.5,.745])
+      r.box(x*sign,.652,-len/2-.067,.173,.094,.023,0xff493a);
+    deform(r.g,stage,crush,w,len);
+    return;
+  }
   for (const sign of sides) {
     r.box(w * .332 * sign, h - .195, -len / 2 - .039, w * .185, .116, .027, 0xff4b37);
     r.box(w * .332 * sign, h - .192, -len / 2 - .055, w * .142, .045, .015, 0xffb482);
@@ -1250,7 +1344,7 @@ export function createFleetArt(pc, app, root, material, Geometry) {
       entry.roadTime = time;
       if (occupied && !v.armoured && openTypes.has(type)) {
         const compact = cars.has(type), bus = type === 'bus';
-        const [, , , top, hinge] = cabin[compact ? 'car' : type];
+        const [, , , top, hinge] = cabin[type] ?? cabin.car;
         const sill = compact ? .94 : bus ? 1.04 : 1.239;
         const outfit = v.driverOutfit;
         const appearance = outfit ? 'hero/' + (outfit.set || outfit.top) + '/' + outfit.accessory : occupant;
@@ -1265,7 +1359,7 @@ export function createFleetArt(pc, app, root, material, Geometry) {
         }, entry.body, tintedGlass);
       }
       if (opening && !v.armoured) {
-        const [x, , , , z] = cabin[cars.has(type) ? 'car' : type];
+        const [x, , , , z] = cabin[type] ?? cabin.car;
         const panel = part(entry, 'Door', type + '/door/' + color + '/' + opening, (r) => doors(r, type, color, opening, true));
         panel.setLocalPosition(x*opening, 0, z);
         panel.setLocalEulerAngles(0, -opening * door * 69, 0);

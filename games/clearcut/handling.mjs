@@ -52,7 +52,7 @@ export function drawJumpLanes(g,cx,cz,detail) {
 // Positive throttle against the handbrake breaks rear grip gently. An
 // ordinary brake input keeps the strong straight-line stop. A released
 // slide countersteers back into the travelling direction instead of snapping.
-const agile = new Set(['car','taxi','police','van']);
+const agile = new Set(['car','coupe','supercar','taxi','police','van']);
 export function handbrakeSlide(s,turn,throttle,brake) {
   return brake && throttle>.15 && Math.abs(turn)>.22 && s.speed>6 && !s.rideLift && agile.has(s.rideType);
 }

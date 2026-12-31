@@ -295,6 +295,18 @@ function counter(k){
   for(const s of [-1,1])box(s*1.31,.28,.43,.1,2.17,.14,wood);
   title(2.32,.37);
   if(!detail)return;
+  // The public auction counter keeps its original facade. The reverse
+  // looks directly onto the car-buying bay in the street.
+  if(type==='cards2'&&side){
+    sign(g.lights||g,x,2.395,z+.447,'ANKAUF',.102,ochre,1);
+    box(0,1.38,.61,2.16,.35,.065,ochre);
+    box(0,1.72,.61,1.26,.33,.065,ochre);
+    for(const s of [-1,1]){
+      box(s*.29,1.75,.65,.49,.23,.04,ink);
+      box(s*.63,1.23,.65,.36,.3,.06,ink);
+      box(s*.63,1.3,.69,.16,.16,.04,cream);
+    }
+  }
   // A pitched fabric awning or a short cornice distinguishes the two branches.
   if(!side) for(let i=0;i<9;i++) {
     const a=x-1.44+.32*i,b=a+.32,col=i%2?cream:paint;

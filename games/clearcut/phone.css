@@ -92,7 +92,14 @@
 .dialogue-choices .icon { width: 19px; }
 .game-menu input, .game-menu select { accent-color: var(--mint); }
 .preference { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 54px; padding: 5px 0; border-bottom: 1px solid #ffffff1d; }
-.preference input { width: 26px; height: 26px; }
+.preference input { width: 26px; height: 26px; flex:none; }
+@media(max-width:380px) {
+  #menu[data-kind=settings] { width:calc(100vw - 22px); }
+  #menu[data-kind=settings] .preference { flex-wrap:wrap; gap:6px; padding-block:8px; hyphens:auto; }
+  #menu[data-kind=settings] .preference:has(select) { flex-direction:column; align-items:stretch; }
+  #menu[data-kind=settings] .preference select { max-width:100%; }
+  #menu[data-kind=settings] #menu-body { padding-inline:11px; }
+}
 .preference[hidden] { display: none; }
 .sound-mix { min-inline-size: 0; margin: 18px 0 0; border: 1px solid #9f9fb450; border-radius: 14px; padding: 4px 12px 10px; }
 .sound-mix legend { padding: 0 6px; color: var(--game-accent); font-weight: 750; }

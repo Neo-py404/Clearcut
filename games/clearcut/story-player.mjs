@@ -492,7 +492,7 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
   },true);
   return {
     active,
-    start(name,sound,replay=false,rentReady=false) {
+    start(name,sound,replay=false,rentReady=false,streetCall=false) {
       if(name!=='sleep'&&!Object.hasOwn(scenes,name) || active())return;
       session++;
       pause();
@@ -525,12 +525,12 @@ export function storyPlayer({ pause, resume, returnToScene, speak, stopVoice, ro
         heading.textContent=en?'Westkai  /  Before the alarm':'Westkai  /  Vor dem Wecker';
         caption.hidden=video.hidden=true;
       }else{
-        scene=scenes[name];
+        scene=streetCall&&name==='dispatch'?['Leitstelle Westkai',2.08,'Überfall gemeldet.','Wagen dreizehn ist unterwegs.']:scenes[name];
         awaitPicture(name);
         for(const i of [0,1])warm?.(scene[i+2],speakers[name]?.[i]||'Milo');
         const text=filmText(name,scene,captionLanguage?.());
         heading.lang=caption.lang=text.lang;
-        subtitles=text.lines;
+        subtitles=streetCall?(english?['Westkai dispatch','Robbery reported.','Unit 13 is on the way.']: [scene[0],scene[2],scene[3]]):text.lines;
         heading.textContent=subtitles[0];
         renderSpeech(caption,leadIn[name]?'':subtitles[1]);
         video.defaultPlaybackRate=name==='warning'?.59:name==='contract'?.78:1;

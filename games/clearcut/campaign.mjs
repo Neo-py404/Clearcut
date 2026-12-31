@@ -249,6 +249,10 @@ function advance(state, scene, line) {
     // Never cut to a witness who was just removed from the room.
     const witness=state.film.directed&&!state.film.bankHits.includes('client');
     storyInsert(state,witness?'witness':'dispatch');
+    if(witness){
+      storyInsert(state,'dispatch',false);
+      state.nextStoryClip='dispatch';
+    }
   }
   state.film.ring=scene==='inver'?'warning':
     scene==='dealer'&&state.profession?.role==='hitman'&&!state.life.sniper?'contract':'';

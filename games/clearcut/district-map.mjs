@@ -9,6 +9,7 @@ import {flightConnection,flightPose} from './island-flights.mjs';
 import { mergeRoute } from './fleet.mjs';
 import { sideGames } from './side-games.mjs';
 import { parkingSpaces } from './parking.mjs';
+import { carDealer } from './car-dealer.mjs';
 import { isCityFringe, cityAttractions } from './map.mjs';
 import { countryHomes, hamlets, countryBlock } from './outskirts.mjs';
 import {bridgeDeck,harborBridge} from './harbor-span.mjs';
@@ -906,15 +907,18 @@ export function drawDistrictMap(canvas, state, target, {
   if (overview) {
     reserved.push({ x: player.x - 32, y: player.y - 32, w: 64, h: 64 });
   }
+  if ((!layer||layer==='workshops')&&!placesInUse.has(carDealer.id)&&(!compact||gap(state,carDealer)<85)) {
+    pin(carDealer,'car','#ffce65',compact?'':'Autohändler',9,true);
+  }
   if (layer!=='metro' && finitePoint(state.parked) && !state.inCar) {
     const nearby = gap(state, state.parked) * scale < 26;
-    const bay=state.towReceipt?.id===(state.parked.vehicleId??'starter') && state.towReceipt.bay;
-    pin(state.parked, 'car', cyan, nearby ? '' : bay ? 'Abgeschleppt · '+bay.label : 'Fahrzeug', compact ? 8 : 9, !nearby);
+    pin(state.parked, 'car', state.parked.impounded?'#ffb154':cyan,
+      nearby ? '' : state.parked.impounded ? 'Abschlepphof · $'+state.parked.impounded : 'Fahrzeug', compact ? 8 : 9, !nearby);
   }
   if (!layer && (compact ? state.inCar && Math.abs(state.speed)<12 || state.towNotices?.length : level>4)) {
     for (const spot of parkingSpaces()) {
       if (Math.abs(spot.x-originX)*scale>width/2 || Math.abs(spot.z-originZ)*scale>height/2) continue;
-      pin(spot,'parking','#89cfff','',compact?7:8);
+      pin(spot,'parking',spot.yard?'#ffb154':'#89cfff',spot.yard&&!compact?spot.yard:'',compact?7:8);
     }
   }
   const palette = {train:'#ffcf7a',game:'#efadff',hospital:'#ff9495',nightMarket:'#f4aed4',passage:'#9ee9ed',peak:'#f6ddb6',forest:'#b7efa3'};

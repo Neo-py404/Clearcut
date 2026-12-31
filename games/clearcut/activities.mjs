@@ -460,7 +460,8 @@ function speak(state, speaker, text) {
 function validMode(state, s) {
   if (state.interior || state.onRoof || state.swimming) return false;
   if (s.altitude ? (state.altitude ?? 0) < s.altitude : state.altitude > 0) return false;
-  return s.vehicle ? state.inCar && state.rideType === s.vehicle : !state.inCar;
+  return s.vehicle ? state.inCar && (state.rideType === s.vehicle ||
+    s.vehicle==='car' && ['coupe','supercar'].includes(state.rideType)) : !state.inCar;
 }
 
 const atGoal = (state, s) => s.platform ? serviceStop(state,s) : s.runway ? isRunway(state.x, state.z) : dist(state, s) <= s.radius;

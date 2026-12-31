@@ -11,6 +11,14 @@ let spaces;
 const grace = 30;
 const keyOf = v => v.vehicleId ?? 'starter';
 const sameCity = (a,b) => (a.x < -470) === (b.x < -470);
+const yards=[
+  {x:43,z:5.2,name:'Abschlepphof Westkai'}, {x:-677,z:54.94,name:'Abschlepphof Lichtbrück'},
+  {x:-823,z:-185.06,name:'Abschlepphof Lichtbrück Nord'}, {x:-785.06,z:223,name:'Abschlepphof Lichtbrück Süd'},
+  {x:-197,z:-185.2,name:'Abschlepphof Nordwest'}, {x:257,z:-185.2,name:'Abschlepphof Nordost'},
+  {x:-137,z:354.8,name:'Abschlepphof Südwest'}, {x:343,z:354.8,name:'Abschlepphof Südost'}
+];
+const yard = v => yards.reduce((best,p)=>sameCity(v,p)&&(!best||distance(v,p)<distance(v,best))?p:best,null);
+const releaseFee = 25;
 
 export function parkingSpaces() {
   if (spaces) return spaces;
@@ -51,23 +59,29 @@ export function parkingSpaces() {
     }
     if (block.length) byBlock.set(cx + '/' + cz,block);
   }
+  for(const bay of spaces)if(distance(bay,yard(bay))<1){
+    bay.yard=yard(bay).name;
+    bay.alias+=' '+bay.yard+' Sicherstellung Auslösen';
+    bay.name+=' · '+bay.yard;
+  }
   return spaces;
 }
 
 export function drawParking(g,cx,cz,detail) {
   if (!detail) return;
   parkingSpaces();
-  for (const {x,z,horizontal} of byBlock.get(cx + '/' + cz) || []) {
+  for (const {x,z,horizontal,yard} of byBlock.get(cx + '/' + cz) || []) {
     const stripe=(a,b,w,d,y,colour) => g.floor(x + a,y,z + b,w,d,colour);
     const frame=(a,b,w,d) => horizontal
-      ? stripe(a,b,w,d,.054,0xdce9db) : stripe(b,a,d,w,.054,0xdce9db);
+      ? stripe(a,b,w,d,.054,yard?0xffb154:0xdce9db) : stripe(b,a,d,w,.054,yard?0xffb154:0xdce9db);
     // A dark inset interrupts the cycle stripe, avoiding arrows through the P.
     stripe(0,0,horizontal?8.9:2.39,horizontal?2.39:8.9,.047,0x334456);
     for (const i of [-1,1]) {
       frame(i*3.84,0,.13,2.43);
       for (const j of [-1,1]) frame(i*3.36,j*1.15,.88,.13);
     }
-    stripe(0,0,1.87,1.87,.053,0x236594);
+    stripe(0,0,1.87,1.87,.053,yard?0xbe551c:0x236594);
+    if(yard)for(const sign of [-1,1])for(let i=0;i<5;i++)frame(sign*(1.33+.52*i),0,.21,1.86);
     const letter=(a,b,w,d) => stripe(a,b,w,d,.066,0xf6f4de);
     letter(-.32,0,.22,1.28);
     letter(.13,-.53,.68,.22);
@@ -123,12 +137,21 @@ export function saveParking(s) {
   const data={};
   if (s.towNotices?.length) data.towNotices=s.towNotices.map(({id,due})=>({id,left:clamp(due-s.time,0,grace)}));
   if (s.towReceipt) data.towReceipt=s.towReceipt.id;
+  const held=[s.parked,...s.fleet].filter(v=>v?.impounded).map(keyOf);
+  if(held.length)data.impounds=held;
   return data;
 }
 export function restoreParking(s,saved) {
+  if(Array.isArray(saved.impounds))for(const id of saved.impounds.slice(0,s.fleet.length+1)){
+    const v=typeof id==='string'&&getCar(s,id);
+    if(canTow(s,v)&&inParkingSpace(v))v.impounded=releaseFee;
+  }
   if (typeof saved.towReceipt==='string') {
     const v=getCar(s,saved.towReceipt), bay=v && inParkingSpace(v);
-    if (bay && canTow(s,v)) s.towReceipt={id:keyOf(v),bay};
+    if (bay && canTow(s,v)) {
+      s.towReceipt={id:keyOf(v),bay};
+      v.impounded=releaseFee;
+    }
   }
   if (!Array.isArray(saved.towNotices)) return;
   for (const entry of saved.towNotices.slice(0,s.fleet.length+1)) {
@@ -140,7 +163,8 @@ export function restoreParking(s,saved) {
 }
 
 function destination(s,v,traffic) {
-  return parkingSpaces().filter(b=>sameCity(b,v)).sort((a,b)=>distance(a,v)-distance(b,v))
+  const depot=yard(v);
+  return parkingSpaces().filter(b=>sameCity(b,v)).sort((a,b)=>distance(a,depot)-distance(b,depot))
     .find(b=>footprintFree(v.rideType,b.x,b.z,b.heading,s) && vehicleClear(s,v.rideType,b.x,b.z,b.heading,traffic,v) &&
       (s.interior || distance(b,s)>3.5));
 }
@@ -182,13 +206,14 @@ function dropOff(s,crew,v) {
   if (wp && (wp.id===id || wp.id==='my-ride' && v===s.parked)) Object.assign(wp,{x:v.x,z:v.z});
   cancelParking(s,id);
   s.towReceipt={id,bay};
+  v.impounded=releaseFee;
   crew.truck.route=null;
   crew.truck.towing=false;
   const sign=Math.cos(crew.truck.heading)>0?1:-1;
   const options=parkingSpaces().filter(p=>sameCity(p,bay)&&distance(p,bay)>105&&distance(p,bay)<200);
   const next=options.find(p=>(p.z-bay.z)*sign>40) || options[0];
   if (next) s.departingTow={truck:crew.truck,next,at:s.time};
-  notify(s,'Abgeschleppt · '+bay.name+' · Auf der Karte unter „Fahrzeuge“');
+  notify(s,yard(bay).name+' · '+bay.label+' · $'+releaseFee+' · Karte → Fahrzeuge');
   s.saveDue=true;
 }
 export function stepParking(s,dt,traffic=[]) {
@@ -255,7 +280,7 @@ export function stepParking(s,dt,traffic=[]) {
     const lane=crew.lane ??= bay.horizontal ?
       {x:bay.x,z:Math.round(bay.z/BLOCK)*BLOCK} :
       {x:Math.round(bay.x/BLOCK)*BLOCK,z:bay.z};
-    const atBay=driveTo(s,truck,lane,dt,traffic,8,1.9);
+    const atBay=driveTo(s,truck,lane,dt,traffic,distance(truck,lane)>24?12:8,1.9);
     const target=hitchPosition(truck,v);
     const u=Math.min(1,dt*11);
     v.x+=(target.x-v.x)*u;v.z+=(target.z-v.z)*u;
@@ -285,7 +310,10 @@ export function stepParking(s,dt,traffic=[]) {
 
 export function vehicleTitle(s,v,title) {
   const id=keyOf(v);
-  if (id===s.towReceipt?.id) return title+' · Abgeschleppt · '+s.towReceipt.bay.name;
+  if (v.impounded) {
+    const bay=inParkingSpace(v);
+    return title+' · Abgeschleppt · '+(bay?.name||'Parkplatz')+(bay?.yard?'':' · '+yard(v).name)+' · $'+releaseFee;
+  }
   return id===s.towCrew?.id ? title+' · Abschleppdienst' : title;
 }
 

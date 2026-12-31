@@ -126,7 +126,7 @@ export function traceStreet(s,people=[],traffic=[],includeScenery=false){
 }
 export function hitCar(s,hit) {
   const v=hit.vehicle;
-  if (hit.air) return strikeAircraft(s,v,impactPower[s.life.item]||18,hit.pilot);
+  if (hit.air) return strikeAircraft(s,v,hit.pilot);
   const wrecked=applyVehicleHit(s,v,impactPower[s.life.item]||18,{x:hit.x,z:hit.z});
   s.vehicleStrike={car:v,at:s.time,wrecked};
   if(v===s.parked||s.fleet?.includes(v))s.saveDue=true;

@@ -42,9 +42,21 @@ export function entranceUnit(id) {
   return functions[id] || (towerFloors(buildingFor(id)) ? 'lobby' : '');
 }
 
+export const hospitalWing=id=>id===sites.clinic||id==='b:6:-5:0'||id==='b:licht:-10:-1:0';
+const wards = ['ward-hall','ward-xray','ward-care','ward-rehab','ward-cafe'];
+const wings = [
+  ['Radiologie',-5], ['Bettenstation',-1.65], ['Physiotherapie',1.65], ['Cafeteria',5]
+];
+const wingColors=[0x527d9e,0x479380,0xc57945,0xac5876];
+export function roofLanding(b){
+  if(!towerFloors(b)||b.h<15||b.roof==='gable')return null;
+  return {x:b.x-b.w*.31,z:b.z+b.d/2-1.32,heading:0};
+}
+
 export function validUnit(id, unit) {
   if(metroStop(id))return 'metro';
   if (!id || typeof unit !== 'string') return '';
+  if (hospitalWing(id)&&wards.includes(unit)) return unit;
   if (id === 'sewer' && unit === 'tunnel') return unit;
   if (portals.some(p => p.id === id)) return id;
   if ((unit === 'cell' || unit==='tunnel') && id === sites.jail) return unit;
@@ -106,7 +118,35 @@ function setRoom(id, unit, kind, data) {
     room.fixtures.push(obj);
     if (kind === 'chair' || kind === 'sofa') room.seats.push(obj);
   }
-  if (kind === 'clinic') {
+  if (kind === 'ward-hall') {
+    for (const [i,[name,x]] of wings.entries())item('wing-door',x,d/2-.22,2,.28,2.52,wingColors[i],name);
+    for (const s of [-1,1]) {
+      item('sofa',s*6.77,-1.4,1.1,3.3,.77,0x397988);
+      item('planter',s*6.72,1.67,.82,.82,.84,0x3c675d);
+    }
+    item('desk',-4.4,-3.67,3.42,.87,.95,0x3b9792);
+  } else if (kind === 'ward-xray') {
+    item('scanner',0,3.15,3.53,1.33,3.28,0x789eb0);
+    item('bed',0,1.15,1.19,3.4,.92,0xbadfe6);
+    item('desk',-4,1.3,2.35,.95,.96,0x4f7d8a);
+    item('chair',-4,-.17,.78,.78,.52,0x466879);
+  } else if (kind === 'ward-care') {
+    for (const side of [-1,1])for(const z of [-2.57,2.63]){
+      item('bed',side*3.89,z,1.8,3.19,.91,0xbddad2);
+      item('desk',side*2.35,z+.78,.89,.73,.96,0x489683);
+    }
+  } else if (kind === 'ward-rehab') {
+    for (const x of [-3,3]) {
+      item('bars-physio',x,1.02,1.58,4,1.13,0x26505d);
+      item('chair',x,-2.66,.83,.7,.58,0xd0744a);
+    }
+  } else if(kind==='ward-cafe'){
+    item('desk',0,3.86,6.1,1.36,1.02,0xaa694c);
+    for (const x of [-3.5,3.5]) {
+      item('table',x,-1,1.84,1.33,.85,0xd7aa67);
+      for (const s of [-1,1])item('chair',x,-1+s*1.39,.88,.76,.58,0xa04f57);
+    }
+  } else if (kind === 'clinic') {
     item('bed', 2.15, 2.65, 1.95, 3.55, 0.75, 0xcbdad6, 'hospital');
     item('desk', -2.05, 2.28, 2.15, 1, 0.88, 0x539295, 'flowers');
     item('shelf', -5.78, -2.4, 0.85, 2, 1.92, 0x507e83);
@@ -198,6 +238,11 @@ function setRoom(id, unit, kind, data) {
 }
 
 function layout(id, unit) {
+  if (wards.includes(unit)) {
+    const n=wards.indexOf(unit)-1;
+    return setRoom(id,unit,unit,[n<0?'Spital · Empfang':'Spital · '+wings[n][0],n<0?15:12,12,
+      [0xa4cbc4,0x98b9cc,0xa5caba,0xe8c59e,0xd7ada2][n+1],0x8a969d]);
+  }
   if (rooms[unit]) return setRoom(id, unit, unit, rooms[unit]);
   const b = buildingFor(id);
   if (!b) return null;
@@ -257,11 +302,65 @@ export function rideLift(state,level) {
   if (unit===state.unit) return false;
   return placeInside(state,state.interior,unit,{x:0,z:roomLayout(state.interior,unit).d/2-2.17,heading:Math.PI});
 }
+
+// The cabin is transient. A save made in transit stays at the departure door.
+export function beginLift(s,level){
+  if(s.liftTrip||s.seat||s.jail||s.inCar||s.plunge||s.jumpAge||s.arrest||s.emergency)return false;
+  const b=buildingFor(s.interior||s.onRoof), roof=roofLanding(b);
+  const top=towerFloors(b);
+  if(!top||level==='roof'&&!roof||level!=='roof'&&(!Number.isInteger(level)||level<0||level>top))return false;
+  if(s.onRoof){
+    if(!roof||!near(s,roof.x,roof.z,2.7))return false;
+  }else if(floorAction(s,roomLayout(s.interior,s.unit))?.id!=='lift')return false;
+  const from=s.onRoof?top+1:Number(s.unit.split(':')[1])||0;
+  const to=level==='roof'?top+1:level;
+  if(from===to)return false;
+  s.liftTrip={id:b.id,from,to,level,at:s.time,duration:1.65+Math.sqrt(Math.abs(to-from))*.39};
+  s.speed=0;
+  s.aiming=s.scoped=false;
+  s.talkTarget=null;
+  return true;
+}
+
+export function advanceLift(s,dt){
+  const ride=s.liftTrip;
+  s.time+=dt;
+  if(s.time-ride.at<ride.duration)return;
+  s.liftTrip=null;
+  const {id,level}=ride;
+  if((s.interior||s.onRoof)!==id)return;
+  if(level==='roof'){
+    Object.assign(s,roofLanding(buildingFor(id)),{interior:null,unit:'',onRoof:id,
+      doorAnimation:null,roomCache:null,disturbance:null,speed:0,vehicleClaim:null});
+  }else{
+    const unit=level?'stairs:'+level:'lobby';
+    placeInside(s,id,unit,{x:0,z:roomLayout(id,unit).d/2-2.17,heading:Math.PI});
+  }
+}
 function go(label, detail, to, x, z, position) {
   return { id: 'visit:' + to, label, detail, to, x, z, position };
 }
 export function floorAction(state, room) {
-  if (!room || !state.unit) return null;
+  if (!room) return null;
+  if(hospitalWing(room.id)){
+    const i=wards.indexOf(room.unit);
+    const x=room.id==='b:6:-5:0'?2.46:0;
+    if(i===-1&&(!state.unit||state.unit==='lobby'||state.unit==='clinic')&&near(state,x,room.d/2-.62,1.94))
+      return go('Zum Empfang','Spital · vier Abteilungen',wards[0],x,room.d/2-.62);
+    if(i===0){
+      if(state.z>room.d/2-3.05){
+        const j=wings.findIndex(([,x])=>Math.abs(state.x-x)<=1.65);
+        if(j!==-1)return go(wings[j][0],'Abteilung betreten',wards[j+1],wings[j][1],room.d/2-.48);
+      }
+      if(near(state,room.exit.x,room.exit.z,2.4))return go('Zurück','Hauptgebäude',entranceUnit(room.id),0,room.exit.z);
+    }
+    if(i>0&&near(state,room.exit.x,room.exit.z,2.4))return go('Zum Empfang','Abteilung verlassen',wards[0],0,room.exit.z,{x:wings[i-1][1],z:3.4,heading:Math.PI});
+    if(i>0&&near(state,0,i===1?-1:1.6,1.85)){
+      const label=['Röntgenbild ansehen','Verband wechseln','Knie trainieren','Tagesmenü · $6'][i-1];
+      return {id:'ward-service',label,detail:room.name,x:0,z:i===1?-1:1.6};
+    }
+  }
+  if (!state.unit) return null;
   const b = buildingFor(room.id);
   const unit = state.unit;
   if ((unit === 'lobby' || unit.startsWith('stairs:')) && near(state,0,room.d/2-.8,2.45)) {

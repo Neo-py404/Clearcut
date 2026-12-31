@@ -136,7 +136,7 @@ export function districtCast() {
     ...disputeResidents(resident),
     ...strays.map(a => resident(a.id, a.name, a.kind, a.x, a.z, { stray: true, role: 'Sucht ein Zuhause' })),
     ...streetGames.map(g => resident(g.id, g.name, 'person', g.x, g.z,
-      { local: true, unhoused: true, seat: g.id === 'rosa', role: g.id === 'rosa' ? 'Schneiderin' : 'Schachspieler' })),
+      { local: true, unhoused: !g.reward, seat: !!g.reward || g.id === 'rosa', role: g.id === 'rosa' ? 'Schneiderin' : 'Schachspieler' })),
     resident('reading', 'Miro', 'person', 22, -49, { seat: true, role: 'Leser' }),
     resident('coach', 'Lea', 'person', 150, 406, { seat: true, role: 'Trainerin' }),
     resident('dog-owner', 'Noa', 'person', 27, -44, { role: 'Hundebesitzer' }),
@@ -515,6 +515,13 @@ function frighten(a, threat, time, danger) {
   react(a, danger ? 'afraid' : 'surprised', a.fleeUntil + 0.6);
 }
 
+// A regular commuter periodically misses the approaching car while looking
+// at the phone. Keep it deterministic across frame rates, never for a child.
+export function checkingPhone(a,time){
+  return a.adult===true&&!a.animal&&!a.family&&!a.responder&&!a.protected&&!officer(a)&&
+    (a.pose==='phone'||(!a.duty&&!a.follow&&!a.meeting&&!a.crew&&
+      (a.pose==='walk'||a.pose==='idle') && (time+(a.variant||0)*3)%19<4));
+}
 function movingClose(a, car) {
   if (car.visible === false || Math.abs(car.speed) < 2 || car.altitude > 1 || isCanalBoat(car)) return false;
   const dx = a.x - car.x, dz = a.z - car.z;
@@ -1460,7 +1467,7 @@ export function createPopulation() {
         frighten(a,state,time,false);
       } else if (!room && a.kind !== 'cat' && (time >= a.fleeUntil || time < a.startledUntil) && !water(a)) {
         const car = state.inCar && movingClose(a, state) ? state : traffic.find(car => movingClose(a, car));
-        if (car) {
+        if (car && !checkingPhone(a,time)) {
           frighten(a, car, time, false);
           const side = Math.sign((a.x - car.x) * Math.cos(car.heading) - (a.z - car.z) * Math.sin(car.heading)) || 1;
           a.escape = { x: a.x + side * 4 * Math.cos(car.heading), z: a.z - side * 4 * Math.sin(car.heading) };
@@ -1488,6 +1495,7 @@ export function createPopulation() {
       }
       if (a.follow || a.family || a.impact || a.duty || a.fleeUntil>time) a.traffic = room?null:traffic;
       routine(a, state, Math.min(0.15, dt), room, people, cast.get(a.parent));
+      if(!room && a.pose==='idle' && checkingPhone(a,time))a.pose='phone';
     }
     if(!room)witness=updateHosts(state,Math.min(.15,dt),people,traffic,fresh?event:null,witness);
     if (witness && event.kind==='shot') {

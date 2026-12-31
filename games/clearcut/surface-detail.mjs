@@ -506,4 +506,4 @@ export function streetMaterial(pc, device, material) {
   };
 }
 
-const headlightTypes=new Set(['car','van','truck','taxi','bus','police','fire','ambulance','motorcycle']);
+const headlightTypes=new Set(['car','coupe','supercar','van','truck','taxi','bus','police','fire','ambulance','motorcycle']);

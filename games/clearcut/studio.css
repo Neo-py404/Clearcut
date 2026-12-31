@@ -371,6 +371,13 @@ button.pack-slot {cursor:pointer;touch-action:manipulation}
   .pack-inspect button{width:100%}
   .pack-inspect .pack-actions{width:100%}
 }
+@media(max-height:310px) and (orientation:landscape){
+  #game #menu[data-kind=inventory] .pack { row-gap:3px; }
+  #game #menu[data-kind=inventory] .pack-belt {padding:3px 7px;}
+  #game #menu[data-kind=inventory] .pack-grid {padding-block:3px;gap:3px;}
+  #game #menu[data-kind=inventory] .pack-inspect {gap:2px;padding:4px;}
+  #game #menu[data-kind=inventory] .pack-line {font-size:12px;line-height:1.2;}
+}
 #menu .pack-inspect canvas.gear-art {width:64px;height:56px}
 #menu .pack-grid canvas.gear-art {width:min(94%,74px);height:auto}
 @media(max-width:520px),(max-height:550px) {#menu .pack-inspect canvas.gear-art{display:none}}

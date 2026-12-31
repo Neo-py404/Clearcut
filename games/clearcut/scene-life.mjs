@@ -115,7 +115,7 @@ export function deliverySign(mount,type,model) {
 // Use the local doorway rather than animation time: a driver can step out
 // either side and on a blocked street the destination can be off-centre.
 export function duckAtDoor(actor,car) {
-  if(!car||!['car','taxi','police'].includes(car.rideType))return 0;
+  if(!car||!['car','coupe','supercar','taxi','police'].includes(car.rideType))return 0;
   const dx=actor.x-car.x,dz=actor.z-car.z,c=Math.cos(car.heading),u=Math.sin(car.heading);
   if(Math.abs(dx*u+dz*c)>1.44)return 0;
   const across=Math.abs(dx*c-dz*u);
@@ -231,6 +231,7 @@ export function playerFigure(state) {
     landingAge: time - (state.landedAt ?? -Infinity), seated: !!seat,
     x: seat?.x ?? state.x, z: seat?.z ?? state.z, y: worldHeight(state) - waterline + (state.jail?.climbY||state.shaftMove?.climbY||0) + state.jumpY + (inCar ? rideType === 'skate' ? 0.247 : 0.117 : 0),
     emotion: emotion && time - emotion.since < 1.9 ? emotion.name : 'neutral', emotionAge: time - (emotion?.since ?? 0) };
+  if(state.plunge?.open)figure.chuteAge=time-state.plunge.began;
   if(pose==='climb' && state.climb)figure.climbBeat=state.climb.beat;
   if(pose==='dig')figure.digPhase=digBeat(state.jail);
   if(wearingHeadset(state)){
@@ -1062,7 +1063,7 @@ export function createSceneLife(pc, app, root, outdoors, material, brightMateria
         if(id==='starter')starterType=vehicle.rideType;
         const groundY = surfaceHeight(vehicle.x, vehicle.z);
         const spill=own && !moving && state.riderSpill?.vehicle===vehicle ? state.riderSpill : null;
-        const fall=spill && vehicle.rideType!=='skate' ?
+        const fall=spill && (vehicle.rideType==='bike'||vehicle.rideType==='motorcycle') ?
           spill.side*easeInOut(clamp((state.time-spill.at)/.38,0,1)) : 0;
         const y = isVessel(vehicle.rideType) ? boatDrawHeight(vehicle.x, vehicle.z, state.time, .035)+(moving?state.seaJump?.y||0:0)
           : groundY + 0.117 + (moving ? state.altitude + (state.rideBounce || 0) : .19*Math.abs(fall));

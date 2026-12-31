@@ -471,7 +471,8 @@
   #menu[data-kind=missions] .phone-tabs .game-button { font-size:.81rem; }
 }
 @container (min-width:480px) {
-  #menu .mission-grid { grid-template-columns:1fr 1fr .94fr 1.12fr; }
+  #menu .mission-grid { grid-template-columns:1.03fr 1fr .88fr 1.18fr; }
+  #menu .mission-tile span { white-space:normal; overflow-wrap:break-word; hyphens:auto; }
   #menu .mission-tile { gap:5px; padding-inline:4px; font-size:.82rem; }
   #menu .mission-tile .work-icon { width:28px; height:28px; }
   #menu .mission-lead { min-height:72px; padding:8px 14px; }
@@ -626,7 +627,22 @@ summary.duty-heading::after {
   font:inherit; font-weight:800; text-align:left; cursor:pointer; touch-action:manipulation;
 }
 #lesson-toggle:focus-visible { outline:3px solid var(--mint); outline-offset:2px; }
-#lesson-toggle > b { line-height:1.2; overflow-wrap:anywhere; }
+#lesson-toggle > b { line-height:1.2; overflow-wrap:normal; hyphens:auto; }
+@media(min-width:768px) {
+  #lesson.below-tools:not(.packing) {
+    left:50%; margin-top:calc(var(--top) + var(--tools-height,94px) + 8px);
+    max-width:min(46vw,360px);
+  }
+}
+@media(min-width:481px) and (max-width:767px) and (max-height:500px) {
+  #lesson.pictured:not(.packing) { left:50%; max-width:min(43vw,100vw - 404px); }
+  #lesson-art i:not(.here),#lesson-art i::after { display:none; }
+  #hud:has(.game-bottom.lefty) #lesson.pictured { left:50%; }
+}
+@media(min-width:481px) and (max-width:619px) and (max-height:500px) {
+  #hud:has(#lesson.pictured:not([hidden])) #district { max-width:23vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #lesson.pictured:not(.packing) { max-width:45vw; }
+}
 #lesson-toggle > i {
   width:7px; height:7px; flex:none; border-bottom:2px solid #b4cde2; border-right:2px solid #b4cde2;
   rotate:45deg; margin:-4px 1px 0 0;

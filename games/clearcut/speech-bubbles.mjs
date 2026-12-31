@@ -28,8 +28,43 @@ export function canCall(s,a){
     a!==s.pavement?.a && a!==s.pavement?.b;
 }
 
+const streetTalk=[
+  'Heute riecht sogar der Hafen nach Ferien.','Der Himmel sieht aus wie Pfirsichglace.',
+  'Mein Bus fährt immer dann, wenn ich renne.','Hast du das Klavier am Kai gehört?',
+  'Wette, die Möwe klaut mir mein Brot?','Da vorne gibt’s noch warmes Brot.',
+  'Nur kurz an die frische Luft. Seit zwei Stunden.','Die letzte Fähre wartet nie auf mich.',
+  'Das ist die dritte Umleitung heute.','Wieso hupt der? Wir stehen alle hier.',
+  'Der Kaffee da drüben weckt sogar mich.','War das eben mein Doppelgänger?',
+  'Die Sonne kommt raus. Ich auch.','Heute wär ein guter Tag für den See.',
+  'Ich hab den falschen Zug erwischt. Schöne Stadt!','Meine Katze hat wieder meinen Platz besetzt.',
+  'Eine Runde durch den Park geht noch.','Hast du kurz Zeit für einen Schwatz?',
+  'Meine Mutter hat jetzt auch ein E-Bike. Hilfe.','Ich such seit gestern meinen Veloschlüssel.',
+  'Grüezi! Wir kennen uns doch vom Markt.','Ist das schon wieder die Mittagsglocke?',
+  'Links am Kiosk vorbei. Oder war’s rechts?','Heute bleib ich bis zum Sonnenuntergang.'
+];
+const dryTalk=[
+  'Die Miete bringt mich um. Dafür ist die Lage ruhig.',
+  'Mein Arzt sagt, ich soll Stress meiden. Also öffne ich keine Rechnungen mehr.',
+  'Mein Testament ist fertig. Wer will die Schulden?',
+  'Auf dem Friedhof ist noch Platz. Sogar mit Seeblick.',
+  'Der Bestatter hier grüsst mich neuerdings mit «Bis bald».',
+  'Mein Notgroschen hat selbst einen Notfall.',
+  'Mein Konto ist im Minus. Der Puls noch im Plus.',
+  'Der Lift ist kaputt. Der Sarg passt eh nicht rein.',
+  'Der Arzt gab mir sechs Monate. Die Rechnung kam sofort.',
+  'Meine Lebensversicherung hat mir ein Motorrad geschenkt.'
+];
+import { tables } from './park-tables.mjs';
 export function passingLine(s,a,turn,offer){
   if(offer && calls[offer.id])return {text:calls[offer.id],job:offer.id};
+  const table=tables.find(t=>t.id===a.id);
+  if(table)return {text:table.invitation};
+  if(turn>=2&&s.rating==='brutal'&&turn%4===2)
+    return {text:dryTalk[Math.floor(turn/4)%dryTalk.length]};
+  if(turn>=2&&turn%5!==0){
+    const variation=Math.floor(turn/streetTalk.length);
+    return {text:streetTalk[(turn+variation)%streetTalk.length]};
+  }
   const hello=['Hallo!','Na, wie geht’s dir?','Hoi! Alles gut?','Hey, schönen Tag noch!'];
   if(hasMet(s,a))hello.unshift('Schön, dich wiederzusehen!','Hey, wie läuft’s bei dir?');
   else if(s.weather==='rain')hello.unshift('Hoffentlich hört das bald auf.','Hast du einen Schirm dabei?');
@@ -101,13 +136,18 @@ export function createBubbles(s,world,hud,controls=[],jobForPerson=()=>null){
       return {x,y};
   }
   function passer(){
-    if(s.talkTarget||s.pavement?.joined||occupied(s)||s.detained||s.storyClip||Math.abs(s.speed)>5){
+    // Unpaid rent and an equipped but lowered weapon do not silence a street.
+    const quietStreet=['free','pay','dealer','home','landing','profession','end'].includes(s.film.scene)&&
+      !s.stars&&!s.interior&&!s.customCast&&!s.aiming&&!s.scoped&&!s.onRoof&&!s.climb&&!s.jail&&
+      !s.inCar&&!s.seat&&!s.ferry&&!s.streetResistance&&!s.streetDuelCall&&!s.arrest&&!s.emergency&&
+      !s.defeat&&s.knockedAt==null&&!(s.conflictUntil>s.time)&&!s.moment?.held;
+    if(s.talkTarget||s.pavement?.joined||!quietStreet||s.detained||s.storyClip||Math.abs(s.speed)>11){
       call=null;
       return;
     }
     if(call){
       if(s.time<call.until&&canCall(s,call.actor)&&world.people.includes(call.actor)&&
-         distance2(s,call.actor)<81&&(!call.job||!s.activities.active&&!s.careers?.active&&!s.profession?.active))
+         head(call.actor)&&distance2(s,call.actor)<156&&(!call.job||!s.activities.active&&!s.careers?.active&&!s.profession?.active))
         return call;
       call=null;
     }
@@ -116,14 +156,14 @@ export function createBubbles(s,world,hud,controls=[],jobForPerson=()=>null){
     const options=[];
     for(const a of world.people){
       const d=distance2(s,a);
-      if(d>49||again.get(a)>s.time||!canCall(s,a)||!head(a))continue;
+      if(d>121||again.get(a)>s.time||!canCall(s,a)||!head(a))continue;
       options.push({actor:a,d});
     }
     let best;
     for(const item of options.sort((a,b)=>a.d-b.d).slice(0,4)){
       const a=item.actor;
       if(!sightClear(s,s,a))continue;
-      const offer=!s.careers?.active&&jobForPerson(s,a);
+      const offer=turn%3===0&&!occupied(s)&&!s.careers?.active&&jobForPerson(s,a);
       const line=passingLine(s,a,turn,offer);
       best??={actor:a,...line};
       if(line.job){best={actor:a,...line};break;}
@@ -131,8 +171,8 @@ export function createBubbles(s,world,hud,controls=[],jobForPerson=()=>null){
     if(!best)return;
     turn++;
     call={...best,until:s.time+Math.max(3.2,best.text.length/12)};
-    tryAt=call.until+3.1;
-    again.set(call.actor,s.time+44);
+    tryAt=s.time+.5;
+    again.set(call.actor,s.time+11);
     return call;
   }
   function draw(blocked,menu){

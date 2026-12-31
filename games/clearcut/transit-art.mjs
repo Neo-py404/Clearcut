@@ -54,7 +54,16 @@ function frame(s,platform=false) {
   const floor=train ? .571 : 1.061;
   const heading=train?train.heading:s.heading;
   const sin=Math.sin(heading),cos=Math.cos(heading);
-  const point=(x,lift,z)=>[(train?train.x:s.x)+cos*x+sin*z,y+floor+lift+Math.sin(pitch)*z,(train?train.z:s.z)-sin*x+cos*z];
+  const rear=train&&trainAt(s.time+s.railOffset,-9.1);
+  const point=(x,lift,z)=>{
+    const a=[(train?train.x:s.x)+cos*x+sin*z,y+floor+lift+Math.sin(pitch)*z,(train?train.z:s.z)-sin*x+cos*z];
+    if(!rear||z>=-4.16)return a;
+    const c=Math.cos(rear.heading),r=Math.sin(rear.heading),local=z+9.1;
+    const b=[rear.x+c*x+r*local,rear.y+floor+lift+Math.sin(rear.pitch)*local,rear.z-r*x+c*local];
+    if(z<=-4.94)return b;
+    const f=(-4.16-z)/.78;
+    return a.map((v,i)=>v+(b[i]-v)*f);
+  };
   const side=train?.stop?Math.sign((train.stop.x-s.x)*cos-(train.stop.z-s.z)*sin)
     :s.busRide?.boardX>0?1:-1;
   return {train,y,pitch,point,side,heading};
@@ -70,7 +79,7 @@ function passengerPose(s,train,side) {
       return {x:a.x*(1-turn)+side*3.02*out,z:a.z*(1-walk),
         heading:out?side*Math.PI/2:a.z>0?Math.PI:0,pose:'walk'};
     }
-    if(s.aisle)return {...s.aisle,pose:s.aisle.speed>.02?'walk':'idle'};
+    if(s.aisle)return {...s.aisle,y:s.jumpY,pose:s.aisle.speed>.02?'walk':'idle'};
     const enter=ramp(t/1.41),walk=ramp((t-1.41)/.58),sit=ease((t-1.97)/.26);
     const turn=ease((t-1.26)/.3);
     return {x:side*3.12*(1-enter)+sit,z:-1.91*walk,
@@ -108,8 +117,8 @@ export function transitCamera(s,first,portrait,orbit=0,elevation=0,zoom=1) {
   // look-at singularity when the platform and aisle face opposite ways.
   const eye=point(blend(-Math.sin(angle)*span,side*(train?2.88:9.66-2.72*curb))+side*rising*(train?3.32:1.38),
     blend(up,train?3.01:4.31)+rising*1.67,
-    blend(-Math.cos(angle)*span+.31*follow,train?3.5:-3.98+6.02*curb));
-  return {eye,aim:point(blend(0,side*(train?1.38:3.25-2.04*curb)),.81,blend(.48+.42*follow,train?-1.95:1.81)),
+    blend(-Math.cos(angle)*span+.88*follow,train?3.5:-3.98+6.02*curb));
+  return {eye,aim:point(blend(0,side*(train?1.38:3.25-2.04*curb)),.81,blend(.48+.94*follow,train?-1.95:1.81)),
     fov:57+portrait*17+stage*9};
 }
 
@@ -141,7 +150,12 @@ export function transitFigures(s,first=false) {
       kind:hero?'player':'person',variant,pose,emotion:'neutral',emotionAge:0,
       outfit:hero?outfit:undefined,speed:pose==='walk'?1.85:0};
     const arriving=train?train.remaining<2.5||!!train.stop:s.busRide.atStop||s.busRide.requested;
-    figures.push(riderAct(s,actor,train?Math.sign(z*x):-Math.sign(x),variant,id==='guest',arriving));
+    if(s.railThreat&&pose==='sit'){actor.emotion='scared';actor.ridePose=({arm1,arm2})=>{if(arm1)arm1.pitch=-2.3;if(arm2)arm2.pitch=-2.3;};}
+    if(id==='inspector'){
+      actor.name='Kontrolleur';actor.variant=3;
+      if(s.railDetain){actor.pose='down';actor.speed=0;}
+    }
+    figures.push(s.railThreat?actor:riderAct(s,actor,train?Math.sign(z*x):-Math.sign(x),variant,id==='guest',arriving));
   };
   if(!s.cab){
     const p=passengerPose(s,train,platform?.side||side);
@@ -149,6 +163,12 @@ export function transitFigures(s,first=false) {
   }
   add('driver',4,train ? -.34 : -side*.39,train?2.95:2.66,0,'helm',s.cab);
   if(train) {
+    add('rear1',10,1,-10.98,-Math.PI/2,'sit');
+    add('rear2',3,-1,-7.14,Math.PI/2,'sit');
+    if(!s.cab&&s.time-s.transitAt>2){
+      const u=ease((s.time-s.transitAt-2)/3.5);
+      add('inspector',3,.3,-8.4+u*7.99,0,u<1?'walk':'idle');
+    }
     add('reader',7,-1,-1.74,Math.PI/2,'sit');
     add('tourist',6,-1,-2.92,Math.PI/2,'sit');
     add('local',2,1,2.93,-Math.PI/2,'sit');
@@ -165,9 +185,9 @@ export function transitFigures(s,first=false) {
 
 export function createTransitArt(pc,app,root,material,Geometry) {
   const cache=new Map();
-  function make(train,side) {
-    const g=train?carriage(Geometry,true,true):passengerBus(Geometry,side);
-    seats(g,train,side);
+  function make(train,side,rear=false) {
+    const g=train?carriage(Geometry,!rear,true):passengerBus(Geometry,side);
+    if(!rear)seats(g,train,side);
     const model=g.render(pc,app,root,train?'Inselbahn · Fahrgastraum':'Linie 8',material);
     const roof=new Geometry();
     const w=train?3:2.19,h=train?3.08:2.98,d=train?8.6:7.22;
@@ -200,11 +220,22 @@ export function createTransitArt(pc,app,root,material,Geometry) {
   return (s,figures,first)=>{
     const shift=drivingLine(s) && !first ? s.activities.active : null;
     const mode=s.onTrain?'rail':s.busRide||shift?(s.busRide?.boardX>0?'busRight':'bus'):null;
-    for(const [id,node] of cache)node.model.enabled=id===mode;
+    for(const [id,node] of cache)node.model.enabled=id===mode||id==='rear'&&mode==='rail';
     if(!mode)return;
     if(!cache.has(mode))cache.set(mode,make(mode==='rail',mode==='busRight'?1:-1));
     const {model,ceiling,doors}=cache.get(mode);
     const {y,pitch,train,heading}=frame(s);
+    if(train){
+      if(!cache.has('rear'))cache.set('rear',make(true,-1,true));
+      const rear=cache.get('rear'),t=trainAt(s.time+s.railOffset,-9.1);
+      rear.model.setPosition(t.x,t.y,t.z);
+      rear.model.setEulerAngles(-t.pitch*degrees,t.heading*degrees,0);
+      rear.ceiling.enabled=first||!!s.railApproach;
+      for(const d of rear.doors){
+        d.node.setLocalPosition(d.side*1.46,.56,0);
+        d.step.enabled=false;
+      }
+    }
     model.setPosition(train?train.x:s.x,y,train?train.z:s.z);
     model.setEulerAngles(-pitch*degrees,heading*degrees,0);
     ceiling.enabled=first||!!(train&&s.railApproach);

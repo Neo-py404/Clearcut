@@ -72,6 +72,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
   end.type='button';
   end.className='speech-button end-talk';
   end.textContent='Gespräch beenden';
+  end.setAttribute('aria-label',end.textContent);
   end.prepend(workIcon('back'));
   command(end,dismiss);
   const footer=document.createElement('div');
@@ -95,7 +96,13 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     pageChoices.setAttribute('aria-label',up?'Erste Antworten':'Weitere Antworten');
   }
   command(pageChoices,()=>{
-    more.scrollTop=pageChoices.classList.contains('to-start')?0:more.scrollTop+Math.max(44,more.clientHeight-44);
+    // Start each page at the next unfinished answer, including wrapped
+    // rows. A fixed pixel step can skip the middle of a long option.
+    const box=more.getBoundingClientRect();
+    const next=[...more.querySelectorAll('button')].map(b=>b.getBoundingClientRect())
+      .find(r=>r.bottom>box.bottom+1 && r.top>box.top+1);
+    const step=next?Math.min(next.top-box.top,more.clientHeight):more.clientHeight;
+    more.scrollTop=pageChoices.classList.contains('to-start')?0:more.scrollTop+step;
     choiceOverflow();
   });
   more.addEventListener('scroll',choiceOverflow,{passive:true});
@@ -267,6 +274,10 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
         actions.append(choice('Treffen',()=>switchPartner(a,true),'highlight'));
         return;
       }
+      const table=streetChallenge(s,a);
+      if(table?.reward&&!distant(a)){
+        actions.append(choice('Schach · $'+table.reward,()=>{clear();phone.open('challenge',talk,a);},'highlight'));
+      }
       if (rob) actions.append(choice(vendor?'Laden ausrauben':'Berauben',()=>robbery(),'risk'));
       const coat=coatAction(s,a);
       if(coat){
@@ -388,7 +399,7 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     if(canConfront(s,a))choices.append(choice('Konflikt',()=>conflict(a),'risk'));
     more.append(choices);
     const game=available && streetChallenge(s,a);
-    if (game) more.append(choice('Spielen',()=>{clear();phone.open('challenge',talk,a);},'highlight'));
+    if (game) more.append(choice(game.reward?'Schach · $'+game.reward:'Spielen',()=>{clear();phone.open('challenge',talk,a);},'highlight'));
     const offer=jobForPerson(s,a);
     if (offer && available && !distant(a) && !a.intruder && !s.jail && !a.storyActor && a.kind!=='child' && !s.careers?.active) {
       const title = document.createElement('span');
@@ -579,7 +590,12 @@ export function createDialogue({state:s,world,phone,say,done,save,running,fire,s
     if (!outcome) return;
     leaveCircle(s);
     joined=null;
-    if (outcome.reports) recordRobbery(s,outcome,food);
+    if (outcome.reports) {
+      recordRobbery(s,outcome,food);
+      if(!food&&s.rating==='brutal'&&s.film.scene==='free'&&!(s.dispatchAgain>s.time)){
+        s.dispatchPreview={after:s.time+1.6,until:s.time+9};
+      }
+    }
     s.talkTarget=partner;
     if(pistol() && !food && !outcome.duel) {
       s.aiming=true;

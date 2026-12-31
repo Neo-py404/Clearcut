@@ -1,6 +1,7 @@
 import { trainAt, trainStops, trainPeriod } from './island.mjs';
 import { marketStalls } from './underpass.mjs';
 import { railDelay, railMotion } from './rail-incident.mjs';
+import {stationOffer,useStation,trainJump} from './rail-station.mjs';
 import { cut } from './moments.mjs';
 import { cabAction, driveTrain, enterCab, leaveTrain, walkAisle } from './transit.mjs';
 import { contractRailStop,arriveForWork } from './profession.mjs';
@@ -33,6 +34,7 @@ function nearest(s, group) {
   return best;
 }
 export function transitAction(s) {
+  if(s.railDeck)return stationOffer(s,trainStops.find(p=>p.id===s.railDeck.id));
   if (s.onTrain) {
     const t = trainAt(s.time + (s.railOffset || 0));
     if(s.railApproach)return {id:'rail:off',label:'Abbrechen',detail:'Einfahrt · '+t.next.title};
@@ -48,11 +50,7 @@ export function transitAction(s) {
   if (pad) {
     const repair=Math.ceil(railDelay(s));
     if(repair)return {id:'rail:repair',label:'Gleis gesperrt',detail:'Reparatur · '+repair+' s',disabled:true,x:pad.x,z:pad.z};
-    const t = trainAt(s.time + (s.railOffset || 0));
-    const wait = t.stop?.id !== pad.id;
-    return { id: wait ? 'rail:wait' : 'rail:on', label: wait ? 'Zug rufen' : 'Einsteigen',
-      detail: s.stars ? 'Fahndung aktiv' : 'Fahrgast · '+pad.title, disabled: !!s.stars, pad, x:pad.x, z:pad.z,
-      alternate:cabAction(s,pad) };
+    return stationOffer(s,pad);
   }
   const p = nearbyInlet(s) || nearest(s,portals);
   if (!p) return null;
@@ -110,6 +108,16 @@ export function trainStep(s, canExit,input={},duration=0) {
     t=trainAt(s.time+s.railOffset);
   }
   walkAisle(s,input,duration);
+  if(!s.cab&&duration>0){
+    trainJump(s,input,duration);
+    if(!t.stop&&!s.inspection&&s.time>=s.inspectAt){
+      s.inspection=s.railTicket?'valid':'fined';
+      s.railTicket=false;
+      if(s.inspection==='fined')s.money=Math.max(0,s.money-50);
+      s.events.push({type:'subtitle',speaker:'Kontrolleur',text:s.inspection==='valid'?'Billet gültig. Gute Fahrt!':'Kein Billet · $50 Busse'});
+      s.saveDue=true;
+    }
+  }
   if(duration>0 && !t.stop && !s.cab && !s.stopRequested && s.lastAnnouncement!==t.next.id){
     s.lastAnnouncement=t.next.id;
     s.guideAt=s.time+Math.max(4,t.remaining*.48);
@@ -136,6 +144,10 @@ export function trainStep(s, canExit,input={},duration=0) {
       const x=p.x+landing[0],z=p.z+landing[1],pin=s.journal.waypoint;
       const heading=pin&&distance(p,pin)>2?Math.atan2(pin.x-x,pin.z-z):p.heading;
       Object.assign(s,{ onTrain:false, stopRequested:false, x,z,heading, speed:0, railY:0, swimming:false });
+      if(s.railDetain){
+        s.detained=true;s.custodyLevel=3;
+        s.arrestingOfficer={name:'Bahnpolizei',variant:2,x:x+1,z};
+      }
       leaveTrain(s);
       if (s.boardedAt !== p.id) {
         cut(s,'platform');
@@ -154,6 +166,20 @@ export function trainStep(s, canExit,input={},duration=0) {
 }
 export function useTransit(s,a,canExit) {
   if(!s.onTrain&&a.id.startsWith('rail:')&&railDelay(s))return;
+  if(a.id.startsWith('rail:')&&useStation(s,a))return;
+  if(a.id==='rail:threat'&&s.onTrain){
+    s.railThreat=true;s.saveDue=true;
+    s.events.push({type:'subtitle',speaker:'Fahrgast',text:'Lass uns in Ruhe! Ich rufe die Bahnpolizei!'});
+    return;
+  }
+  if(a.id==='rail:inspector'&&s.onTrain&&s.life.ammo>0){
+    s.life.ammo--;
+    s.railDetain=true;
+    s.stopRequested=true;
+    s.inspection='alarm';s.saveDue=true;
+    s.events.push({type:'sound',id:'shot'},{type:'subtitle',speaker:'Leitstelle',text:'Notruf! Bahnpolizei am nächsten Halt.'});
+    return;
+  }
   if (a.id.startsWith('passage:gallery:')) {
     const shaft=shaftForLid(a.id.slice('passage:gallery:'.length));
     if (!shaft || distance(s,shaft.street)>3.45) return;
@@ -183,26 +209,19 @@ export function useTransit(s,a,canExit) {
   } else {
     if (!a.pad || s.stars) return;
     const cab=a.id==='rail:cab';
-    let approach=0;
-    if (a.id === 'rail:wait' || cab && !s.onTrain && trainAt(s.time+s.railOffset).stop!==a.pad) {
-      // Advance only the railway and local clock to the next scheduled train.
-      // Job timers and physics keep running on active play time.
-      const before = s.railOffset || 0;
-      const wait = (a.pad.at - ((s.time + before) % trainPeriod) + trainPeriod) % trainPeriod;
-      approach=cab?0:Math.min(wait,2.22);
-      s.railOffset = before + wait - approach + (cab ? .1 : 0);
-      s.clockOffset += (wait-approach) / 60;
-    }else if(!cab){
-      // Hold the door for someone boarding on the last tick of a stop.
-      const remaining=trainAt(s.time+s.railOffset).remaining;
-      if(remaining<2.8)s.railOffset=(s.railOffset+trainPeriod+remaining-2.8)%trainPeriod;
-    }
+    if(!s.onTrain&&s.railDeck?.id!==a.pad.id)return;
+    const remaining=trainAt(s.time+s.railOffset);
+    if(remaining.stop!==a.pad)return;
+    if(!cab&&remaining.remaining<2.8)s.railOffset=(s.railOffset+trainPeriod+remaining.remaining-2.8)%trainPeriod;
     if(cab && !enterCab(s,a.pad))return;
+    delete s.railDeck;
+    s.jumpAge=0;
+    s.inspectAt=s.time+5.5;
     const workStop=!cab&&!s.railExit&&contractRailStop(s);
     if(workStop&&workStop!==a.pad.id)s.railExit=workStop;
     if(s.journal.waypoint?.id===a.pad.id)s.journal.waypoint=null;
     Object.assign(s,{onTrain:true,boardedAt:a.pad.id,stopRequested:false,aiming:false,speed:0,jumpY:0,
-      transitAt:s.time+approach,railApproach:approach,aisle:null,alighting:null,railClaim:null,lastAnnouncement:null,saveDue:true});
+      transitAt:s.time,railApproach:0,aisle:null,alighting:null,railClaim:null,lastAnnouncement:null,saveDue:true});
     trainStep(s,canExit);
     if(!cab){
       const exit=trainStops.find(p=>p.id===s.railExit);

@@ -176,11 +176,18 @@ export function showPatients(s,people){
     const impact=graphic&&e.fatal&&e.impactAt!=null;
     const figure={...actor,visible:true,pose:carried?'patient':'down',adult:true,emotion:'neutral',
       injury:graphic?e.wound:undefined,losses:graphic?e.losses||0:0,
+      trafficFall:!s.stillCuts&&e.cause==='crash'&&!e.settled,
       impactAge:impact?(s.stillCuts?1:s.time-e.impactAt):undefined,
       impactSide:impact?e.impactSide:undefined,
       fatal:!!e.fatal,noJacket:e.taken===true,injuryCrawl:e.crawling,requesting:e.radioAt!=null&&!e.fatal&&s.time-e.radioAt<4,
       x:e.x,z:e.z,heading:e.heading,injuredAt:e.injuredAt-(e.settled?.82:0),interior:e.interior,unit:e.unit,
       y:e.height??(e.interior?.04:terrainHeight(e.x,e.z)+.08)};
+    if(e.crashFrom&&figure.trafficFall&&!carried&&s.time-e.injuredAt<.93){
+      const t=Math.max(0,(s.time-e.injuredAt)/.93),carry=(1-t)**2;
+      figure.x+=(e.crashFrom.x-e.x)*carry;
+      figure.z+=(e.crashFrom.z-e.z)*carry;
+      figure.y+=Math.sin(Math.PI*t)*e.crashFrom.lift;
+    }
     if(carried)Object.assign(figure,{x:s.x+Math.sin(s.heading)*.22,z:s.z+Math.cos(s.heading)*.22,
       y:terrainHeight(s.x,s.z)+1.21,heading:s.heading+Math.PI/2,protected:true});
     if(e.toss&&s.time-e.toss.at<.62){
@@ -267,6 +274,11 @@ function collide(s, v, people, traffic, dt) {
           e.impactSide=side;
           s.saveDue=true;
         }
+        if(e.fatal&&e.impactAt!=null&&detailedImpact(s,actor)){
+          const fragment=(e.losses&15)===15?'head':(e.losses&3)===3?'arm':'boot';
+          detachPiece(e,{fragment,fragmentSide:side});
+          s.saveDue=true;
+        }
         e.wound=side===1?'chest+':'chest-';
         s.rideImpact={at:s.time,force:.88,side};
         const already=e.fatal;
@@ -280,6 +292,7 @@ function collide(s, v, people, traffic, dt) {
       stopBefore(s, v, traffic, dt);
       break;
     }
+    const origin=fast?{x:actor.x,z:actor.z,lift:Math.min(.42,Math.abs(v.speed)*.024)}:null;
     const moved = pushAside(s, v, actor, traffic, people);
     if (!moved) stopBefore(s, v, traffic, dt);
     else v.speed *= fast ? 0.26 : 0;
@@ -292,6 +305,7 @@ function collide(s, v, people, traffic, dt) {
       break;
     }
     if (!requestAid(s, actor, 'crash')) break;
+    s.down[actor.id].crashFrom=origin;
     s.disturbance = { kind: 'crash', at: s.time, x: v.x, z: v.z, victim: actor.id };
     s.events.push({ type: 'notification', text: 'Verkehrsunfall · Rettungswagen unterwegs' });
     return actor;

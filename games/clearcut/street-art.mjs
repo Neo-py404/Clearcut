@@ -216,7 +216,7 @@ export function createAtmosphere(pc, app, outdoors, material, lights, Geometry) 
     if (!snow && !wet && (!s.inCar || (!sand && !grass && !rural(s.x, s.z)) || isRoad(s.x, s.z))) return;
     const direction = Math.sign(s.speed), dx = sin(s.heading), dz = cos(s.heading);
     const axle = s.inCar ? (rear[ride] ?? 1.239) * direction : 0;
-    const lateral = !s.inCar ? .13 : single.has(ride) ? .086 : ride === 'car' || ride === 'taxi' ? .825 : .923;
+    const lateral = !s.inCar ? .13 : single.has(ride) ? .086 : ride === 'car' || ride === 'taxi' || ride === 'coupe' ? .825 : ride==='supercar'?.88:.923;
     const power = clip(speed / 19);
     const sides = s.inCar ? 2 : 1;
     for (let i = 0; i < sides; i++) {

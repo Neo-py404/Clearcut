@@ -1,25 +1,63 @@
-/* The cuffs use the same moving cursor as the grille, directly on the tap target. */
+/* The entire card is a tap target. Outlines separate the cursor from
+   both the gold band and the track, even without their colour difference. */
 #break-free {
   position:absolute; z-index:17; pointer-events:auto; touch-action:manipulation;
-  bottom:max(16%,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
-  width:min(29rem,88vw); padding:.85rem 1rem; color:#fffaf0; font:inherit;
-  background:linear-gradient(120deg,#172136f5,#111229f5); border:1px solid #71849a;
-  border-radius:12px; box-shadow:0 4px 0 #050916af,0 8px 38px #02071655; cursor:pointer;
+  bottom:max(14%,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  width:min(28rem,90vw); padding:13px 17px; font:inherit; font-weight:750;
+  appearance:none; color-scheme:only dark; color:#fff; background:#091225;
+  border:2px solid #ffcf4a; border-radius:14px; cursor:pointer;
+  box-shadow:0 0 0 3px #030919,0 7px 0 #030919,0 9px 28px #02071688;
+  -webkit-tap-highlight-color:transparent;
 }
-#break-free > span {display:flex; align-items:center; justify-content:space-between; gap:8px;}
-#break-free > span:last-child {font-size:.78rem; color:#dbe4ef;}
-#break-free strong {font-size:1rem; color:#fff6d9;}
-#cuff-score,#cuff-time {color:#ffcd61; font-variant-numeric:tabular-nums;}
-#break-free .cuff-rail {position:relative; height:24px; margin:.79rem 0; border-radius:4px; background:#39455e;}
-#break-free.briefing {border-color:#ffce77;}
-#break-free.briefing #cuff-time {color:#ffdc87;}
-#break-free.briefing .cuff-rail b {opacity:.3;}
-.cuff-rail i,.cuff-rail b {position:absolute; top:0; height:100%; border-radius:3px;}
-.cuff-rail i {background:repeating-linear-gradient(115deg,#ffcd57 0 8px,#ffb138 8px 14px); box-shadow:0 0 14px #ffcb3040;}
-.cuff-rail b {top:-25%; height:150%; width:2%; background:white; box-shadow:0 0 0 2px #1216259c;}
-#break-free.missed .cuff-rail {background:#ab4754;}
-#break-free.missed .cuff-rail > * {display:none;}
-#break-free:active {border-color:#ffcd61;}
+#break-free > span {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+#break-free > span:last-child {font-size:clamp(.83rem,1.7vw,.96rem);text-align:left;}
+#break-free strong {font-size:clamp(1rem,2.2vw,1.15rem);color:#fff;}
+#cuff-score,#cuff-time {font-variant-numeric:tabular-nums;white-space:nowrap;}
+#cuff-score {color:#ffe28f;font-size:1.04rem;}
+#cuff-key {
+  background:#fffaf0;color:#081126;padding:4px 10px;min-width:38px;
+  border-radius:6px;box-shadow:0 3px #9ba7c1;font-weight:900;line-height:1.15;
+}
+#break-free .cuff-rail {
+  position:relative;height:32px;margin:16px 0 14px;background:#27344e;
+  border-radius:5px;outline:1px solid #a2b3cd;forced-color-adjust:none;
+}
+.cuff-rail i,.cuff-rail b {position:absolute;top:0;height:100%;border-radius:3px;}
+.cuff-rail i {
+  background:repeating-linear-gradient(115deg,#ffe56b 0 8px,#ffc125 8px 14px);
+  box-shadow:inset 3px 0 #ffefac,inset -3px 0 #ffefac,0 0 0 2px #05091a;
+}
+.cuff-rail b {
+  top:-13%;height:126%;width:2%;min-width:6px;background:#fff;
+  box-shadow:0 0 0 3px #030817;
+}
+.cuff-rail b::before {
+  content:"";position:absolute;left:50%;transform:translateX(-50%);top:-6px;
+  width:16px;height:7px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px #030817;
+}
+#break-free.on-mark {border-color:#7bffe1;}
+#break-free.on-mark #cuff-key {background:#7bffe1;box-shadow:0 3px #239b91;}
+#break-free.missed {border-color:#ff9397;}
+#break-free.missed .cuff-rail {background:#aa334a;}
+#break-free.missed #cuff-key,#break-free.missed .cuff-rail > * {display:none;}
+#break-free:active {box-shadow:0 0 0 3px #fff;}
+#break-free:focus-visible {outline:3px solid white;outline-offset:5px;}
+#hud[data-locked=arrest]:has(#break-free:not([hidden])) .messages {
+  bottom:max(12px,env(safe-area-inset-bottom)); width:min(80vw,520px);
+}
+@media (max-height:600px) and (orientation:landscape) {
+  #hud[data-locked=arrest]:has(#break-free:not([hidden])) .messages {
+    left:max(2vw,env(safe-area-inset-left)); width:37vw; transform:none;
+  }
+  #hud[data-locked=arrest]:has(#break-free:not([hidden])) .messages > p {
+    font-size:.85rem; padding:6px 8px; text-wrap:balance;
+  }
+}
+@media (orientation:portrait) {
+  #hud[data-locked=arrest]:has(#break-free:not([hidden])) .messages {
+    bottom:auto; top:max(80px,env(safe-area-inset-top));
+  }
+}
 /* Keep the wheel, commands, subtitles and timers available throughout. */
 #hud::before {
   content:""; position:absolute; inset:0; opacity:0; pointer-events:none;
@@ -50,8 +88,10 @@
 }
 @media (max-height:490px){#escape-charge{top:36%;padding:6px 10px;}}
 @media(prefers-reduced-motion:reduce){#hud::before {transition:none;}}
-@media(max-height:480px) {
-  #break-free {bottom:5%; left:auto; right:3%; width:min(19rem,48vw); transform:none;}
+@media(max-height:600px) and (orientation:landscape) {
+  #break-free {bottom:max(6%,env(safe-area-inset-bottom));left:auto;
+    right:max(3%,env(safe-area-inset-right));width:min(23rem,55vw);padding:10px 12px;transform:none;}
+  #break-free .cuff-rail {height:28px;}
 }
 
 /* Airborne aim. Keep the entire gesture and its countdown clear of taps. */
@@ -70,7 +110,7 @@
 #air-steps[data-hits="1"] i:first-child,#air-steps[data-hits="2"] i{background:var(--cue,#84ffdd);border-color:transparent}
 #air-clock:has(#air-steps:not([hidden])){min-width:min(256px,95vw);touch-action:none}
 #hud.airborne:after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 10vmin #1abea659}
-#vehicle-grip{width:min(94vw,624px,max(264px,calc(188dvh - 340px)));padding:clamp(10px,2vh,20px);
+#vehicle-grip{width:min(94vw,624px,max(264px,calc(188dvh - 280px)));padding:clamp(10px,2vh,20px);
   border:2px solid #617290;border-radius:16px;color:#f5fbff;background:#1c2540;box-shadow:0 6px 0 #0d1428}
 #vehicle-grip::backdrop{background:#060b20ab}
 #vehicle-grip h2{display:flex;justify-content:space-between;font-size:clamp(18px,3vh,24px);margin:0 0 10px;color:#ffca59}

@@ -177,6 +177,7 @@ export function aimTarget(state, people, traffic = []) {
     const injured=state.down[actor.id];
     const beast=actor.kind==='beast'&&actor.beast&&actor.visible&&actor.contractKind==='target'&&actor.pose!=='down';
     const onGround=injured?.patient && injured.until>state.time && actor.pose==='down' &&
+      (!injured.fatal || state.graphicHits!==false) &&
       state.rating==='brutal' && precise && state.aimPitch>.02 && actor.visible && actor.adult===true &&
       !injured.transported && !injured.carried && !actor.family && !actor.animal && !actor.storyActor &&
       !actor.responder && !actor.protected && !actor.teacher && actor.kind!=='child' && actor.kind!=='medic';
@@ -375,7 +376,7 @@ function concealment(s) {
     boxHit(s.x,s.z,1.3,p)) ? 'Gebüsch' : '';
 }
 
-function detect(s, source) {
+export function detect(s, source) {
   if (!source || source.visible===false || source.pose==='down' || s.customCast || s.interior ||
       s.police.hidden || s.onTrain || s.busRide || s.swimming || s.climb || s.onRoof || s.altitude>=4)return false;
   const range=difficulty(s).sight*(s.night ? .82 : 1)*(s.inCar ? 1.42 : 1);

@@ -12,8 +12,8 @@
   <link rel="icon" type="image/svg+xml" href="./assets/clearcut.svg">
   <link rel="modulepreload" href="./vendor/playcanvas-2.24.3/playcanvas.min.mjs">
   <link rel="stylesheet" href="../shared/game-shell.css">
-  <link rel="stylesheet" href="./westkai.bundle.css?v=a77ccc9941e5d12d">
-  <script type="module" src="./westkai.bundle.mjs?v=13059b5003e4bfd5"></script>
+  <link rel="stylesheet" href="./westkai.bundle.css?v=951b84b4f64814c8">
+  <script type="module" src="./westkai.bundle.mjs?v=cc66d75bda6c8df4"></script>
 </head>
 <body>
   <main class="game" id="game">
@@ -86,7 +86,7 @@
       </button>
       <button id="rise" class="game-button gold" type="button" hidden>Aufstehen</button>
       <button id="break-free" type="button" aria-keyshortcuts="E" hidden>
-        <span><strong>Losreissen</strong><span id="cuff-score"></span></span>
+        <span><strong>Losreissen</strong><span id="cuff-key"></span><span id="cuff-score"></span></span>
         <span class="cuff-rail" aria-hidden="true"><i></i><b></b></span>
         <span><span id="cuff-guide"></span><time id="cuff-time"></time></span>
       </button>
@@ -282,7 +282,7 @@
       </div>
       <div id="menu-body"></div>
       <div id="menu-message" role="status" hidden></div>
-      <a class="dialog-return game-button" href="../../index.html?resume=1" data-icon="back">Zum Lernbereich</a>
+      <a class="dialog-return game-button" href="../../index.html?resume=1" data-icon="back"><span class="dialog-long">Zum Lernbereich</span><span class="dialog-short">Lernen</span></a>
     </dialog>
     <dialog id="quick-settings" aria-labelledby="quick-heading">
       <header class="quick-head">

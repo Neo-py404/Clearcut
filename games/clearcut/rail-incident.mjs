@@ -1,9 +1,9 @@
 import {trainAt,trainPeriod,terrainHeight} from './island.mjs';
 import {changeTrust} from './social-credit.mjs';
 
-// Use the same three rigid carriages as the island renderer. An incident
+// Use the same rigid carriages as the island renderer. An incident
 // slows their shared clock, so the map and arrivals never show a second train.
-export const trainCars=[0,-9.1,-18.2];
+export const trainCars=[0,-9.1,-18.2,-27.3,-36.4];
 const brakeTime=2.25,standstill=23,restart=2.2,total=brakeTime+standstill+restart;
 const clamp=(v,hi)=>Math.max(0,Math.min(hi,v));
 const notify=(s,text)=>s.events.push({type:'notification',text});

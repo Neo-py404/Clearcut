@@ -1,5 +1,6 @@
 import {hitsGuardrail,bridgeDeck} from './harbor-span.mjs';
 import {recordParking,stepParking,restoreParking,saveParking,cancelParking} from './parking.mjs';
+import {dealerAction} from './car-dealer.mjs';
 import {saveFires,restoreFires} from './wreck-fuse.mjs';
 import { advanceStride, stumbleMix } from './on-foot.mjs';
 import { stallAction } from './underpass.mjs';
@@ -32,11 +33,11 @@ import { createActivities, saveActivities, activityObjective, activityInteractio
 import { createVenues } from './venues.mjs';
 import { loadPass } from './city-pass.mjs';
 import { loadCity, cityStep, cityGoal } from './city-live.mjs';
-import { claimDriver, updateDriver, resolveDoorThreat, towAction, useTow, strikeTraffic, touchesVehicle } from './fleet.mjs';
+import { claimDriver, vehicleKey, updateDriver, resolveDoorThreat, towAction, useTow, strikeTraffic, touchesVehicle } from './fleet.mjs';
 import { bumpPerson, canTalkTo, loadNeighbours, saveNeighbours } from './street.mjs';
 import { keepsDistance } from './neighbours.mjs';
 import { loadLife, stepNeeds, stashAction, searchStash, reportIncident, gymAction, exercise } from './living.mjs';
-import { validUnit, placeInside, streetExit, entranceUnit, floorAction, portals, myRoom, sites } from './premises.mjs';
+import { validUnit, placeInside, streetExit, entranceUnit, floorAction, portals, myRoom, sites, roofLanding, advanceLift } from './premises.mjs';
 import { stepRide } from './park-rides.mjs';
 import {loadSamples} from './park-entry.mjs';
 import { routeAllows, guardRoute, routeHint } from './opening-route.mjs';
@@ -63,6 +64,7 @@ import { privateEntry, nextPuzzle } from './door-game.mjs';
 import { loadAtlas, atlasAction, visitVenue, streetHosts, advanceStreet, packageGoal, boardLanding } from './city-atlas.mjs';
 import { loadWalks, walkGoal, walkAction, useWalk, visitWalks, guides, sail, resumeFerry } from './walks.mjs';
 import {metroStop,metroEntrance,metroAction,useMetro,stepMetro,restoreMetro,saveMetro} from './metro.mjs';
+import {stationStep,trainJump} from './rail-station.mjs';
 import { crossingAction, crossingSave, resumeCrossing, stepCrossing, useCrossing, travelBlock, boardCrossing } from './crossing.mjs';
 import {loadIslands,saveIslands,islandAction,islandObjective,useIsland} from './island-flights.mjs';
 import { restoreVoyage, stepVoyage, voyageAction, voyageGoal, useVoyage } from './voyage.mjs';
@@ -71,9 +73,9 @@ import { gardenAction, restoreGardens, useGarden, waterInRain } from './gardens.
 import { descentGoal, hillAction, loadHill, stepDownhill, useHill } from './downhill.mjs';
 import { courseAction, flightGoal, returnToPad, startCourse } from './skyway.mjs';
 import { stepPark, parkGoal, parkActionOffer, playPark, festivalGoal } from './parks.mjs';
-import { advanceBail, canalLandings, spillRider } from './fleet.mjs';
+import { advanceBail, bailOut, canBailOut, canalLandings, spillRider } from './fleet.mjs';
 import { inLicht, touchesBridgeRail } from './licht.mjs';
-import { trainPeriod, trainStops, WORLD_LIMIT } from './island.mjs';
+import { trainPeriod, trainStops, WORLD_LIMIT, terrainHeight } from './island.mjs';
 import { loadDistrictLife, saveDistrictLife, damageHousehold, districtStep, friendshipHint } from './district-life.mjs';
 import { restoreJourneys, saveJourneys, journeyObjective, journeyStep } from './journeys.mjs';
 import { loadPinewood, savePinewood, pineAction, pineObjective, usePinewood } from './pinewood.mjs';
@@ -240,7 +242,7 @@ export function loadJournal(saved = {}) {
     Math.max(Math.abs(p.x),Math.abs(p.z)) < (p.id==='custom'?SEA_LIMIT:WORLD_LIMIT) ?
     { id: text(p.id, 64), x: p.x, z: p.z, name: text(p.name, 90), label: text(p.label || p.name, 120) } : null;
   return {
-    matches: Object.fromEntries(['toni', 'rosa'].map(id => {
+    matches: Object.fromEntries(['toni', 'rosa', 'park-mira', 'park-kurt'].map(id => {
       const record = saved?.matches?.[id];
       const wins = Number.isSafeInteger(record?.wins) && record.wins > 0 ? Math.min(1e8, record.wins) : 0;
       const best = wins && Number.isSafeInteger(record?.best) ? clamp(record.best, 0, 99999) : 0;
@@ -272,7 +274,7 @@ export function createGameState(save) {
   const interior = id ? roomFor({ ...habitat, interior:id, unit }) : null;
   const inCar = !interior && saved.inCar === true;
   const roof = !inCar && !interior && typeof saved.onRoof === 'string' && map.buildingFor(saved.onRoof);
-  if (roof && rooftopFits(roof, player.x, player.z)) habitat.onRoof = roof.id;
+  if (roof && rooftopFits(roof, player.x, player.z,saved.roofAccess===true)) habitat.onRoof = roof.id;
   const outside = { ...habitat, ...fleet };
   const safePlayer = interior ? (interiorFits(player.x, player.z, interior) ? player : { ...interior.spawn })
     : inCar ? player : safeFooting(outside,player) ?? safeFooting(outside,HOME) ?? HOME;
@@ -417,6 +419,8 @@ export function serializeGame(state) {
     hill:loadHill(state.hill),
     ...(state.downhill?{speed:0}:{}),
     ...(state.swing?{onRoof:pose.roof||null}:{}),
+    ...(state.onRoof&&!state.swing?{roofAccess:true}:{}),
+    ...(state.plunge?{x:state.plunge.x,z:state.plunge.z}:{}),
     journeys:saveJourneys(state),
     coast:saveCoast(state),
     pinewood:savePinewood(state),
@@ -686,7 +690,8 @@ function moveOnFoot(state, turn, stride, strafe, sprint, dt, traffic, people) {
       const dest={x:edgeX?b.x+Math.sign(dx)*(b.w/2+1.2):x,z:edgeX?z:b.z+Math.sign(dz)*(b.d/2+1.2),heading:state.heading};
       const landing=safeFooting({...state,onRoof:null},dest,traffic);
       if (landing && Math.hypot(landing.x-x,landing.z-z)<5) {
-        state.plunge={at:state.time,x:state.x,z:state.z,landing,height:b.h+state.jumpY};
+        state.plunge={at:state.time,x:state.x,z:state.z,landing,height:b.h+state.jumpY,
+          pack:!!roofLanding(b),yaw:edgeX?Math.sign(dx)*Math.PI/2:dz<0?Math.PI:0};
         state.jumpY=state.jumpAge=0;
         state.aiming=false;
         state.speed=0;
@@ -862,7 +867,70 @@ function recover(s,traffic) {
   announce(s,'Wieder bei Bewusstsein. Dein Bargeld und der Rucksack sind weg.','Spital Westkai');
 }
 
-function stepInjury(s,dt,traffic) {
+function deploy(s){
+  const f=s.plunge;
+  if(!f?.pack||f.open)return;
+  f.open=true;
+  f.y=terrainHeight(s.x,s.z)+Math.max(0,f.height-8.15*(s.time-f.at)**2);
+  f.began=s.time;
+  s.heading=f.yaw;
+  announce(s,'Links und rechts lenken · vorwärts beschleunigen','','notification');
+}
+
+function glide(s,f,dt,traffic,turn,stride){
+  const age=s.time-f.at;
+  const mix=Math.min(1,(s.time-f.began)*2.8);
+  f.y-=dt*(6.4+stride*1.8+(1-mix)*Math.min(18,age*16));
+  f.yaw=headingAngle(f.yaw-turn*dt*2.28);
+  s.heading=f.yaw;
+  if(age<.37){
+    s.x=f.x+(f.landing.x-f.x)*age/.37;
+    s.z=f.z+(f.landing.z-f.z)*age/.37;
+  }else{
+    if(age-dt<.37){s.x=f.landing.x;s.z=f.landing.z;}
+    const speed=(8+4.2*stride)*mix;
+    const nextX=s.x+Math.sin(f.yaw)*speed*dt;
+    const nextZ=s.z+Math.cos(f.yaw)*speed*dt;
+    // Glide above shorter blocks. Leave enough space to clear the last ledge.
+    const clear=(x,z)=>{
+      const clearance=Math.max(0,f.y-terrainHeight(x,z)-1.25);
+      return groundFits(s,x,z,.47,clearance,true)&&!hitsGuardrail(x,z,.47,clearance)&&!touchesBridgeRail(x,z,.47,clearance);
+    };
+    if(clear(nextX,s.z))s.x=nextX;
+    if(clear(s.x,nextZ))s.z=nextZ;
+    if(!clear(s.x,s.z)&&f.y>2){
+      const cx=Math.floor(s.x/map.BLOCK),cz=Math.floor(s.z/map.BLOCK);
+      for(let u=cx-1;u<=cx+1;u++)for(let v=cz-1;v<=cz+1;v++){
+        const b=map.buildingsFor(u,v).find(b=>boxHit(s.x,s.z,.47,b)&&b.h+.28<=f.y+2&&b.h+3.5>=f.y);
+        if(!b||s.siteDamage?.closed[b.id])continue;
+        if(roofLanding(b)&&rooftopFits(b,s.x,s.z)){
+          Object.assign(s,{onRoof:b.id,plunge:null,landedAt:s.time,jumpGround:null,saveDue:true});
+          announce(s,'Dachlandung · '+b.name,'','notification');
+          return;
+        }
+        // A pitched roof or mechanical penthouse sheds the wing to its nearest edge.
+        const dx=s.x-b.x,dz=s.z-b.z;
+        f.y=Math.max(f.y,b.h+2.45);
+        if(b.w/2-Math.abs(dx)<b.d/2-Math.abs(dz))s.x+=Math.sign(dx||1)*dt*6;
+        else s.z+=Math.sign(dz||1)*dt*6;
+      }
+    }
+  }
+  if(f.y>terrainHeight(s.x,s.z)+.13)return;
+  const spot=safeFooting({...s,onRoof:null},s,traffic);
+  s.onRoof=null;
+  s.plunge=null;
+  s.landedAt=s.lastTrafficHit=s.time;
+  s.x=spot?.x??f.landing.x;
+  s.z=spot?.z??f.landing.z;
+  s.swimming=map.isWater(s.x,s.z);
+  s.jumpGround=null;
+  if(mix<.42){s.health=Math.max(1,s.health-26);s.knockedAt=s.time;injureHero(s,'leg',15);}
+  announce(s,mix<.42?'Zu spät geöffnet · harte Landung':'Sicher gelandet','','notification');
+  s.saveDue=true;
+}
+
+function stepInjury(s,dt,traffic,turn,stride,jump) {
   if(!s.defeat && s.health<=0)beginDefeat(s,traffic,'Verletzungen');
   if(!s.defeat && !s.plunge && s.knockedAt==null && s.time-s.riseAt>=.65)return false;
   s.time+=dt;
@@ -871,6 +939,9 @@ function stepInjury(s,dt,traffic) {
     if(s.time-s.defeat.at>=15)recover(s,traffic);
   } else if(s.plunge) {
     const f=s.plunge, age=s.time-f.at;
+    if(!jump)f.released=true;
+    if(jump&&f.released)deploy(s);
+    if(f.open){glide(s,f,dt,traffic,turn,stride);return true;}
     const progress=Math.min(1,age/.37);
     s.x=f.x+(f.landing.x-f.x)*progress;
     s.z=f.z+(f.landing.z-f.z)*progress;
@@ -921,11 +992,28 @@ export function updateGame(state, input = {}, dtSeconds = 0, environment = [], p
       spillRider(state,hit.speed,environment);
     }
   }
-  if(stepInjury(state,duration,environment))return state;
+  if(state.liftTrip){
+    advanceLift(state,duration);
+    if(!state.liftTrip){
+      refreshCast(state);
+      state.saveDue=true;
+      if(state.onRoof)announce(state,'Fallschirm angelegt · Über die Kante springen, dann Schirm öffnen.','','notification');
+    }
+    return state;
+  }
+  if(stepInjury(state,duration,environment,turn||strafe,stride,input.jump))return state;
   const depleted=stepNeeds(state, duration);
   if(depleted){beginDefeat(state,environment,depleted);return state;}
   waterInRain(state);
+  if(state.railDeck&&!state.defeat){
+    state.time+=duration;
+    trainJump(state,input,duration);
+    stationStep(state,input,duration);
+    updateClock(state);
+    return state;
+  }
   if(state.unit==='metro'&&state.metro&&!state.defeat){
+    trainJump(state,input,duration);
     const steps=Math.ceil(duration/.035);
     for(let i=0;i<steps;i++){
       const dt=duration/steps;
@@ -1008,12 +1096,15 @@ export function updateGame(state, input = {}, dtSeconds = 0, environment = [], p
     if (operating || state.jail?.transition || state.shaftMove) continue;
     const roadX=state.x, roadZ=state.z;
     if (state.climb) climbStep(state);
-    else if (state.inCar) drive(state, turn, stride, input, dt, environment, registerImpact, text => {
-      if (state.time - state.lastInfo > 3) {
-        state.lastInfo = state.time;
-        announce(state, text, 'Flugfunk', 'notification');
-      }
-    });
+    else if (state.inCar) {
+      drive(state, turn, stride, input, dt, environment, registerImpact, text => {
+        if (state.time - state.lastInfo > 3) {
+          state.lastInfo = state.time;
+          announce(state, text, 'Flugfunk', 'notification');
+        }
+      });
+      if(!state.inCar&&state.riderSpill?.bail)recordParking(state);
+    }
     else if (!state.seat) moveOnFoot(state, turn, stride, strafe, input.sprint, dt, environment, people);
     if(state.inCar&&isVessel(state.rideType))rideRamp(state,dt);
     if(!state.interior)guardRoute(state,roadX,roadZ);
@@ -1054,7 +1145,7 @@ export function updateGame(state, input = {}, dtSeconds = 0, environment = [], p
   const previous=state.coverMix||0;
   const cover=previous+(hide-previous)*(1-Math.exp(-10*duration));
   state.coverMix=onFoot&&cover>.005?cover:0;
-  stepCrosswalk(state,previousX,previousZ,duration,environment);
+  stepCrosswalk(state,previousX,previousZ,duration,environment,people);
   if(state.health<=0){beginDefeat(state,environment,'Verletzungen');return state;}
   if (state.detained) {state.wheelUntil=0; beginArrest(state); return state;}
   // Only dispatch rescue after all impact and exhaustion damage for this
@@ -1079,7 +1170,8 @@ export function updateGame(state, input = {}, dtSeconds = 0, environment = [], p
   cityStep(state);
   updateActivities(state, duration);
   if (state.vehicleClaim && !environment.some(car => car.id === state.vehicleClaim.id && car.visible &&
-    Math.hypot(car.x - state.x, car.z - state.z) < 5)) state.vehicleClaim = null;
+    Math.hypot(car.x - state.x, car.z - state.z) < 5) &&
+    !state.fleet.some(car=>car.vehicleId===state.vehicleClaim.id&&distance(car,state)<=3.45))state.vehicleClaim=null;
   updateDriver(state,duration,environment);
   if(state.doorThreat)resolveDoorThreat(state,environment);
   stepVoyage(state);
@@ -1154,12 +1246,15 @@ function placeInteraction(state, place, people) {
 }
 
 export function getInteraction(state, environment = [], vehicleVisible = () => true, people) {
+  if(state.liftTrip)return null;
+  if(state.plunge?.pack&&!state.plunge.open&&!state.defeat)return {id:'parachute',label:'Schirm öffnen',detail:'Fallschirm · jetzt!'};
   if(state.emergency)return null;
   if(state.streetDuelCall?.detain || state.police.surrender?.defeated)return null;
   if(state.defeat || state.arrest || state.plunge || state.time-state.riseAt<.65)return null;
   if(state.inCar&&state.parked.burnUntil)return {id:'exit-car',label:'Aussteigen!',detail:'Brand · Abstand halten'};
   if(state.knockedAt!=null)return {id:'rise',label:'Aufstehen',detail:'Nach dem Aufprall',disabled:state.time-state.knockedAt<.65};
   if(state.carrying)return carryAction(state);
+  if(state.railDeck)return transitAction(state);
   if(isSubmerged(state))return salvageAction(state);
   if(state.skateSession)return {id:'stop-skate',label:'Board abgeben',detail:'Skaterunde'};
   if(state.unit==='metro'&&state.metro)return passengerOffer(state,metroAction(state));
@@ -1286,10 +1381,13 @@ export function getInteraction(state, environment = [], vehicleVisible = () => t
   const activity = activityInteraction(state);
   if (activity && !state.altitude) return activity;
   if (state.inCar) {
+    if (Math.abs(state.speed)>2.6 && canBailOut(state)) return {id:'exit-car',label:'Abspringen',detail:'Abrollen · Hohes Tempo kostet Leben'};
     if (Math.abs(state.speed) > 2.6 || state.altitude || state.seaJump?.vy!=null) return null;
     const start = PLACE_BY_ID.get('time-trial');
     const dock=isVessel(state.rideType) && inLicht(state.x,state.z);
     const exit = { id: 'exit-car', label: dock?'Anlegen':isRider(state.rideType) ? 'Absteigen' : 'Aussteigen', detail: types[state.rideType].name };
+    const offer=dealerAction(state);
+    if(offer)return {...offer,alternate:exit};
     const stamp=walkAction(state);
     if(stamp)return {...stamp,alternate:exit};
     if (!state.profession?.active && eligibleForTrial(state) && state.trialIndex === null && distance(state, start) <= start.radius) {
@@ -1302,6 +1400,7 @@ export function getInteraction(state, environment = [], vehicleVisible = () => t
   const choices = [];
   const add = (choice, d) => { if (choice) choices.push({ ...choice, distance: d }); };
   add(outfitAction(state),-3);
+  add(dealerAction(state),-3.4);
   if(availableOperation(state)){
     for(const site of operations)if(distance(state,site)<=3.2){
       add({id:'fight-'+site.id,x:site.x,z:site.z,label:site.name,detail:'Sperrfeuer · '+site.site},-3.7);
@@ -1442,7 +1541,35 @@ export function interact(state, requestedAction, environment = [], people, vehic
     return action;
   }
 
-  if(id.startsWith('wreck:'))recoverCargo(state,id);
+  if(id==='car-dealer'){
+    if(state.inCar){
+      exitCar(state,environment);
+      if(state.inCar)return action;
+      recordParking(state);
+    }
+    state.openPanel='car-dealer';
+  }
+  else if(id==='parachute')deploy(state);
+  else if(id==='ward-service'){
+    let msg;
+    if(state.unit==='ward-xray'){
+      msg=state.recoverUntil>state.time?'Bein verletzt · Geh zur Physiotherapie.':state.wristUntil>state.time?'Arm verletzt · Zur Bettenstation.':'Keine frische Fraktur sichtbar.';
+    }else if(state.unit==='ward-rehab'){
+      state.recoverUntil=0;msg='Bein mobilisiert · Sprint bereit';
+    }else if(state.unit==='ward-care'){
+      dressWounds(state);state.health=Math.min(100,state.health+25);msg='Verband gewechselt · '+state.health+' / 100';
+    }else if(state.money<6)msg='Tagesmenü kostet $6';
+    else if(state.life.food>=100&&state.life.drink>=100)msg='Du bist satt.';
+    else{
+      state.money-=6;
+      state.life.food=Math.min(100,state.life.food+48);
+      state.life.drink=Math.min(100,state.life.drink+42);
+      msg='Suppe und Eistee · −$6';
+    }
+    announce(state,msg,'Spital');
+    state.saveDue=true;
+  }
+  else if(id.startsWith('wreck:'))recoverCargo(state,id);
   else if(id.startsWith('rider:'))usePassenger(state,id);
   else if(id.startsWith('metro:'))useMetro(state,action,point=>safeFooting(state,point,environment));
   else if(id==='aid:lift'||id==='aid:release')carryPatient(state,action,environment);
@@ -1559,11 +1686,30 @@ export function interact(state, requestedAction, environment = [], people, vehic
   } else if (id.startsWith('activity:')) {
     doActivity(state, id);
   } else if (id === 'enter-car' || id.startsWith('board:')) {
+    if(action.locked){
+      if(!vehicleKey(state,action.car.vehicleId,action.car.rideType))return action;
+      action.car.unlocked=true;
+      raiseAlarm(state,Math.max(1,state.stars));
+      reportIncident(state,'Verkehrszentrale','Auto aufgebrochen');
+    }
+    if(action.car.impounded){
+      const fee=action.car.impounded;
+      if(state.money<fee){
+        announce(state,'Dir fehlen $'+(fee-state.money)+' zum Auslösen.','Abschlepphof','notification');
+        return action;
+      }
+      state.money-=fee;
+      delete action.car.impounded;
+      announce(state,'Fahrzeug freigegeben · −$'+fee,'Abschlepphof','notification');
+      state.saveDue=true;
+    }
     cancelParking(state,action.car.vehicleId??'starter');
     board(state, action.car);
   } else if (id === 'exit-car') {
     const road=inverRoute(state)&&isRoadCar(state)&&atBarrier(state);
-    exitCar(state, environment);
+    if(Math.abs(state.speed)>2.6&&canBailOut(state)){
+      if(!bailOut(state,environment))announce(state,'Kein Platz zum Abrollen.','Verkehr','notification');
+    }else exitCar(state, environment);
     if (!state.inCar && !road) recordParking(state);
     if(road&&reachInver(state))announce(state,'Die Brücke ist dicht. Halt durch, ich bin unterwegs!','Tobi · Funk');
   } else if (id.startsWith('claim-car-')) {

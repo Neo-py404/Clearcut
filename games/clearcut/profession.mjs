@@ -292,6 +292,18 @@ function blockedBy(s){
   if(s.activities?.active)return 'Beende zuerst die laufende Aktivität.';
   return '';
 }
+// First equipment purchase at Nela's counter. The rent remains payable, but
+// the active job guides the player back to the street, even after custody.
+export function firstMarketContract(s,id){
+  const p=s.profession;
+  if(!p?.role || s.unit!=='night' || p.cleared[p.role] || p.replayed[p.role] ||
+     p.active || s.detained || s.rating!=='brutal')return false;
+  if(p.role==='hitman' && id==='sniper')return startContract(s);
+  if(p.role!=='robber'||s.film.scene!=='pay'||!['ammo','sniper','compact','mg','grenade'].includes(id))return false;
+  if(!startContract(s))return false;
+  s.events.push({type:'notification',text:'Kira · Rote Kiste am Markt. Die Miete hat bis danach Zeit.'});
+  return true;
+}
 export function startContract(s){
   const p=s.profession;
   if(!p.role||p.active||!allowed(s,p.role)||s.film.scene==='profession'||blockedBy(s)||!missions[p.role][p.cleared[p.role]])return false;

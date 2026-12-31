@@ -43,6 +43,7 @@ import { sites, streetExit } from './premises.mjs';
 import { createSceneLife } from './scene-life.mjs';
 import { sampleCut, frameCut } from './moments.mjs';
 import { transitCamera } from './transit-art.mjs';
+import { stationCamera } from './rail-station.mjs';
 import { sceneCamera, filmPoint, maskProgress } from './campaign.mjs';
 import { navigationRoute } from './district-map.mjs';
 import { createStreetClosure } from './opening-route.mjs';
@@ -53,6 +54,7 @@ import { advanceFootPhase, stumbleMix } from './on-foot.mjs';
 import { createExhibits, detailedRoom, fixtureArt, detailRoom } from './room-art.mjs';
 import { drainView } from './underworks-art.mjs';
 import { chapterArt, environmentDetails } from './chapter-art.mjs';
+import { verticalScenes, drawWard } from './vertical-art.mjs';
 import { createCoastArt } from './extra-art.mjs';
 import { createAtmosphere } from './street-art.mjs';
 import { drawClouds, skyPalette, weatherDeck } from './weather-art.mjs';
@@ -71,6 +73,7 @@ import { objectiveProp, buildObjectiveProp } from './objective-art.mjs';
 import { buildCabin, buildDashboard, vehicleStage } from './fleet-art.mjs';
 import { chaseLens } from './vehicle-camera.mjs';
 import {drawHarborSpan} from './harbor-span.mjs';
+import { drawTables } from './park-tables.mjs';
 import { drawParking } from './parking.mjs';
 import { drawJumpLanes } from './handling.mjs';
 import { createMirror } from './road-view.mjs';
@@ -841,6 +844,7 @@ export function makeBlock(cx, cz, detail, state,rayLight=false) {
   drawStreetDetails(g, cx, cz, detail);
   drawJumpLanes(g,cx,cz,detail);
   drawParking(g,cx,cz,detail);
+  if(cx===4&&cz===6)drawTables(g,detail);
   addNeighbourhood(g,cx,cz,detail,state);
   for (const stop of busStops) if (Math.floor(stop.x / BLOCK) === cx && Math.floor(stop.z / BLOCK) === cz) {
     const { x, z } = stop;
@@ -1797,6 +1801,7 @@ export function createWorld(pc, app) {
     if (custom) { detailRoom(mesh,room); environmentDetails(mesh,room); }
     else drawRoomDetails(mesh, room);
     classroom(mesh,room);
+    drawWard(mesh,room);
     roomNode = room.kind==='tunnel'?mesh.renderTiles(pc,app,root,room.name,background,42):
       mesh.render(pc, app, root, room.name, background);
     exhibit(room,roomNode);
@@ -2009,6 +2014,7 @@ export function createWorld(pc, app) {
     sun.light.intensity = 0.42 + v * 1.04;
   }
 
+  const vertical=verticalScenes(pc,app,root,Geometry,background,cameraDistance);
   let phoneLift;
   function update(state, dt, wildlifePrint=false) {
     lastState = state;
@@ -2310,8 +2316,8 @@ export function createWorld(pc, app) {
       camera.camera.fov=first?68:53+9*portrait;
       camera.setPosition(x-Math.sin(yaw)*range,camY,z-Math.cos(yaw)*range);
       camera.lookAt(x,1.13,z);
-    } else if (state.onTrain || state.busRide) {
-      const shot=transitCamera(state,first,portrait,orbit,elevation,zoom);
+    } else if (state.railDeck || state.onTrain || state.busRide) {
+      const shot=state.railDeck?stationCamera(state,first):transitCamera(state,first,portrait,orbit,elevation,zoom);
       camera.camera.fov=shot.fov;
       camera.setPosition(...shot.eye);
       camera.lookAt(...shot.aim);
@@ -2487,6 +2493,7 @@ export function createWorld(pc, app) {
         }
         placeEye(ex,ey,ez,avoid);
       });
+    if(vertical(state,camera,height,portrait)){first=false;obstructed=false;}
     mirror(state,height,!!room||!!insert||!!state.rideView||!!state.storyClip||atWindow||
       first && (Math.cos(orbit)<.76 || Math.abs(elevation)>.52),first);
     updateCockpit(state, first&&!atWindow);

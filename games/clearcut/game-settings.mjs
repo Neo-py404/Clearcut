@@ -341,6 +341,15 @@ export function createSettings({chapterMenu,prepareChapter,prefs,defaults,apply,
     range(faders,'filmMix',t('Filmton','Movies'),0,100,1,null,'film');
   }
   function controlPanel(){
+    if(document.querySelector('[name=rating]:checked')?.value==='brutal'){
+      const combat=group('Action');
+      toggle(combat,'graphicHits',t('Gore · Blut und Körperteile','Gore · Blood and limbs'));
+      const note=el('p','quick-note',t('Erlaubt auch Treffer an Toten.','Also allows hits on dead characters.'));
+      note.id='quick-gore-note';
+      combat.lastElementChild.setAttribute('aria-describedby',note.id);
+      combat.append(note);
+      toggle(combat,'autoFocus',t('Zeitlupe beim Sprung','Slow-motion jump'));
+    }
     const languages=[['de','Deutsch'],['en','English']];
     options(group(t('Sprache der Einstellungen','Settings language')),'uiLanguage',t('Menüsprache','Menu language'),languages);
     const films=t('Filmuntertitel','Film subtitles');
@@ -349,11 +358,6 @@ export function createSettings({chapterMenu,prepareChapter,prefs,defaults,apply,
     toggle(controls,'lefty',t('Joystick rechts','Stick on right'));
     toggle(controls,'radar',t('Minikarte','Mini-map'));
     toggle(group(),'liveNews',t('Videomeldungen am Bildrand','News clips during play'));
-    if(document.querySelector('[name=rating]:checked')?.value==='brutal'){
-      const combat=group('Action',true);
-      toggle(combat,'autoFocus',t('Zeitlupe beim Sprung','Slow-motion jump'));
-      toggle(combat,'graphicHits',t('Trefferdetails','Graphic impacts'));
-    }
     const camera=group(t('Kamera & Touch','Camera & touch'),true);
     toggle(camera,'touchAssist',t('Feines Zielen mit dem Finger','Precision touch aiming'));
     toggle(camera,'driveAssist',t('Sanfte Touch-Lenkung','Smooth touch steering'));

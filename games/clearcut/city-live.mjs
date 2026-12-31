@@ -177,7 +177,7 @@ export function cityAction(s){
   if(!freeCity(s)||s.onRoof||s.onTrain||s.swimming||s.climb||s.seat||s.customCast||s.altitude>0) return null;
   const goal=cityGoal(s);
   if(!s.interior && goal && near(s,goal,6) && Math.abs(s.speed)<1 && !s.stars) {
-    if(s.city.job==='nightshift' && (!s.inCar || !['car','van','taxi','bus'].includes(s.rideType)))return null;
+    if(s.city.job==='nightshift' && (!s.inCar || !['car','coupe','supercar','van','taxi','bus'].includes(s.rideType)))return null;
     return ['job',goal.label];
   }
   if (s.interior===site('clinic').id && s.health<100) return ['treat','Versorgen lassen'];
@@ -265,7 +265,7 @@ export function getHomeCar(s,traffic=[]){
   if(s.inCar||s.interior||s.onRoof||s.swimming||s.climb||s.seat||s.stars||s.towId||!near(s,homeGarage,5.5))return false;
   const car=[s.parked,...s.fleet,...s.garage].find(v=>v.vehicleId===homeCar.vehicleId);
   if(car){
-    if(!s.fleet.includes(car)||!near(car,homeGarage,5.5))return false;
+    if(car.impounded||!s.fleet.includes(car)||!near(car,homeGarage,5.5))return false;
     board(s,car);
   }else{
     const bay=findParkingSpace(s,homeCar,traffic,homeGarage);

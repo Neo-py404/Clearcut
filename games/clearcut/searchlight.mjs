@@ -101,15 +101,17 @@ export function aircraftRay(s,from,dx,dz,limit,height,dy) {
   return {air:true,vehicle:a,pilot,distance:d,x:px,z:pz,metal:true,elevation:height+d*dy-terrainHeight(px,pz)};
 }
 
-export function strikeAircraft(s,air,amount,pilot=false) {
+export function strikeAircraft(s,air,pilot=false) {
   const v=s.police;
   if (!air || air!==v.air || air.crash || air.departing) return false;
-  if(pilot)air.driver=false;
-  air.damage=pilot?100:Math.min(100,air.damage+amount);
+  // Each confirmed hit removes one of five hull segments, including cockpit hits.
+  const amount=20;
+  air.damage=Math.min(100,(air.damage||0)+amount);
   air.lastVehicleHit={amount,at:s.time,side:2};
   const wrecked=air.damage===100;
   s.vehicleStrike={car:air,at:s.time,wrecked,pilot};
   if (!wrecked) return false;
+  air.driver=false;
   air.crash={x:air.x,y:air.y,z:air.z,at:s.time,bank:air.bank||0,tilt:air.tilt||0,
     dx:6*Math.sin(air.heading),dz:6*Math.cos(air.heading)};
   v.light=null;

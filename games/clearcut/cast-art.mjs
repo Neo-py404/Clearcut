@@ -1622,7 +1622,7 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
   // lead foot, the original fall still owns the final floor contact.
   const strike=actor.performance?.impact;
   const ageOnFloor=strike?(poseAge-(strike.style===1?.19:.088))*(strike.style===2?1.12:1):poseAge;
-  const fall=down?fallProgress(pose==='rise'?.61-ageOnFloor:ageOnFloor):0;
+  const fall=down?fallProgress(pose==='rise'?.61-ageOnFloor:actor.trafficFall?ageOnFloor*.62:ageOnFloor):0;
   const fold=sin(PI*fall);
   const drag=actor.injuryCrawl?min(1,max(0,(poseAge-.67)*4)):0;
   const pull=.5+.5*sin(poseAge*4.7);
@@ -1753,7 +1753,11 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
     chest.pitch = .098 + .17 * gather + .274 * landing;
     chest.yaw = -.161 * gather;
     head.pitch = -.65 * chest.pitch;
-    if(jump&&actor.dive){
+    if(jump&&actor.chuteAge!=null){
+      chest.pitch=-.1;
+      chest.yaw=0;
+      head.pitch=.12;
+    }else if(jump&&actor.dive){
       const arc=actor.dive*gather;
       hips.roll=.51*arc;
       hips.yaw=-.25*arc;
@@ -1928,6 +1932,14 @@ function humanPose(b, pose, e, t, age, actor, poseAge, gait) {
         thigh.pitch-=.34*tread;
         shin.pitch+=(.43-.33*stride)*tread;
       }
+    } else if(jump&&actor.chuteAge!=null){
+      const swing=.12*s*sin(actor.chuteAge*2.3);
+      thigh.pitch=-.45+swing;
+      thigh.roll=.18*s;
+      shin.pitch=.71-swing;
+      upper.pitch=-2.42+swing;
+      upper.roll=.45*s;
+      lower.pitch=-.64;
     } else if (jump&&actor.wallSide) {
       const plant=s===actor.wallSide;
       const stride=s*sin(actor.wallBeat);

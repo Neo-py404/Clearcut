@@ -27,9 +27,18 @@ const hints=[
 // One optional favour shared by all three lines. No automatic interruption,
 // no reroll on boarding, no replacement of a pinned route or a requested stop.
 export function passengerOffer(s,action){
+  if(s.onTrain&&!s.cab&&s.rating==='brutal'&&!s.alighting&&s.time-s.transitAt>2&&!s.railDetain&&action){
+    const options=[];
+    if(!s.railThreat)options.push({id:'rail:threat',label:'Fahrgäste bedrohen',detail:'Bahnpolizei wird alarmiert'});
+    if(s.life.pistol&&s.life.ammo>0&&s.time>=s.inspectAt-2)options.push({id:'rail:inspector',label:'Kontrolleur beschiessen',detail:'Festnahme am nächsten Halt'});
+    if(options.length)action={...action,more:options};
+  }
   if(!action||action.alternate||!boarded(s)||s.metro?.guest||s.stars||
     s.onTrain&&action.id!=='rail:request'||s.busRide&&action.id!=='bus:halt'||
-    s.metro?.ride&&action.id!=='metro:ride'||s.time-s.passengerAt<3)return action;
+    s.metro?.ride&&action.id!=='metro:ride'||s.time-s.passengerAt<3){
+      if(action?.more?.length&&!action.alternate){const [alternate,...more]=action.more;return {...action,alternate,more};}
+      return action;
+    }
   const ask=!s.passengerPass;
   const label=ask?'Sami · Fundstück':s.passengerPass===1?'Sami · Wohin?':'Sami · Reisetipp';
   return {...action,alternate:{id:'rider:ask',label,detail:ask?'Zum Fundbüro · $34':'Unterwegs'}};
@@ -98,6 +107,10 @@ export function riderAct(s,actor,side,index,host,arriving){
   return actor;
 }
 export function serviceBoard(s){
+  if(s.railDeck){
+    const p=trainStops.find(a=>a.id===s.railDeck.id);
+    return {hint:p.title+' · '+(s.railTicket?'Billet ✓':'Ohne Billet · $50 Busse'),color:'#ffc769',ratio:clamp(s.railDeck.progress/30)};
+  }
   if(!s.busRide&&!s.onTrain)return null;
   const b=s.busRide,t=s.onTrain?trainAt(s.time+(s.railOffset||0)):null;
   const color=b?'#50e4c4':'#ffc769',name=b?'8':'Inselbahn';

@@ -10,7 +10,7 @@ import { transitAction } from './excursions.mjs';
 import { goods, buySupply, consume, transfer, stocked, supplyPrice, supplyBase } from './living.mjs';
 import { savingLabel, shopDiscount } from './social-credit.mjs';
 import { nearestStall } from './underpass.mjs';
-import {startContract} from './profession.mjs';
+import {firstMarketContract} from './profession.mjs';
 import { magazines, selectMagazine, roundsLeft } from './rounds.mjs';
 import {chooseDemo} from './city-damage.mjs';
 import { inOpening } from './campaign.mjs';
@@ -269,7 +269,7 @@ export function createExtras({ state:s, body, node, button, line, section, capti
           const slot=acquiredWeapon(s,g.id);
           s.events.push({type:'notification',text:g.name+' · '+(slot?'Schnellplatz '+slot:'Im Rucksack')});
         }
-        if(night&&g.id==='sniper'&&s.profession?.role==='hitman'&&!s.profession.cleared.hitman&&startContract(s)){
+        if(night&&firstMarketContract(s,g.id)){
           close();done();return;
         }
         if(s.moment?.shot?.id==='buy-'+g.id && s.moment.at===s.time){
@@ -332,14 +332,14 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     }
   }
   function discover() {
-    const departures=railDepartures(s);
+    const departures=railDepartures(s,true);
     const platform=transitAction(s);
-    const boarding=['rail:wait','rail:on'].includes(platform?.id) && !platform.disabled && !inOpening(s);
+    const boarding=['rail:stairs','rail:on'].includes(platform?.id) && !platform.disabled && !inOpening(s);
     const away=p=>Math.hypot(s.x-p.x,s.z-p.z);
     const closest=platform?.pad||trainStops.reduce((a,b)=>away(a)<=away(b)?a:b);
     const selected=trainStops.find(p=>p.id===s.railExit);
     const local=departures.find(row=>row.stop===closest);
-    const boardAction=boarding && chooseAction ? button(platform.id==='rail:wait'?'Zug rufen':'Einsteigen',()=>{
+    const boardAction=boarding && chooseAction ? button(platform.label,()=>{
       close();
       chooseAction(platform.id);
     },'bus','gold') : !s.onTrain ? routeButton(closest,'Zum Bahnsteig') : undefined;
@@ -348,7 +348,7 @@ export function createExtras({ state:s, body, node, button, line, section, capti
     if(s.onTrain)body.append(line(s.railApproach?'Inselbahn · Einfahrt':'Inselbahn · An Bord',exitDetail,
       selected?button('Ausstieg abwählen',()=>{chooseRailExit(s,null);changed();panel('discover');}):undefined));
     else body.append(line(closest.title,local.present?'Zug am Bahnsteig':
-      'Zug in '+Math.ceil(local.arrival)+' s · Rufen spult die Wartezeit vor',boardAction));
+      'Zug in '+Math.ceil(local.arrival)+' s · Billet $4 am Automaten',boardAction));
 
     const hints={
       'rail-central':'Anschluss Stadtbus und Linie 8', 'rail-pass':'Wanderweg zum Schiefergrat und zur Kristallhöhle',

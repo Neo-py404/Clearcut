@@ -116,7 +116,7 @@ export function displayTarget(s,world,blocked){
   const panel=document.getElementById('car-target');
   if(!panel)return;
   const struck=s.vehicleStrike;
-  const recent=struck&&s.time>=struck.at&&s.time-struck.at<1.55;
+  const recent=struck&&s.time>=struck.at&&s.time-struck.at<(struck.car===s.police?.air?3:1.55);
   const visible=!blocked&&!s.interior&&!s.defeat&&!s.arrest&&!s.rideView&&s.moment?.shot?.id!=='train-brake';
   const trace=visible&&s.aiming&&!s.leap&&['pistol','mg','compact','sniper'].includes(s.life.item)&&(!s.inCar||leaning(s))?
     traceStreet(s,world.people,world.ambient):null;
@@ -128,6 +128,7 @@ export function displayTarget(s,world,blocked){
   }
   const hp=rail?100-(s.railIncident?.damage||0):vehicleIntegrity(v),warning=hp<=30;
   const label=rail?'Inselbahn · '+(hp?hp+' %':'Reparatur '+Math.ceil(railDelay(s))+' s'):
+    v===s.police?.air?'Helikopter · '+hp+' HP · '+(hp?(100-hp)/20+'/5':'Absturz'):
     types[v.rideType].name+' · '+(hp?hp+' %':'Totalschaden');
   if(panel.firstElementChild.textContent!==label){
     panel.firstElementChild.textContent=label;
